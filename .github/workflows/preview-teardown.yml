@@ -2,7 +2,8 @@ name: PR preview teardown
 
 # Removes the PR previews of preview.yml with deploy/preview-prune.yml from
 # main (a closed PR's branch may be gone) and marks their GitHub deployments
-# preview-pr-<n> inactive:
+# in the environment `preview` (and the old preview-pr-<n>) inactive and delete
+# them:
 # - teardown: when a PR into main closes (merged or not, draft or not), its
 #   preview. Skipped for forks and for events dependabot triggers, which get
 #   no secrets; the nightly run removes what they leave.
@@ -20,7 +21,7 @@ on:
   - cron: '17 3 * * *'
   workflow_dispatch:
 
-# A teardown shares preview-pr-<n> with preview.yml and cancels a running
+# A teardown shares the group preview-pr-<n> with preview.yml and cancels a running
 # deploy of the PR (reopening the PR cancels the teardown in turn). A skipped
 # teardown gets a group of its own, so it doesn't cancel one: the condition
 # is teardown's `if`, keep both the same. A running reconcile is never
@@ -82,7 +83,7 @@ jobs:
         ansible-playbook -i deploy/inventory.yml deploy/preview-prune.yml
         -e "{\"pr\": $PR}"
 
-    - name: Mark the deployments inactive
+    - name: Mark the deployments inactive and delete them
       env:
         GH_TOKEN: ${{ github.token }}
         PR: ${{ github.event.pull_request.number }}
@@ -142,7 +143,7 @@ jobs:
 
     # Also the deployments a teardown missed, but not those of PRs that got a
     # preview while the playbook ran (the script lists them again).
-    - name: Mark their deployments inactive
+    - name: Mark their deployments inactive and delete them
       env:
         GH_TOKEN: ${{ github.token }}
         KEEP: ${{ steps.open.outputs.keep }}

@@ -9,10 +9,12 @@
 #
 #   .github/scripts/preview-deployments.sh deactivate --pr <n>
 #   .github/scripts/preview-deployments.sh deactivate --keep '[<n>,...]'
-#     Marks the deployments of the environment preview-pr-<n>, or of every
-#     preview-pr-<n> but those of the list, inactive, so the PR no longer
-#     links the preview. Deployments that are inactive already stay as they
-#     are, so a nightly run only changes what a teardown missed. --keep also
+#     Marks the deployments of the PR's preview, or of every PR's but those
+#     of the list, inactive and deletes them (when GitHub allows), so the PR
+#     no longer links the preview. They are the deployments in the shared
+#     environment `preview` (the PR in the payload or description) and in the
+#     old environments `preview-pr-<n>`. Inactive ones are only deleted, so
+#     a nightly run only changes what a teardown missed. --keep also
 #     keeps the PRs that open-previews lists by now: one that got a preview
 #     while the playbook ran keeps its link.
 #
@@ -40,37 +42,53 @@ open_previews() {
               | .number] | sort'
 }
 
-# One line per deployment: <id> <PR> <state>, for the environments preview-pr-<n>.
+# One line per deployment: <id> <PR> <state>. A deployment belongs to a PR if
+# it is in the shared environment `preview` (the PR number is in its payload
+# {"pr": <n>}, or in its description "Preview of PR #<n>") or in one of the
+# old per-PR environments `preview-pr-<n>` of earlier runs.
 preview_deployments() {
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
   gh api graphql --paginate -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" -f query='
     query($owner: String!, $name: String!, $endCursor: String) {
       repository(owner: $owner, name: $name) {
         deployments(first: 100, after: $endCursor) {
-          nodes { databaseId environment state }
+          nodes { databaseId environment state description payload }
           pageInfo { hasNextPage endCursor }
         }
       }
     }' \
     | jq -r '.data.repository.deployments.nodes[]
-             | (.environment | capture("^preview-pr-(?<pr>[1-9][0-9]*)$")?) as $env
-             | select($env) | "\(.databaseId) \($env.pr) \(.state)"'
+             | (if .environment == "preview" then
+                  ((.payload // "" | try fromjson catch null | objects | .pr | numbers | tostring
+                    | select(test("^[1-9][0-9]*$")))
+                   // (.description // "" | capture("^Preview of PR #(?<pr>[1-9][0-9]*)$")? | .pr))
+                else (.environment | capture("^preview-pr-(?<pr>[1-9][0-9]*)$")? | .pr) end) as $pr
+             | select($pr) | "\(.databaseId) \($pr) \(.state)"'
 }
 
 # Marks the deployments of the PRs that are (listed) or aren't (unlisted) in
-# the list, e.g. `deactivate listed " 12 "` or `deactivate unlisted " 12 14 "`.
+# the list inactive and then deletes them, e.g. `deactivate listed " 12 "` or
+# `deactivate unlisted " 12 14 "`. Deleting is best effort: GitHub only
+# deletes inactive deployments, and a failure leaves an inactive one behind
+# that the next run tries again.
 deactivate() {
   local which=$1 list=$2 deployments id pr state failed=0
   deployments=$(preview_deployments)
   while read -r id pr state; do
     [ -n "$id" ] || continue
-    case $state in INACTIVE|DESTROYED) continue ;; esac
     if [[ $list == *" $pr "* ]]; then [ "$which" = listed ] || continue
     else [ "$which" = unlisted ] || continue; fi
-    echo "Marking deployment $id of preview-pr-$pr ($state) inactive."
-    gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive \
-      -f "log_url=${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/${GITHUB_RUN_ID:-}" \
-      --silent || failed=1
+    case $state in
+      INACTIVE|DESTROYED) ;;
+      *)
+        echo "Marking deployment $id of the preview of PR #$pr ($state) inactive."
+        gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive \
+          -f "log_url=${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/${GITHUB_RUN_ID:-}" \
+          --silent || { failed=1; continue; } ;;
+    esac
+    echo "Deleting deployment $id of the preview of PR #$pr."
+    gh api --method DELETE "repos/$GITHUB_REPOSITORY/deployments/$id" --silent \
+      || echo "Could not delete deployment $id; it stays inactive." >&2
   done <<< "$deployments"
   return "$failed"
 }

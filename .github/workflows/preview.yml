@@ -2,7 +2,7 @@ name: PR preview
 
 # Builds a PR into main and deploys it to https://pr-<n>.einrad-server.home.hoeser.dev/
 # with deploy/preview-pr.yml from the PR's own checkout, without waiting for
-# the tests. The PR shows it as the GitHub deployment preview-pr-<n>.
+# the tests. The PR shows it as a GitHub deployment in the shared environment `preview`.
 #
 # Runs for PRs that aren't drafts or carry the label `preview`. Skipped:
 # - forks, which get no secrets;
@@ -61,8 +61,9 @@ jobs:
       run: |
         deployment=$(jq -n --arg ref "$SHA" --arg pr "$PR" '{
             ref: $ref,
-            environment: "preview-pr-\($pr)",
+            environment: "preview",
             description: "Preview of PR #\($pr)",
+            payload: {pr: ($pr | tonumber)},
             auto_merge: false,
             required_contexts: [],
             transient_environment: true,
@@ -81,7 +82,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    # Only for the secrets: the deployment is preview-pr-<n>.
+    # Only for the secrets: the PR's deployment is in the environment preview.
     environment:
       name: home
       deployment: false

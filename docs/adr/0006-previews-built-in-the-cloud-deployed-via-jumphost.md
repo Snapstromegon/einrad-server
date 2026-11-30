@@ -18,6 +18,7 @@ The price of the jumphost is that a private key with passwordless sudo on `einra
 - **One Caddy file per site.** The Caddyfile imports `/etc/caddy/sites/*.caddy`; a preview adds and removes only its own file, and existing sites stay untouched.
 - **Previews are reseeded on every push** with `seed_demo`; they hold no data worth keeping, and a fresh database means a migration change never meets stale data.
 - **Mailpit for previews only.** Previews send their mail to a Mailpit on `einrad-server` (UI behind Authelia), so demo data never mails anyone. The central 2027 instance sends real mail.
+- **One shared GitHub environment for the PR previews.** Every PR's deployment is in the environment `preview` (transient, with "Preview of PR #<n>" as description and the PR number in the payload) instead of `preview-pr-<n>`: the workflow token can't delete environments, so one per PR made the Environments list grow without end. It works because each PR's timeline still links to its own deployment, and a new deployment doesn't make the others inactive (checked with two draft PRs). Teardown and the nightly reconcile mark the deployments of closed PRs inactive and delete them, and still recognise the old `preview-pr-<n>` environments.
 - **The central 2027 instance keeps its data**: a backup, then the migrations; a manual run with `reseed` recreates the demo data.
 
 ## Consequences

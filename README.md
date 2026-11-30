@@ -634,11 +634,13 @@ without waiting for the tests:
   the secrets. Labelling a dependabot PR `preview` deploys it.
 - **Updates:** a new push cancels the running build or deploy of the PR and
   starts over.
-- **In the PR:** the GitHub deployment `preview-pr-<n>` shows the preview as
-  in progress, then links to it ("View deployment"), or shows it failed (also
+- **In the PR:** a GitHub deployment in the one shared environment `preview`
+  (with "Preview of PR #<n>" as its description and the PR in its payload)
+  shows the preview as in progress, then links to it ("View deployment"), or shows it failed (also
   when the build failed or a newer push cancelled it), with the run as its
   log. There are no comments. Closing the PR removes the preview and marks
-  the deployment inactive.
+  the deployment inactive and deletes it. Each deployment is transient, so a
+  new PR's deployment leaves the other PRs' active.
 
 [`deploy/preview-pr.yml`](deploy/preview-pr.yml) installs or updates the
 preview of one PR on `einrad-server` from a build you have, with `seed_demo`
@@ -713,7 +715,8 @@ doesn't exist is no error, so a second run changes nothing.
 [`preview-teardown.yml`](.github/workflows/preview-teardown.yml) runs
 [`deploy/preview-prune.yml`](deploy/preview-prune.yml) through the jumphost,
 always from a checkout of `main` (a closed PR's branch may be gone), and
-marks the deployments `preview-pr-<n>` of the removed previews inactive with
+marks the deployments of the removed previews (in the environment `preview`,
+and the old `preview-pr-<n>`) inactive and deletes them with
 [`.github/scripts/preview-deployments.sh`](.github/scripts/preview-deployments.sh):
 
 - **Teardown:** closing a PR into `main` (merged or not, draft or not)
@@ -728,7 +731,7 @@ marks the deployments `preview-pr-<n>` of the removed previews inactive with
   not a draft or labelled `preview` (dependabot's included, as the list only
   keeps previews). Leftovers of a skipped or failed teardown and previews of
   PRs turned back into drafts go. It also marks every deployment of a
-  removed preview inactive that isn't yet, e.g. when a cancelled deploy
+  removed preview inactive that isn't yet (and deletes them), e.g. when a cancelled deploy
   marked it failed after the teardown, but not those of PRs that got a
   preview while the playbook ran (it lists the open PRs again). A running
   reconcile is never cancelled; GitHub keeps one waiting run, so a newer one
@@ -740,10 +743,12 @@ marks the deployments `preview-pr-<n>` of the removed previews inactive with
   push or `preview` label deploys it again. A teardown and a reconcile can
   remove the same preview at once; if one of them fails over it, the next
   run cleans up.
-- **Environments:** the workflow token can't delete environments (that
-  needs the administration permission), so `preview-pr-<n>` stays listed
-  under Settings → Environments with an inactive deployment. Delete old ones
-  by hand if they get in the way:
+- **Environments:** the previews share one environment `preview`, so the
+  list under Settings → Environments doesn't grow with each PR. The workflow
+  token can only mark deployments inactive and delete them, not environments
+  (that needs the administration permission). Earlier runs used one
+  environment `preview-pr-<n>` per PR; the script still deactivates their
+  deployments, and the leftover environments can be deleted by hand once:
   `gh api -X DELETE repos/Snapstromegon/einrad-server/environments/preview-pr-12`.
 - **Default branch:** GitHub runs scheduled workflows and offers Run
   workflow only for workflow files on the default branch (`main`), so the
@@ -860,4 +865,4 @@ deploys the [PR previews](#pr-previews) this way and
 [`preview-teardown.yml`](.github/workflows/preview-teardown.yml) removes them
 (see [Removing previews](#removing-previews)); both only use the environment
 `home` for its secrets (`deployment: false`), so the PR shows only the
-deployment `preview-pr-<n>`.
+deployment in the environment `preview`.
