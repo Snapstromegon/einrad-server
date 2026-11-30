@@ -267,11 +267,11 @@ async fn the_completion_logs_the_admin_in_with_a_cookie_of_the_new_secret() {
     assert_eq!(whoami.body["email"], "max@example.org");
 
     // It verifies with the secret the setup stored in the database.
-    let secret =
-        einrad_server::system_settings::get(&s.db, einrad_server::system_settings::JWT_SECRET)
-            .await
-            .unwrap()
-            .expect("the setup stored a secret");
+    let secret = einrad_server::system_settings::get(&s.db)
+        .await
+        .unwrap()
+        .jwt_secret
+        .expect("the setup stored a secret");
     let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS512);
     validation.validate_aud = false;
     let token = cookie.strip_prefix("jwt=").unwrap();

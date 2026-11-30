@@ -122,7 +122,7 @@ from `--config` / `CONFIG`, or from `./config.toml` if it exists. See
 The SMTP settings are required: the server doesn't start normally without them
 and names what is missing. There are no built-in secrets. The `jwt_secret`
 (`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database
-(ADR 0028): a configured value updates it, and without one the stored value is
+(ADR 0028, a column of the single-row `system_settings` table): a configured value updates it, and without one the stored value is
 used. The first-run setup generates one if there is none. `reload_db_token`
 (`RELOAD_DB_TOKEN`) and `metrics_token` (`METRICS_TOKEN`) are optional: without them the token
 path of `reload_db` and `GET /metrics` are off (a logged-in admin can still

@@ -23,8 +23,7 @@ use crate::{
     admin_user,
     config::{CliArgs, ConfigFile, DEFAULT_CONFIG_PATH, Settings, non_blank},
     mailer::Mailer,
-    seed, startup,
-    system_settings::{self, JWT_SECRET},
+    seed, startup, system_settings,
     utils::check_password,
 };
 
@@ -139,9 +138,10 @@ impl Snapshot {
         let admin = admin_user::admin_exists(&env.db)
             .await
             .map_err(|e| format!("Couldn't read the database: {e}"))?;
-        let stored_jwt = system_settings::get(&env.db, JWT_SECRET)
+        let stored_jwt = system_settings::get(&env.db)
             .await
-            .map_err(|e| format!("Couldn't read the database: {e}"))?;
+            .map_err(|e| format!("Couldn't read the database: {e}"))?
+            .jwt_secret;
         let mut effective = cli.clone();
         if !nb(&cli.jwt_secret) && !nb(&file.auth.jwt_secret) {
             effective.jwt_secret = non_blank(stored_jwt);
@@ -765,7 +765,7 @@ pub async fn complete(
 
     // The generated JWT secret, into the database's system settings.
     if let Some(secret) = &generated_jwt {
-        system_settings::set(&env.db, JWT_SECRET, secret)
+        system_settings::set_jwt_secret(&env.db, secret)
             .await
             .map_err(|e| CompleteError::Failed(format!("Couldn't store the JWT secret: {e}")))?;
         info!("Stored a generated JWT secret in the system settings");

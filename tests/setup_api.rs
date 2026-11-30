@@ -17,7 +17,7 @@ use common::{TempDir, in_memory_migrated};
 use einrad_server::{
     config::{CliArgs, ConfigFile, Settings},
     setup::{SetupEnv, SetupState, TOKEN_FILE_NAME, pending_reason, router},
-    system_settings::{self, JWT_SECRET},
+    system_settings,
 };
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -417,9 +417,10 @@ async fn completion_writes_the_config_and_creates_the_admin() {
     // The JWT secret lives in the database's system settings (ADR 0028),
     // not in the file.
     assert!(file.auth.jwt_secret.is_none(), "{content}");
-    let jwt_secret = system_settings::get(&h.db, JWT_SECRET)
+    let jwt_secret = system_settings::get(&h.db)
         .await
         .unwrap()
+        .jwt_secret
         .expect("the setup stored a secret");
     assert_eq!(jwt_secret.len(), 43);
     assert!(!content.contains(&jwt_secret));
@@ -537,14 +538,14 @@ async fn a_missing_jwt_secret_alone_is_generated_into_the_database() {
     // The secret doesn't need a config file.
     assert_eq!(done["config_written"], false);
     assert!(!h.config_path().exists());
-    let secret = system_settings::get(&h.db, JWT_SECRET).await.unwrap();
+    let secret = system_settings::get(&h.db).await.unwrap().jwt_secret;
     assert_eq!(secret.as_deref().map(str::len), Some(43));
 }
 
 #[tokio::test]
 async fn a_stored_jwt_secret_is_kept_not_regenerated() {
     let h = harness(env_without_jwt_secret(), None).await;
-    system_settings::set(&h.db, JWT_SECRET, "stored-secret")
+    system_settings::set_jwt_secret(&h.db, "stored-secret")
         .await
         .unwrap();
     let status = h.status().await;
@@ -553,9 +554,10 @@ async fn a_stored_jwt_secret_is_kept_not_regenerated() {
     let (status, done) = h.complete(json!({ "admin": admin_json() })).await;
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(
-        system_settings::get(&h.db, JWT_SECRET)
+        system_settings::get(&h.db)
             .await
             .unwrap()
+            .jwt_secret
             .as_deref(),
         Some("stored-secret")
     );

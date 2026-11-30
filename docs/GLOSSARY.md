@@ -49,7 +49,7 @@ The settings of the server itself (address, database, SMTP, secrets), from the c
 _Avoid_: Config (for the competition), settings (for the competition's)
 
 **System settings**:
-The part of the system config that lives in the database's `system_settings` table instead of the config file (ADR 0028); the JWT secret is the first. A value set by CLI, environment or config file updates the stored one, and the first-run setup writes what it generates there. Not the competition's settings.
+The part of the system config that lives in the database's single-row `system_settings` table instead of the config file (ADR 0028), one typed column per setting; the JWT secret is the first. A new setting needs a migration adding the column and a typed field in the server. A value set by CLI, environment or config file updates the stored one, and the first-run setup writes what it generates there. Not the competition's settings.
 _Avoid_: Competition settings, config file
 
 **First-run setup** (Ersteinrichtung):
