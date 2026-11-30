@@ -119,9 +119,11 @@ optional TOML config file, in that order of precedence. The config file is read
 from `--config` / `CONFIG`, or from `./config.toml` if it exists. See
 [`config.example.toml`](config.example.toml) for all options.
 
-The SMTP settings and `jwt_secret` (`--jwt-secret`, `JWT_SECRET`, `[auth]
-jwt_secret`) are required: the server refuses to start without them and names
-what is missing. There are no built-in secrets. `reload_db_token`
+The SMTP settings are required: the server doesn't start normally without them
+and names what is missing. There are no built-in secrets. The `jwt_secret`
+(`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database
+(ADR 0028): a configured value updates it, and without one the stored value is
+used. The first-run setup generates one if there is none. `reload_db_token`
 (`RELOAD_DB_TOKEN`) and `metrics_token` (`METRICS_TOKEN`) are optional: without them the token
 path of `reload_db` and `GET /metrics` are off (a logged-in admin can still
 reload).

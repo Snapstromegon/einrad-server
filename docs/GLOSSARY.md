@@ -45,11 +45,15 @@ The short, editable form of a heat's or final's name, e.g. "E EM 1", for tight s
 _Avoid_: ID, key (for the code)
 
 **System config**:
-The settings of the server itself (address, database, SMTP, secrets), from the config file, environment variables and CLI flags; separate from the competition, which lives in the database.
+The settings of the server itself (address, database, SMTP, secrets), from the config file, environment variables and CLI flags, plus the **system settings** kept in the database; separate from the competition, which lives in the database.
 _Avoid_: Config (for the competition), settings (for the competition's)
 
+**System settings**:
+The part of the system config that lives in the database's `system_settings` table instead of the config file (ADR 0028); the JWT secret is the first. A value set by CLI, environment or config file updates the stored one, and the first-run setup writes what it generates there. Not the competition's settings.
+_Avoid_: Competition settings, config file
+
 **First-run setup** (Ersteinrichtung):
-The guided steps a server shows instead of refusing to start, when its system config is incomplete or there is no admin yet: it saves the system config and creates the first admin, then hands over to setup mode (ADR 0011).
+The guided steps a server shows instead of refusing to start, when its system config is incomplete or there is no admin yet: it saves the system config (and generates the JWT secret into the system settings) and creates the first admin, then hands over to setup mode (ADR 0011, ADR 0028).
 _Avoid_: Onboarding, installer, setup mode (for this)
 
 **Setup token**:

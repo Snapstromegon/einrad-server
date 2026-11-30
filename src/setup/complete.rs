@@ -24,6 +24,7 @@ use crate::{
     config::{CliArgs, ConfigFile, DEFAULT_CONFIG_PATH, Settings, non_blank},
     mailer::Mailer,
     seed, startup,
+    system_settings::{self, JWT_SECRET},
     utils::check_password,
 };
 
@@ -112,6 +113,9 @@ impl Source {
 /// What is set and what isn't, from CLI/environment, config file and database.
 struct Snapshot {
     file: ConfigFile,
+    /// The CLI/environment values, with the stored JWT secret filled in when
+    /// the CLI, environment and file leave it unset (ADR 0028).
+    cli: CliArgs,
     file_exists: bool,
     /// Whether the system config is incomplete, so the setup writes a file.
     /// If not, base_url, reload_db_token and metrics_token are `NotNeeded`
@@ -135,7 +139,24 @@ impl Snapshot {
         let admin = admin_user::admin_exists(&env.db)
             .await
             .map_err(|e| format!("Couldn't read the database: {e}"))?;
-        let needs_file = Settings::resolve(cli.clone(), file.clone()).is_err();
+        let stored_jwt = system_settings::get(&env.db, JWT_SECRET)
+            .await
+            .map_err(|e| format!("Couldn't read the database: {e}"))?;
+        let mut effective = cli.clone();
+        if !nb(&cli.jwt_secret) && !nb(&file.auth.jwt_secret) {
+            effective.jwt_secret = non_blank(stored_jwt);
+        }
+        let jwt_secret = Source::of(
+            nb(&cli.jwt_secret),
+            nb(&file.auth.jwt_secret) || effective.jwt_secret.is_some(),
+        );
+        // The secret lives in the database, so lacking it doesn't make the
+        // setup write a config file.
+        let mut for_file_check = effective.clone();
+        for_file_check
+            .jwt_secret
+            .get_or_insert_with(|| "pending".to_string());
+        let needs_file = Settings::resolve(for_file_check, file.clone()).is_err();
         // With a complete system config the setup writes nothing, so what
         // is unset stays unset instead of "missing".
         let unneeded = |s: Source| {
@@ -155,7 +176,7 @@ impl Snapshot {
             smtp_server: Source::of(nb(&cli.smtp_server), nb(&file.smtp.server)),
             smtp_user: Source::of(nb(&cli.smtp_username), nb(&file.smtp.user)),
             smtp_password: Source::of(nb(&cli.smtp_password), nb(&file.smtp.password)),
-            jwt_secret: Source::of(nb(&cli.jwt_secret), nb(&file.auth.jwt_secret)),
+            jwt_secret,
             reload_db_token: unneeded(Source::of(
                 nb(&cli.reload_db_token),
                 nb(&file.server.reload_db_token),
@@ -168,6 +189,7 @@ impl Snapshot {
                     .is_some_and(|t| !t.is_empty()),
             )),
             admin: if admin { Source::Done } else { Source::Missing },
+            cli: effective,
             file,
         })
     }
@@ -416,7 +438,6 @@ struct ToWrite {
     smtp_server: Option<String>,
     smtp_user: Option<String>,
     smtp_password: Option<String>,
-    jwt_secret: Option<String>,
     reload_db_token: Option<String>,
     metrics_token: Option<String>,
 }
@@ -481,8 +502,10 @@ fn render(w: &ToWrite) -> String {
     line(&mut out, "server", &w.smtp_server);
     line(&mut out, "user", &w.smtp_user);
     line(&mut out, "password", &w.smtp_password);
-    out.push_str("\n[auth]\n");
-    line(&mut out, "jwt_secret", &w.jwt_secret);
+    // The JWT secret lives in the database's system settings (ADR 0028).
+    out.push_str(
+        "\n[auth]\n# jwt_secret = \"…\"                                   # JWT_SECRET (kept in the database)\n",
+    );
     out
 }
 
@@ -571,6 +594,14 @@ pub async fn complete(
     let snap = Snapshot::take(env).await.map_err(CompleteError::Failed)?;
     let mut errors = Vec::new();
 
+    // The JWT secret goes to the database, so it's generated whether or not
+    // a config file is written.
+    let generated_jwt = snap.jwt_secret.missing().then(random_token);
+    let mut cli = snap.cli.clone();
+    if let Some(secret) = &generated_jwt {
+        cli.jwt_secret = Some(secret.clone());
+    }
+
     // 1. Validate everything in memory.
     let mut write = ToWrite::default();
     let mut resolved = None;
@@ -589,7 +620,7 @@ pub async fn complete(
         {
             errors.push("smtp: not needed, the system config is already complete".to_string());
         }
-        resolved = Settings::resolve(env.cli.clone(), snap.file.clone()).ok();
+        resolved = Settings::resolve(cli.clone(), snap.file.clone()).ok();
     }
     if snap.needs_file {
         let text = |value: &str| non_blank(Some(value.trim().to_string()));
@@ -634,9 +665,6 @@ pub async fn complete(
                 }
             }
         }
-        if snap.jwt_secret.missing() {
-            write.jwt_secret = Some(random_token());
-        }
         if snap.reload_db_token.missing() {
             write.reload_db_token = Some(random_token());
         }
@@ -674,9 +702,7 @@ pub async fn complete(
         let settings = ConfigFile::parse(&rendered)
             // No parser message: it quotes the offending line, which may be a secret.
             .map_err(|_| "the written config doesn't parse".to_string())
-            .and_then(|parsed| {
-                Settings::resolve(env.cli.clone(), overlay(snap.file.clone(), parsed))
-            });
+            .and_then(|parsed| Settings::resolve(cli.clone(), overlay(snap.file.clone(), parsed)));
         match settings {
             Ok(settings) => resolved = Some(settings),
             Err(e) => errors.push(scrub(&e, &[&input.smtp.password])),
@@ -737,6 +763,14 @@ pub async fn complete(
         info!("Wrote the config file {}", path.display());
     }
 
+    // The generated JWT secret, into the database's system settings.
+    if let Some(secret) = &generated_jwt {
+        system_settings::set(&env.db, JWT_SECRET, secret)
+            .await
+            .map_err(|e| CompleteError::Failed(format!("Couldn't store the JWT secret: {e}")))?;
+        info!("Stored a generated JWT secret in the system settings");
+    }
+
     // 3. The admin. A failure leaves what the trigger rule already covers:
     // the next start (or status) shows only the admin as missing.
     let mut admin_id = None;
@@ -789,7 +823,10 @@ async fn hand_over(
 ) -> Result<Option<CookieJar>, String> {
     let env = &state.env;
     let file = env.load_file()?;
-    let settings = Settings::resolve(env.cli.clone(), file)?;
+    let cli = system_settings::resolve_jwt_secret(&env.db, env.cli.clone(), &file)
+        .await
+        .map_err(|e| format!("Couldn't read the system settings: {e}"))?;
+    let settings = Settings::resolve(cli, file)?;
     // Errors and warnings may quote settings; they must not show secrets.
     let secrets = [settings.smtp_password.clone(), settings.jwt_secret.clone()];
     let clean = |text: &str| scrub(text, &[&secrets[0], &secrets[1]]);
