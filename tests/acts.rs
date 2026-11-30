@@ -607,12 +607,14 @@ async fn save_act_song_accepts_mp3_with_id3_tag_and_raw_frames() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
 
-    // Real files from the demo songs.
-    let demo = std::fs::read_dir("demo-songs")
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.extension().is_some_and(|e| e == "mp3"));
+    // Real files from the demo songs, if downloaded (they aren't committed,
+    // so CI doesn't have them).
+    let demo = std::fs::read_dir("demo-songs").ok().and_then(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|e| e == "mp3"))
+    });
     if let Some(demo) = demo {
         let response = app
             .post_file(
