@@ -48,6 +48,21 @@ export function tokenFromInput(text: string): string {
   return trimmed;
 }
 
+/**
+ * What the database step shows for a refused path: the server's message for
+ * the field, or a general one.
+ */
+export function databaseErrorText(status: number, body: unknown): string {
+  const b = (body ?? {}) as {
+    errors?: { path?: unknown };
+    error?: unknown;
+  };
+  if (typeof b.errors?.path === "string") return b.errors.path;
+  if (typeof b.error === "string") return b.error;
+  if (status === 409) return "Die Datenbank ist schon gewählt.";
+  return `Der Server antwortete mit ${status}.`;
+}
+
 /** Whether login cookies won't work for this address: http outside localhost. */
 export function isInsecureBaseUrl(value: string): boolean {
   let url: URL;

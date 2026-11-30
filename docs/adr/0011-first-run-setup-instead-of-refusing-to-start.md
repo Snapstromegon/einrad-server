@@ -12,4 +12,4 @@ This qualifies ADR 0005 without changing it: the system config stays file- and e
 
 Errors and log lines of the setup never echo credentials: URL userinfo (`smtp://user:password@host`) and the SMTP password and JWT secret are replaced by `***`.
 
-Amended by ADR 0028: the JWT secret is no longer written to `config.toml` but kept in the database's system settings, and the database is connected before the config is resolved. The rest of this ADR stands.
+Amended by ADR 0028: the JWT secret is no longer written to `config.toml` but kept in the database's system settings, and the database is connected before the config is resolved. It also amends the sentence that the database isn't a wizard field: a server with no configured database starts with a database step before the rest, which writes `DATABASE_URL` to `.env` and continues in the process. `http_address` and the data path still aren't wizard fields. The rest of this ADR stands.

@@ -7,7 +7,7 @@ use std::{path::PathBuf, str::FromStr};
 
 use clap::Parser;
 use einrad_server::{
-    config::{ConfigFile, DEFAULT_DATA_PATH, DEFAULT_DATABASE_URL},
+    config::{ConfigFile, DEFAULT_DATA_PATH},
     demo::DemoData,
 };
 use eyre::eyre;
@@ -27,6 +27,7 @@ struct Args {
     /// Path to the TOML config file. Defaults to `./config.toml` if it exists.
     #[clap(long, env = "CONFIG")]
     config: Option<PathBuf>,
+    /// The database to fill; there is no default, as seeding replaces its content.
     #[clap(long, env = "DATABASE_URL")]
     db: Option<String>,
     #[clap(long, env = "DATA_PATH")]
@@ -58,7 +59,12 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
     let database_url = args
         .db
         .or(config_file.database.url)
-        .unwrap_or_else(|| DEFAULT_DATABASE_URL.to_string());
+        .filter(|url| !url.trim().is_empty())
+        // No default: seeding replaces the database's content, so it must
+        // never hit a database nobody named.
+        .ok_or_else(|| {
+            eyre!("No database given: set --db, DATABASE_URL or [database] url (the demo data replaces its content)")
+        })?;
     let data_path = args
         .data
         .or(config_file.server.data_path)

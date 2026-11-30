@@ -32,7 +32,6 @@ pub const DEFAULT_CONFIG_PATH: &str = "./config.toml";
 pub const DEFAULT_COMPETITION_PATH: &str = "./competition.toml";
 pub const DEFAULT_BASE_URL: &str = "http://localhost:3000";
 pub const DEFAULT_HTTP_ADDRESS: &str = "127.0.0.1:3000";
-pub const DEFAULT_DATABASE_URL: &str = "sqlite://./db.sqlite?mode=rwc";
 pub const DEFAULT_DATA_PATH: &str = "./data";
 
 /// CLI flags and environment variables. Every value is optional here, so that
@@ -1203,7 +1202,10 @@ pub struct Bootstrap {
     /// unlike [`Settings::base_url`], which falls back to the local default.
     pub configured_base_url: Option<Url>,
     pub http_address: String,
-    pub database_url: String,
+    /// The configured database; `None` if none is set (CLI, environment or
+    /// file). There is no built-in default: without one the first-run setup
+    /// asks for the path (ADR 0028).
+    pub database_url: Option<String>,
     pub data_path: PathBuf,
 }
 
@@ -1222,11 +1224,8 @@ impl Bootstrap {
                 .clone()
                 .or_else(|| file.server.http_address.clone())
                 .unwrap_or_else(|| DEFAULT_HTTP_ADDRESS.to_string()),
-            database_url: cli
-                .db
-                .clone()
-                .or_else(|| file.database.url.clone())
-                .unwrap_or_else(|| DEFAULT_DATABASE_URL.to_string()),
+            database_url: non_blank(cli.db.clone())
+                .or_else(|| non_blank(file.database.url.clone())),
             data_path: cli
                 .data
                 .clone()
@@ -1267,6 +1266,9 @@ impl Settings {
     ///
     ///     [auth]
     ///     jwt_secret = "a-long-random-secret"
+    ///
+    ///     [database]
+    ///     url = "sqlite://./cup.sqlite?mode=rwc"
     /// "#).unwrap();
     /// let cli = CliArgs { smtp_password: Some("from-env".into()), ..Default::default() };
     ///
@@ -1305,6 +1307,10 @@ impl Settings {
             non_blank(cli.jwt_secret).or(non_blank(file.auth.jwt_secret)),
             "JWT secret (--jwt-secret, JWT_SECRET or [auth] jwt_secret)",
         );
+        let database_url = required(
+            bootstrap.database_url,
+            "database (--db, DATABASE_URL or [database] url)",
+        );
         if !missing.is_empty() {
             return Err(format!(
                 "Missing required settings:\n- {}",
@@ -1323,7 +1329,7 @@ impl Settings {
             smtp_server,
             smtp_username,
             smtp_password,
-            database_url: bootstrap.database_url,
+            database_url,
             data_path: bootstrap.data_path,
             jwt_secret,
             admin: cli.admin.or(file.admin),
@@ -1356,6 +1362,9 @@ mod tests {
 
         [auth]
         jwt_secret = "a-real-secret"
+
+        [database]
+        url = "sqlite://file.sqlite"
     "#;
 
     fn resolve(cli: CliArgs, file: &str) -> Result<Settings, String> {
@@ -1364,9 +1373,7 @@ mod tests {
 
     #[test]
     fn cli_and_env_take_precedence_over_file() {
-        let file = format!(
-            "{SMTP}\n[server]\nhttp_address = \"0.0.0.0:1\"\n[database]\nurl = \"sqlite://file.sqlite\""
-        );
+        let file = format!("{SMTP}\n[server]\nhttp_address = \"0.0.0.0:1\"");
         let cli = CliArgs {
             http_address: Some("0.0.0.0:2".into()),
             ..Default::default()
@@ -1389,8 +1396,34 @@ mod tests {
             "https://cup.example.org/"
         );
         assert_eq!(bootstrap.http_address, "0.0.0.0:2");
-        assert_eq!(bootstrap.database_url, DEFAULT_DATABASE_URL);
+        assert_eq!(bootstrap.database_url, None);
         assert_eq!(bootstrap.data_path, PathBuf::from(DEFAULT_DATA_PATH));
+    }
+
+    #[test]
+    fn there_is_no_built_in_database() {
+        let bootstrap = Bootstrap::resolve(&CliArgs::default(), &ConfigFile::default());
+        assert_eq!(bootstrap.database_url, None);
+        let err = resolve(
+            CliArgs::default(),
+            &SMTP.replace("url = \"sqlite://file.sqlite\"", ""),
+        )
+        .unwrap_err();
+        assert!(err.contains("database"), "{err}");
+    }
+
+    #[test]
+    fn a_blank_database_url_counts_as_not_configured() {
+        let cli = CliArgs {
+            db: Some("  ".into()),
+            ..Default::default()
+        };
+        let file = ConfigFile::parse("[database]\nurl = \"sqlite://file.sqlite\"").unwrap();
+        let bootstrap = Bootstrap::resolve(&cli, &file);
+        assert_eq!(
+            bootstrap.database_url.as_deref(),
+            Some("sqlite://file.sqlite")
+        );
     }
 
     #[test]
@@ -1413,7 +1446,7 @@ mod tests {
     fn defaults_apply_without_values() {
         let settings = resolve(CliArgs::default(), SMTP).unwrap();
         assert_eq!(settings.base_url.as_str(), "http://localhost:3000/");
-        assert_eq!(settings.database_url, DEFAULT_DATABASE_URL);
+        assert_eq!(settings.database_url, "sqlite://file.sqlite");
         assert_eq!(settings.data_path, PathBuf::from(DEFAULT_DATA_PATH));
         assert!(!settings.insecure_cookies);
         assert!(!settings.replace_competition);
@@ -1435,6 +1468,9 @@ mod tests {
             server = "smtp.example.org"
             user = "cup@example.org"
             password = "secret"
+
+            [database]
+            url = "sqlite://file.sqlite"
         "#;
         let err = resolve(CliArgs::default(), smtp_only).unwrap_err();
         assert!(err.contains("--jwt-secret"), "{err}");

@@ -1,14 +1,15 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { tokenFromHref, withoutToken } from "../setup-token.js";
-import { tokenFromInput } from "../setup-wizard.js";
+import { databaseErrorText, tokenFromInput } from "../setup-wizard.js";
 import "./cup-setup-wizard.js";
 
-type Phase = "checking" | "locked" | "unlocked" | "done";
+type Phase = "checking" | "locked" | "database" | "unlocked" | "done";
 
 /**
  * The setup shell of the first-run setup: unlocks the setup API with the
- * setup token (from the address or typed in), then shows the wizard. The
+ * setup token (from the address or typed in), then shows the wizard, after
+ * the database step if the server has no database yet. The
  * wizard stays mounted (hidden) when the setup session ends, so a long form
  * isn't lost; it is shown again after the token was entered again.
  */
@@ -65,6 +66,12 @@ export class CupSetup extends LitElement {
   @state() private message = "";
   /** Whether the wizard was shown, so it is mounted from then on. */
   @state() private wizardMounted = false;
+  /** What the server suggests for the database path. */
+  @state() private suggestedPath = "./db.sqlite";
+  @state() private databaseError = "";
+  /** The line to add to the env file by hand, if it couldn't be written. */
+  @state() private databaseLine = "";
+  @state() private databaseBusy = false;
   @query("input") private input?: HTMLInputElement;
   @query("[data-focus]") private focusTarget?: HTMLElement;
 
@@ -102,12 +109,98 @@ export class CupSetup extends LitElement {
       if (response.status === 410) {
         await this.done(response);
       } else {
-        this.show(response.ok ? "unlocked" : "locked");
+        if (response.ok) await this.afterUnlock();
+        else this.show("locked");
       }
     } catch {
       this.error = "Der Server ist nicht erreichbar.";
       this.show("locked");
     }
+  }
+
+  /**
+   * After the token is accepted: a server with no database asks for its path
+   * first; once it has one, the wizard follows.
+   */
+  private async afterUnlock() {
+    try {
+      const response = await fetch("/api/setup/database");
+      if (response.status === 401) {
+        this.show("locked");
+        return;
+      }
+      const body = response.ok ? await response.json().catch(() => ({})) : {};
+      if (body.needed === true) {
+        if (typeof body.suggested_path === "string") {
+          this.suggestedPath = body.suggested_path;
+        }
+        this.show("database");
+        return;
+      }
+    } catch {
+      // The setup page works without the database step.
+    }
+    this.show("unlocked");
+  }
+
+  private async submitDatabase(event: SubmitEvent) {
+    event.preventDefault();
+    const path = this.input?.value ?? "";
+    this.databaseError = "";
+    this.databaseLine = "";
+    this.databaseBusy = true;
+    try {
+      const response = await fetch("/api/setup/database", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path }),
+      });
+      if (response.ok) {
+        await this.waitForSetup();
+        return;
+      }
+      if (response.status === 401) {
+        this.onLocked();
+        return;
+      }
+      const body = await response.json().catch(() => ({}));
+      this.databaseError = databaseErrorText(response.status, body);
+      this.databaseLine = typeof body.line === "string" ? body.line : "";
+    } catch {
+      this.databaseError = "Der Server ist nicht erreichbar.";
+    } finally {
+      this.databaseBusy = false;
+    }
+  }
+
+  /**
+   * The server connects the new database and migrates it; the setup proper
+   * answers when that is done.
+   */
+  private async waitForSetup() {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      try {
+        const response = await fetch("/api/setup/database");
+        if (response.ok) {
+          const body = await response.json().catch(() => ({}));
+          if (body.needed === false) {
+            this.show("unlocked");
+            return;
+          }
+        } else if (response.status === 401) {
+          this.onLocked();
+          return;
+        } else if (response.status === 410) {
+          await this.done(response);
+          return;
+        }
+      } catch {
+        // The server is between the two steps.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    this.databaseError =
+      "Die Datenbank wurde gespeichert, aber der Server antwortet nicht. Prüfe das Log des Servers.";
   }
 
   /** Trades the token (or a pasted URL) for the setup cookie. */
@@ -120,7 +213,7 @@ export class CupSetup extends LitElement {
         body: JSON.stringify({ token }),
       });
       if (response.ok) {
-        this.show("unlocked");
+        await this.afterUnlock();
       } else if (response.status === 410) {
         await this.done(response);
       } else {
@@ -182,6 +275,46 @@ export class CupSetup extends LitElement {
       }`;
   }
 
+  private renderDatabase() {
+    return html`<h2 tabindex="-1" data-focus>Datenbank</h2>
+      <p>
+        Für diesen Server ist noch keine Datenbank eingestellt. Gib den Pfad
+        der SQLite-Datei an. Sie wird angelegt, falls es sie noch nicht gibt,
+        und der Pfad wird als DATABASE_URL in die Datei .env geschrieben.
+        Ein relativer Pfad gilt ab dem Ordner, in dem der Server läuft.
+      </p>
+      <form @submit=${this.submitDatabase}>
+        <label for="database-path">Pfad der Datenbank</label>
+        <input
+          id="database-path"
+          name="path"
+          autocomplete="off"
+          .value=${this.suggestedPath}
+          aria-describedby=${this.databaseError ? "database-error" : nothing}
+          aria-invalid=${this.databaseError ? "true" : "false"}
+          required
+        />
+        <button type="submit" ?disabled=${this.databaseBusy}>
+          ${this.databaseBusy ? "Einen Moment …" : "Weiter"}
+        </button>
+      </form>
+      ${
+        this.databaseError
+          ? html`<p class="error" id="database-error" role="alert">
+              ${this.databaseError}
+            </p>`
+          : nothing
+      }
+      ${
+        this.databaseLine
+          ? html`<p class="box">
+              Trage diese Zeile von Hand in die .env ein und starte den Server
+              neu: <code>${this.databaseLine}</code>
+            </p>`
+          : nothing
+      }`;
+  }
+
   private renderDone() {
     return html`<h2 tabindex="-1" data-focus>Einrichtung abgeschlossen</h2>
       <p>Die Ersteinrichtung dieses Servers ist abgeschlossen.</p>
@@ -201,6 +334,7 @@ export class CupSetup extends LitElement {
     return html`<h1>Ersteinrichtung</h1>
       ${this.phase === "checking" ? html`<p>Einen Moment …</p>` : nothing}
       ${this.phase === "locked" ? this.renderLocked() : nothing}
+      ${this.phase === "database" ? this.renderDatabase() : nothing}
       ${this.phase === "done" ? this.renderDone() : nothing}
       ${
         this.wizardMounted

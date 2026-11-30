@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{path::PathBuf, str::FromStr};
 
 use clap::Parser;
 use einrad_server::{
@@ -7,7 +7,7 @@ use einrad_server::{
         Bootstrap, CliArgs, ConfigFile, DEFAULT_CONFIG_PATH, Settings, competition_file_path,
     },
     reloadable_sqlite, seed,
-    setup::{self, SetupEnv, SetupState},
+    setup::{self, Access, SetupEnv, SetupState, database::DatabaseState},
     startup, system_settings,
 };
 use eyre::eyre;
@@ -28,8 +28,10 @@ fn main() -> eyre::Result<()> {
 
 async fn run(local_offset_known: bool) -> eyre::Result<()> {
     color_eyre::install()?;
-    dotenvy::dotenv().ok();
-    let cli = CliArgs::parse();
+    // The `.env` that was read, or the one to create next to the working
+    // directory; the database step writes `DATABASE_URL` to it.
+    let env_file = dotenvy::dotenv().unwrap_or_else(|_| PathBuf::from(".env"));
+    let mut cli = CliArgs::parse();
     FmtSubscriber::builder()
         .with_max_level(tracing::Level::INFO)
         .with_target(true)
@@ -50,20 +52,48 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
     // fails now, not in the middle of the wizard.
     let admin = cli.admin.clone().or_else(|| config_file.admin.clone());
     let competition_file = competition_file_path(&cli);
-    let setup_cli = cli.clone();
     let config_dir = setup::config_dir(Some(
         cli.config
             .as_deref()
             .unwrap_or(std::path::Path::new(DEFAULT_CONFIG_PATH)),
     ));
+    let access = Access::new(
+        bootstrap.configured_base_url.clone(),
+        cli.config
+            .as_deref()
+            .unwrap_or(std::path::Path::new(DEFAULT_CONFIG_PATH)),
+    );
+
+    // Step 1 (ADR 0028): without a configured database the setup asks for its
+    // path and writes it to the `.env`, then the server goes on in this process.
+    let database_url = match bootstrap.database_url.clone() {
+        Some(url) => url,
+        None => {
+            warn!("No database configured (DATABASE_URL): starting in first-run setup.");
+            let state = DatabaseState::new(access.clone(), env_file);
+            access.announce();
+            let listener = tokio::net::TcpListener::bind(&bootstrap.http_address).await?;
+            info!("First-run setup (database) on {}", bootstrap.http_address);
+            let Some(url) = setup::database::serve(listener, state, shutdown_signal()).await?
+            else {
+                return Ok(());
+            };
+            info!("Continuing with the chosen database");
+            url
+        }
+    };
+    // From here on the database is configured, wherever it came from.
+    cli.db = Some(database_url.clone());
+    let setup_cli = cli.clone();
+
     info!("Connecting to database");
 
-    let db = reloadable_sqlite::connect(&bootstrap.database_url)
+    let db = reloadable_sqlite::connect(&database_url)
         .await
         .expect("Couldn't connect to database");
 
     info!("Running database migrations");
-    match sqlx::sqlite::SqliteConnectOptions::from_str(&bootstrap.database_url)?.get_filename() {
+    match sqlx::sqlite::SqliteConnectOptions::from_str(&database_url)?.get_filename() {
         path if path.as_os_str() == ":memory:" => migrate!("./migrations").run(&db).await?,
         path => einrad_server::db_backup::migrate_with_backup(&db, path).await?,
     }
@@ -99,10 +129,7 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
     }
 
     if let Some(reason) = setup::pending_reason(&settings, &db).await? {
-        let state = SetupState::new(
-            bootstrap.configured_base_url,
-            SetupEnv::new(db.clone(), setup_cli),
-        );
+        let state = SetupState::with_access(access, SetupEnv::new(db.clone(), setup_cli));
         state.announce(&reason);
         let listener = tokio::net::TcpListener::bind(&bootstrap.http_address).await?;
         info!("First-run setup on {}", bootstrap.http_address);

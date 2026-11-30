@@ -36,6 +36,9 @@ async fn start(db: &SqlitePool, dir: &TempDir, args: &[&str]) -> Result<Report, 
         config.display().to_string(),
         "--data".to_string(),
         data.display().to_string(),
+        // Not the DATABASE_URL of the environment.
+        "--db".to_string(),
+        "sqlite::memory:".to_string(),
     ];
     argv.extend(args.iter().map(|arg| arg.to_string()));
     let cli = CliArgs::try_parse_from(argv).map_err(|e| e.to_string())?;

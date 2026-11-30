@@ -8,41 +8,38 @@
 //! completion and the handover to the normal server build on [`SetupState`].
 
 use std::{
-    collections::HashMap,
     fmt,
     future::Future,
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, RwLock,
+        Arc, RwLock,
         atomic::{AtomicBool, AtomicU8, Ordering},
     },
-    time::{Duration, Instant},
 };
 
 use axum::{
     Json, Router,
     body::Body,
-    extract::{FromRequestParts, Request, State},
-    http::{HeaderValue, Method, StatusCode, Uri, header, request::Parts},
+    extract::{Request, State},
+    http::{HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use axum_extra::extract::{
-    CookieJar,
-    cookie::{Cookie, SameSite},
-};
-use serde::Deserialize;
+use axum_extra::extract::cookie::Cookie;
 use sqlx::SqlitePool;
-use subtle::ConstantTimeEq;
 use tower::ServiceExt;
 use tracing::{info, warn};
 use url::Url;
 
 use crate::{config::Settings, http_server::routes::StaticAssets, roles::Role};
 
+mod access;
 mod complete;
+pub mod database;
+pub use access::{Access, HasAccess, SetupAuth};
+use access::{SESSION_COOKIE, exchange_token, session};
 pub use complete::{
     AdminInput, CompleteError, CompleteInput, Completed, SetupEnv, Source, Status, TestMailInput,
 };
@@ -51,10 +48,6 @@ pub use complete::{
 pub const TOKEN_FILE_NAME: &str = "einrad-server-setup-token.txt";
 /// The setup page, which every page path serves while the setup is pending.
 const SHELL: &str = "setup.html";
-const SESSION_COOKIE: &str = "setup_session";
-/// How long a setup cookie unlocks the setup API.
-const SESSION_LIFETIME: Duration = Duration::from_secs(30 * 60);
-const TOKEN_HEADER: &str = "x-setup-token";
 const PENDING_MESSAGE: &str = "first-run setup pending";
 
 /// Why the server is in first-run setup.
@@ -155,10 +148,7 @@ fn extract_token(input: &str) -> &str {
 
 /// The state of a pending first-run setup, shared by the setup API.
 pub struct SetupState {
-    token: String,
-    base_url: Option<Url>,
-    token_file: PathBuf,
-    sessions: Mutex<HashMap<String, Instant>>,
+    access: Arc<Access>,
     env: SetupEnv,
     /// The completion's lock; `true` once the setup is done.
     completion: tokio::sync::Mutex<bool>,
@@ -199,12 +189,16 @@ impl SetupState {
     /// any; the token file goes next to the config path of `env`.
     #[must_use]
     pub fn new(base_url: Option<Url>, env: SetupEnv) -> Arc<Self> {
-        let config_dir = config_dir(Some(&env.config_path));
+        let access = Access::new(base_url, &env.config_path);
+        Self::with_access(access, env)
+    }
+
+    /// A new setup that continues with the token of an earlier step, e.g. the
+    /// database step, so the browser stays unlocked.
+    #[must_use]
+    pub fn with_access(access: Arc<Access>, env: SetupEnv) -> Arc<Self> {
         Arc::new(Self {
-            token: random_secret(),
-            base_url,
-            token_file: config_dir.join(TOKEN_FILE_NAME),
-            sessions: Mutex::new(HashMap::new()),
+            access,
             env,
             completion: tokio::sync::Mutex::new(false),
             done: AtomicBool::new(false),
@@ -239,38 +233,25 @@ impl SetupState {
 
     /// Ends the setup: the token file is deleted and every session ends.
     fn finish(&self) {
-        if let Err(e) = remove_token_file(&self.token_file) {
-            warn!(
-                "Couldn't delete the setup token file {}: {e}",
-                self.token_file.display()
-            );
-        }
-        self.sessions.lock().unwrap().clear();
+        self.access.finish();
         self.done.store(true, Ordering::SeqCst);
     }
 
     #[must_use]
     pub fn token(&self) -> &str {
-        &self.token
+        self.access.token()
     }
 
     #[must_use]
     pub fn token_file(&self) -> &Path {
-        &self.token_file
+        self.access.token_file()
     }
 
     /// What the file and the log show: the clickable setup URL if a base_url
     /// is configured, otherwise only the bare token.
     #[must_use]
     pub fn token_line(&self) -> String {
-        match &self.base_url {
-            Some(base) => format!(
-                "{}/setup?token={}",
-                base.as_str().trim_end_matches('/'),
-                self.token
-            ),
-            None => self.token.clone(),
-        }
+        self.access.token_line()
     }
 
     /// Writes the token file (mode 0600), replacing an older one.
@@ -278,134 +259,31 @@ impl SetupState {
     /// # Errors
     /// If the file can't be written, e.g. the directory doesn't exist or isn't writable.
     pub fn write_token_file(&self) -> io::Result<()> {
-        use std::io::Write;
-        match std::fs::remove_file(&self.token_file) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&self.token_file)?;
-        writeln!(file, "{}", self.token_line())
+        self.access.write_token_file()
     }
 
     /// Logs the token and writes the token file; if that fails, the token is
     /// only in the log.
     pub fn announce(&self, reason: &PendingReason) {
         warn!("Starting in first-run setup: {reason}.");
-        match self.write_token_file() {
-            Ok(()) => info!(
-                "Setup token: {} (also in {})",
-                self.token_line(),
-                self.token_file.display()
-            ),
-            Err(e) => {
-                warn!(
-                    "Couldn't write the setup token file {}: {e}",
-                    self.token_file.display()
-                );
-                info!("Setup token: {}", self.token_line());
-            }
-        }
+        self.access.announce();
     }
 
     /// Whether `input` (the bare token or a URL with `token=`) is the token.
     #[must_use]
     pub fn token_matches(&self, input: &str) -> bool {
-        extract_token(input)
-            .as_bytes()
-            .ct_eq(self.token.as_bytes())
-            .into()
-    }
-
-    /// Starts a session for a valid token; its id is what the cookie holds.
-    fn open_session(&self, input: &str) -> Option<String> {
-        if !self.token_matches(input) {
-            return None;
-        }
-        let id = random_secret();
-        let now = Instant::now();
-        let mut sessions = self.sessions.lock().unwrap();
-        sessions.retain(|_, expires| *expires > now);
-        sessions.insert(id.clone(), now + SESSION_LIFETIME);
-        Some(id)
-    }
-
-    fn session_valid(&self, id: &str) -> bool {
-        self.sessions
-            .lock()
-            .unwrap()
-            .get(id)
-            .is_some_and(|expires| *expires > Instant::now())
+        self.access.token_matches(input)
     }
 
     fn secure_cookie(&self) -> bool {
-        self.base_url
-            .as_ref()
-            .is_some_and(|u| u.scheme() == "https")
+        self.access.secure_cookie()
     }
 }
 
-/// Proof that a request is unlocked by the setup token: the setup cookie, or
-/// the token itself in the `x-setup-token` header. Every setup API call
-/// beyond the token exchange takes it.
-#[derive(Debug)]
-pub struct SetupAuth;
-
-impl FromRequestParts<Arc<SetupState>> for SetupAuth {
-    type Rejection = StatusCode;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &Arc<SetupState>,
-    ) -> Result<Self, Self::Rejection> {
-        let by_header = parts
-            .headers
-            .get(TOKEN_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| state.token_matches(v));
-        let jar = CookieJar::from_headers(&parts.headers);
-        let by_cookie = jar
-            .get(SESSION_COOKIE)
-            .is_some_and(|c| state.session_valid(c.value()));
-        if by_header || by_cookie {
-            Ok(Self)
-        } else {
-            Err(StatusCode::UNAUTHORIZED)
-        }
+impl HasAccess for SetupState {
+    fn access(&self) -> &Access {
+        &self.access
     }
-}
-
-#[derive(Deserialize)]
-struct TokenBody {
-    token: String,
-}
-
-/// Exchanges the token for the setup cookie. The token stays valid, so a
-/// reload or another tab can exchange it again.
-async fn exchange_token(
-    State(state): State<Arc<SetupState>>,
-    jar: CookieJar,
-    Json(body): Json<TokenBody>,
-) -> Result<(CookieJar, StatusCode), StatusCode> {
-    let id = state
-        .open_session(&body.token)
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let cookie = Cookie::build((SESSION_COOKIE, id))
-        .http_only(true)
-        .same_site(SameSite::Strict)
-        .secure(state.secure_cookie())
-        .path("/api/setup")
-        .max_age(time::Duration::seconds(SESSION_LIFETIME.as_secs() as i64))
-        .build();
-    Ok((jar.add(cookie), StatusCode::NO_CONTENT))
-}
-
-/// 204 if the request is unlocked, otherwise 401.
-async fn session(_auth: SetupAuth) -> StatusCode {
-    StatusCode::NO_CONTENT
 }
 
 fn pending() -> Response {
@@ -501,6 +379,11 @@ fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(serde_json::json!({ "error": message }))).into_response()
 }
 
+/// The database step is over once the setup proper runs.
+async fn database_step(_auth: SetupAuth) -> Response {
+    Json(serde_json::json!({ "needed": false })).into_response()
+}
+
 async fn status(_auth: SetupAuth, State(state): State<Arc<SetupState>>) -> Response {
     match complete::status(&state.env).await {
         Ok(status) => Json(status).into_response(),
@@ -585,7 +468,11 @@ async fn complete_setup(
 /// and behind it the gate, which the handover replaces by the normal server.
 pub fn router(state: Arc<SetupState>) -> Router {
     Router::new()
-        .route("/api/setup/session", get(session).post(exchange_token))
+        .route(
+            "/api/setup/session",
+            get(session).post(exchange_token::<Arc<SetupState>>),
+        )
+        .route("/api/setup/database", get(database_step))
         .route("/api/setup/status", get(status))
         .route("/api/setup/test-mail", post(test_mail))
         .route("/api/setup/complete", post(complete_setup))
