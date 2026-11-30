@@ -311,7 +311,7 @@ async fn acts_with_songs(app: &TestApp, admin: &str, firstnames: &[&str]) -> Vec
             .post_file(
                 &format!("/api/command/save_act_song?act_id={act_id}"),
                 "song.mp3",
-                b"data",
+                common::FAKE_MP3,
                 Some(&owner),
             )
             .await;

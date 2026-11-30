@@ -7,7 +7,7 @@
 - `HttpError` (what handlers return; `From<sqlx::Error>`, `From<MailError>`, `From<askama::Error>`).
 - `ClientError` (what goes over the wire, `{ "type": …, "message": … }`), with the status code picked in `IntoResponse`.
 
-Handlers reach for five different ways to say "no":
+Handlers reach for six different ways to say "no":
 
 | Way | Uses | Status | Message for the user |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Handlers reach for five different ways to say "no":
 | `HttpError::Conflict(String)` | 8 commands | 409 | German |
 | `HttpError::NotFound` | 15 files | 404 | none |
 | `HttpError::ForbiddenMessage` / `NotFoundMessage` | 1 / 0 handlers (more in helper modules) | 403 / 404 | German |
+| `HttpError::BadRequestMessage` | 1 (`save_act_song`) | 400 | German |
 
 ## Problems
 

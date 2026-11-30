@@ -371,6 +371,87 @@ describe("club data", () => {
     );
   });
 
+  describe("clubIssues: songs ffmpeg couldn't normalize (#468)", () => {
+    const withStatus = (id, status, fields = {}) =>
+      act(id, "single", [participant("a")], {
+        normalization_status: status,
+        ...fields,
+      });
+    const songIssues = (acts, options) =>
+      clubIssues(
+        data({ riders: [rider("a", { single_female: true })], acts }),
+        options,
+      ).filter((i) => /Musik ungültig|Lautstärke nicht/.test(i.text));
+
+    test("one invalid song points at its act", () => {
+      assert.deepEqual(songIssues([withStatus("s", "invalid")]), [
+        {
+          level: "warn",
+          step: "kueren",
+          text: "1 Kür: Musik ungültig – bitte neu hochladen.",
+          target: "s",
+        },
+      ]);
+    });
+
+    test("several invalid songs are grouped without a target", () => {
+      const issues = songIssues([
+        withStatus("s", "invalid"),
+        withStatus("t", "invalid"),
+      ]);
+      assert.equal(issues.length, 1);
+      assert.equal(
+        issues[0].text,
+        "2 Küren: Musik ungültig – bitte neu hochladen.",
+      );
+      assert.equal(issues[0].target, undefined);
+    });
+
+    test("failed songs play the original", () => {
+      const [one] = songIssues([withStatus("s", "failed")]);
+      assert.equal(one.level, "warn");
+      assert.equal(one.step, "kueren");
+      assert.equal(
+        one.text,
+        "1 Kür: Lautstärke nicht angeglichen, es läuft das Original.",
+      );
+      assert.equal(one.target, "s");
+      const [many] = songIssues([
+        withStatus("s", "failed"),
+        withStatus("t", "failed"),
+      ]);
+      assert.equal(
+        many.text,
+        "2 Küren: Lautstärke nicht angeglichen, es läuft das Original.",
+      );
+    });
+
+    test("done and pending songs raise nothing", () => {
+      assert.deepEqual(
+        songIssues([withStatus("s", "done"), withStatus("t", "pending")]),
+        [],
+      );
+    });
+
+    test("are shown after the music deadline", () => {
+      assert.equal(
+        songIssues([withStatus("s", "invalid")], { musicOpen: false }).length,
+        1,
+      );
+    });
+
+    test("ignore withdrawn acts and other clubs' groups", () => {
+      const issues = songIssues([
+        withStatus("s", "invalid", { withdrawn: true }),
+        act("g", "group_small", [participant("a")], {
+          normalization_status: "failed",
+          owner_club_id: "other",
+        }),
+      ]);
+      assert.deepEqual(issues, []);
+    });
+  });
+
   test("clubIssues ignores music of other clubs' groups", () => {
     const d = data({
       club: club(15, 15),

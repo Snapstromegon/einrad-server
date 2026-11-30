@@ -69,6 +69,7 @@ export function errorMessage(error: unknown, status?: number): string {
     switch (error.type) {
       case "Generic":
       case "Conflict":
+      case "BadRequestMessage":
       case "NotFoundMessage":
       case "ForbiddenMessage":
         return undebug(error.message).trim() || "Unbekannter Fehler";

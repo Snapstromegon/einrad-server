@@ -23,6 +23,7 @@ import {
   isGroupActType,
   MIN_GROUP_SIZE,
   normalizationLabel,
+  songProblem,
   songFile,
   songUrl,
 } from "../../utils";
@@ -1209,15 +1210,7 @@ export default class CupViewAdminActsOverview extends LitElement {
               @click=${this.onPlayClick}
             >
               ${playing ? "pause" : "play_arrow"}
-            </button>${
-              act.normalization_status === "failed"
-                ? html`<span
-                    class="chip warn"
-                    title=${normalizationLabel(act.normalization_status)}
-                    >!</span
-                  >`
-                : nothing
-            }`
+            </button>${this.renderSongProblem(act)}`
             : html`<span class="chip bad">fehlt</span>`
         }
       </td>
@@ -1276,6 +1269,15 @@ export default class CupViewAdminActsOverview extends LitElement {
       >
         money_off
       </button> `;
+  }
+
+  private renderSongProblem(act: Act) {
+    const problem = songProblem(act);
+    return problem
+      ? html`<span class="chip ${problem.tone}" title=${problem.label}
+          >${problem.short}</span
+        >`
+      : nothing;
   }
 
   /** Something the club or the admin still has to do. */

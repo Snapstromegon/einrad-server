@@ -10,6 +10,8 @@ import {
   groupSizeWarning,
   isGroupActType,
   MIN_GROUP_SIZE,
+  SONG_PROBLEMS,
+  songProblem,
 } from "./utils";
 
 /** A rider of the club with their starts (see `withStarts`). */
@@ -287,6 +289,19 @@ export const clubIssues = (
           : `${withoutMusic.length} Küren ohne Musik.`,
       target: withoutMusic.length === 1 ? withoutMusic[0].id : undefined,
     });
+  }
+  // A song that doesn't play, or plays at its own loudness, is a problem
+  // whether or not uploads are still open (#468).
+  for (const [status, { issue }] of Object.entries(SONG_PROBLEMS)) {
+    const acts = ownActs.filter((act) => songProblem(act)?.status === status);
+    if (acts.length) {
+      issues.push({
+        level: "warn",
+        step: "kueren",
+        text: `${acts.length === 1 ? "1 Kür" : `${acts.length} Küren`}: ${issue}.`,
+        target: acts.length === 1 ? acts[0].id : undefined,
+      });
+    }
   }
   const withoutTitle = ownActs.filter((act) => !act.name.trim());
   if (musicOpen && withoutTitle.length) {

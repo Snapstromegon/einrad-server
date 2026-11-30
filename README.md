@@ -105,7 +105,11 @@ The system is designed to follow the German concept for joint competitions.
   loudness-normalized copy (−14 LUFS, EBU R128) made with ffmpeg in the
   background; the music players use it and can fall back to the original.
   Without ffmpeg the copies fail and the originals are played. Songs that have
-  no copy yet are normalized when the server starts.
+  no copy yet are normalized when the server starts. A song ffmpeg can't read
+  at all is marked `invalid` (clubs and admins see a warning; the club has to
+  upload another file), one that only fails to encode `failed` (the original
+  plays). Uploads that are empty or don't start like an mp3 are refused
+  right away.
 
 ## Configuration
 

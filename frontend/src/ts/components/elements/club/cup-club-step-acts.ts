@@ -31,6 +31,7 @@ import {
   MAX_SMALL_GROUP_SIZE,
   MIN_GROUP_SIZE,
   normalizationLabel,
+  songProblem,
   countRiders,
   songUrl,
 } from "../../../utils";
@@ -1586,6 +1587,21 @@ export default class CupClubStepActs extends LitElement {
     </form>`;
   }
 
+  /** A song without a normalized copy: pending is a hint, the rest a warning (#468). */
+  renderNormalizationNote(act: ClubAct) {
+    const problem = songProblem(act);
+    if (!problem) {
+      return act.normalization_status
+        ? html`<p class="hint">${normalizationLabel(act.normalization_status)}</p>`
+        : nothing;
+    }
+    const bad = problem.tone === "bad";
+    return html`<p class="banner ${bad ? "error" : "warn"}" role="alert">
+      <i class="material-icon">${bad ? "error" : "warning"}</i>
+      <span class="grow">${problem.label}</span>
+    </p>`;
+  }
+
   renderMusic(act: ClubAct, editable: boolean) {
     const uploading = this.busy.has(`song:${act.id}`);
     return html`${
@@ -1604,11 +1620,7 @@ export default class CupClubStepActs extends LitElement {
                   src=${songUrl(act.song_file_normalized)}
                 ></audio>
                 <p class="hint">Original:</p>`
-              : act.normalization_status
-                ? html`<p class="hint">
-                  ${normalizationLabel(act.normalization_status)}
-                </p>`
-                : nothing
+              : this.renderNormalizationNote(act)
           }
           <audio preload="none" controls src=${songUrl(act.song_file)}></audio>`
         : html`<p class="muted">Noch keine Musik.</p>`

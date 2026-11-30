@@ -24,6 +24,8 @@ import {
   slotItem,
   type TimeplanFinalist,
   INTERNAL_ENTRY_TITLE,
+  isSongChecked,
+  songProblem,
 } from "../../utils";
 
 type Act = schemas.Act;
@@ -530,9 +532,10 @@ export default class CupTimeplan extends LitElement {
           this.isAdmin && blockPlayedActs(block).length
             ? html`<input
                 type="checkbox"
-                ?checked=${blockPlayedActs(block).every(
-                  (a) => this.actsById.get(a.id)?.song_checked,
-                )}
+                ?checked=${blockPlayedActs(block).every((a) => {
+                  const act = this.actsById.get(a.id);
+                  return act && isSongChecked(act);
+                })}
                 disabled
               />${this.renderCategoryCheckIns(shownActs)}`
             : nothing
@@ -907,28 +910,40 @@ export default class CupTimeplan extends LitElement {
   /** Checked songs of the shown acts of a block. */
   private renderCategorySongs(shown: TimeplanAct[]) {
     const acts = shown.map((a) => this.actsById.get(a.id));
-    const checked = acts.filter((a) => a?.song_checked).length;
+    const checked = acts.filter((a) => a && isSongChecked(a)).length;
     const missing = acts.filter((a) => !a?.song_file).length;
+    const problems = acts.flatMap((a) => (a ? [songProblem(a)] : []));
+    const invalid = problems.filter((p) => p?.status === "invalid").length;
+    const failed = problems.filter((p) => p?.status === "failed").length;
     return html`<span
       class=${classMap({
         chip: true,
         ok: checked === acts.length,
-        warn: checked < acts.length && missing === 0,
-        bad: missing > 0,
+        warn: checked < acts.length && missing === 0 && invalid === 0,
+        bad: missing > 0 || invalid > 0,
       })}
       title="Musik geprüft: ${checked} von ${acts.length}${
         missing ? `, ${missing} ohne Musik` : ""
+      }${invalid ? `, ${invalid} mit ungültiger Datei` : ""}${
+        failed ? `, ${failed} mit Original-Lautstärke` : ""
       }"
       ><span class="material-icon" aria-hidden="true">music_note</span>${checked}/${acts.length}</span
     >`;
   }
 
   private renderSong(act: Act) {
+    const problem = songProblem(act);
     const [tone, icon, label] = !act.song_file
       ? ["bad", "music_off", "Keine Musik hochgeladen"]
-      : act.song_checked
-        ? ["ok", "music_note", "Musik geprüft"]
-        : ["warn", "music_note", "Musik nicht geprüft"];
+      : problem
+        ? [
+            problem.tone,
+            problem.tone === "bad" ? "music_off" : "music_note",
+            problem.label,
+          ]
+        : act.song_checked
+          ? ["ok", "music_note", "Musik geprüft"]
+          : ["warn", "music_note", "Musik nicht geprüft"];
     return html`<span
       class="material-icon song ${tone}"
       role="img"

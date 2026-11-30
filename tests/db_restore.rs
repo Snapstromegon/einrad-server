@@ -492,7 +492,7 @@ async fn a_missing_song_can_be_uploaded_again_or_marked_deleted() {
         .post_file(
             &format!("/api/command/save_act_song?act_id={upload}"),
             "Neu.mp3",
-            b"new song",
+            common::FAKE_MP3,
             Some(&admin),
         )
         .await;

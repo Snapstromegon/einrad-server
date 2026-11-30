@@ -265,7 +265,7 @@ async fn missing_music_lists_the_clubs_acts_without_music() {
         .post_file(
             &format!("/api/command/save_act_song?act_id={with_music}"),
             "Lied.mp3",
-            b"ID3 not really an mp3",
+            common::FAKE_MP3,
             Some(&owner),
         )
         .await;

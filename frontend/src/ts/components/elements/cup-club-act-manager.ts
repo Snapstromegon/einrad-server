@@ -21,6 +21,7 @@ import {
   isGroupActType,
   MIN_GROUP_SIZE,
   normalizationLabel,
+  songProblem,
   countRiders,
   songUrl,
 } from "../../utils";
@@ -29,6 +30,12 @@ type Act = schemas.ClubAct;
 
 /** The server accepts song files up to 10 MiB. */
 const MAX_SONG_SIZE = 10 * 1024 * 1024;
+
+/** ✔️ for a song that is fine, ⚠️ for one that plays as the original, ❌ for one that doesn't play (#468). */
+const songMark = (act: Act) => {
+  const tone = songProblem(act)?.tone;
+  return tone === "bad" ? "❌" : tone === "warn" ? "⚠️" : "✔️";
+};
 
 /** Groups with more participants show them collapsed. */
 const MAX_EXPANDED_PARTICIPANTS = 4;
@@ -272,7 +279,8 @@ export default class CupClubActManager extends LitElement {
         <label><span>Kürmusik</span></label>
         ${
           act.song_file
-            ? html`Aktuell: ${act.song_file_name} ✔️<br />`
+            ? html`Aktuell: ${act.song_file_name}
+                ${songMark(act)}<br />`
             : html`Noch keine Musik.<br />`
         }
         Nur mp3-Dateien, max. 10 MB. Bitte bring die Musik zusätzlich auf
@@ -365,11 +373,7 @@ export default class CupClubActManager extends LitElement {
                           src=${songUrl(act.song_file_normalized)}
                         ></audio
                         ><br /><small>Original:</small><br />`
-                    : act.normalization_status
-                      ? html`<small class="muted"
-                            >${normalizationLabel(act.normalization_status)}</small
-                          ><br />`
-                      : nothing
+                    : this.renderNormalizationNote(act)
                 }<audio
                   preload="none"
                   controls
@@ -461,6 +465,24 @@ export default class CupClubActManager extends LitElement {
    * for replacement riders. Larger groups are collapsed to their size,
    * except in print.
    */
+  /** A song without a normalized copy: pending is a hint, the rest a warning (#468). */
+  renderNormalizationNote(act: Act) {
+    const problem = songProblem(act);
+    if (problem) {
+      return html`<p
+        class="${problem.tone === "bad" ? "error" : "warn"}-banner"
+        role="alert"
+      >
+        ${problem.label}
+      </p>`;
+    }
+    return act.normalization_status
+      ? html`<small class="muted"
+            >${normalizationLabel(act.normalization_status)}</small
+          ><br />`
+      : nothing;
+  }
+
   renderParticipants(act: Act) {
     const list = html`<ul>
       ${repeat(

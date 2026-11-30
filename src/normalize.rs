@@ -36,7 +36,33 @@ static JOBS: Semaphore = Semaphore::const_new(1);
 pub enum NormalizationStatus {
     Pending,
     Done,
+    /// The loudness couldn't be matched, but the original may be fine: the
+    /// players use it.
     Failed,
+    /// ffmpeg can't read the original (empty, corrupt, no mp3): it won't
+    /// play, the club has to upload another file.
+    Invalid,
+}
+
+/// Why [`normalize`] failed.
+#[derive(Debug, thiserror::Error)]
+pub enum NormalizeError {
+    /// The measuring pass (which decodes the whole file) failed: the original
+    /// is unplayable.
+    #[error("{0}")]
+    Invalid(String),
+    /// Anything else, e.g. the encoding pass: the original may be fine.
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl NormalizeError {
+    pub fn status(&self) -> NormalizationStatus {
+        match self {
+            Self::Invalid(_) => NormalizationStatus::Invalid,
+            Self::Failed(_) => NormalizationStatus::Failed,
+        }
+    }
 }
 
 /// The file name of a new normalized copy. It is new for every upload, so a
@@ -65,7 +91,7 @@ pub fn spawn(
             Ok(()) => NormalizationStatus::Done,
             Err(e) => {
                 warn!("Couldn't normalize the song of act {act_id}: {e}");
-                NormalizationStatus::Failed
+                e.status()
             }
         };
         let pool = db.get().await.clone();
@@ -195,7 +221,7 @@ fn ffmpeg() -> Command {
 
 /// Runs the two `loudnorm` passes: the first measures, the second applies a
 /// linear gain where possible, so the music isn't compressed.
-pub async fn normalize(source: &Path, target: &Path) -> Result<(), String> {
+pub async fn normalize(source: &Path, target: &Path) -> Result<(), NormalizeError> {
     let filter = format!("loudnorm=I={TARGET_LUFS}:TP={TARGET_TRUE_PEAK}:LRA={TARGET_LRA}");
     let output = ffmpeg()
         .arg("-i")
@@ -209,18 +235,23 @@ pub async fn normalize(source: &Path, target: &Path) -> Result<(), String> {
         ])
         .output()
         .await
-        .map_err(|e| format!("Couldn't run ffmpeg: {e}"))?;
+        .map_err(cant_run)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
-        return Err(format!("ffmpeg failed to measure: {}", last_line(&stderr)));
+        return Err(NormalizeError::Invalid(format!(
+            "ffmpeg failed to measure: {}",
+            last_line(&stderr)
+        )));
     }
     let json = stderr
         .rfind('{')
         .map(|start| &stderr[start..])
         .and_then(|rest| rest.find('}').map(|end| &rest[..=end]))
-        .ok_or("ffmpeg printed no loudness measurement")?;
-    let measured: Measurement =
-        serde_json::from_str(json).map_err(|e| format!("Unexpected loudnorm output: {e}"))?;
+        .ok_or_else(|| {
+            NormalizeError::Invalid("ffmpeg printed no loudness measurement".to_string())
+        })?;
+    let measured: Measurement = serde_json::from_str(json)
+        .map_err(|e| NormalizeError::Failed(format!("Unexpected loudnorm output: {e}")))?;
 
     let output = ffmpeg()
         .arg("-y")
@@ -252,15 +283,20 @@ pub async fn normalize(source: &Path, target: &Path) -> Result<(), String> {
         .arg(target)
         .output()
         .await
-        .map_err(|e| format!("Couldn't run ffmpeg: {e}"))?;
+        .map_err(cant_run)?;
     if !output.status.success() {
         remove_file(target).await;
-        return Err(format!(
+        return Err(NormalizeError::Failed(format!(
             "ffmpeg failed to normalize: {}",
             last_line(&String::from_utf8_lossy(&output.stderr))
-        ));
+        )));
     }
     Ok(())
+}
+
+/// ffmpeg didn't start: nothing is known about the song.
+fn cant_run(e: std::io::Error) -> NormalizeError {
+    NormalizeError::Failed(format!("Couldn't run ffmpeg: {e}"))
 }
 
 fn last_line(output: &str) -> &str {
@@ -359,7 +395,67 @@ mod tests {
         std::fs::write(&source, b"not an mp3").unwrap();
         let target = dir.0.join("normalized.mp3");
 
-        assert!(normalize(&source, &target).await.is_err());
+        assert!(matches!(
+            normalize(&source, &target).await,
+            Err(NormalizeError::Invalid(_))
+        ));
         assert!(!target.exists());
+    }
+
+    #[tokio::test]
+    async fn empty_file_is_invalid() {
+        if !has_ffmpeg() {
+            eprintln!("Skipped: ffmpeg is not installed");
+            return;
+        }
+        let dir = TempDir::new();
+        let source = dir.0.join("empty.mp3");
+        std::fs::write(&source, b"").unwrap();
+
+        let result = normalize(&source, &dir.0.join("normalized.mp3")).await;
+
+        assert!(
+            matches!(result, Err(NormalizeError::Invalid(_))),
+            "{result:?}"
+        );
+    }
+
+    /// The original is fine and only the encoding fails: the original plays,
+    /// so this is `Failed`, not `Invalid`.
+    #[tokio::test]
+    async fn failing_encode_of_a_playable_song_is_failed() {
+        if !has_ffmpeg() {
+            eprintln!("Skipped: ffmpeg is not installed");
+            return;
+        }
+        let dir = TempDir::new();
+        let source = dir.0.join("tone.mp3");
+        let status = ffmpeg()
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .arg(&source)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let target = dir.0.join("missing-directory").join("normalized.mp3");
+
+        let result = normalize(&source, &target).await;
+
+        assert!(
+            matches!(result, Err(NormalizeError::Failed(_))),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn errors_map_to_statuses() {
+        assert_eq!(
+            NormalizeError::Invalid(String::new()).status(),
+            NormalizationStatus::Invalid
+        );
+        assert_eq!(
+            NormalizeError::Failed(String::new()).status(),
+            NormalizationStatus::Failed
+        );
     }
 }

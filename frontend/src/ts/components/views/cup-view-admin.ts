@@ -34,6 +34,9 @@ import {
   isGroupActType,
   MIN_GROUP_SIZE,
   participantName,
+  isSongChecked,
+  SONG_PROBLEMS,
+  songProblem,
 } from "../../utils";
 import { type Starts, withStarts } from "../../starts";
 
@@ -186,7 +189,7 @@ const buildClubRows = (
       row.acts.push(act);
       if (act.song_file) {
         row.music += 1;
-        row.checked += Number(act.song_checked);
+        row.checked += Number(isSongChecked(act));
       }
     }
     if (isGroupActType(act.act_type)) {
@@ -301,6 +304,19 @@ const buildIssues = (
     view: "Küren",
     items: data.acts.filter((act) => !act.song_file).map(actLabel),
   });
+
+  for (const [status, { tone, issue }] of Object.entries(SONG_PROBLEMS)) {
+    issues.push({
+      key: `song-${status}`,
+      tone,
+      label: issue,
+      href: "/admin-acts-overview",
+      view: "Küren",
+      items: data.acts
+        .filter((act) => songProblem(act)?.status === status)
+        .map(actLabel),
+    });
+  }
 
   issues.push({
     key: "unchecked",
@@ -793,7 +809,7 @@ export default class CupViewAdmin extends LitElement {
       (act) => regularCount(act) < MIN_GROUP_SIZE,
     ).length;
     const withMusic = data.acts.filter((act) => act.song_file);
-    const checked = withMusic.filter((act) => act.song_checked).length;
+    const checked = withMusic.filter(isSongChecked).length;
     const checkedIn = data.riders.filter((s) =>
       this.checkIns ? this.checkIns.get(s.id) : s.checked_in_at,
     ).length;
@@ -1104,7 +1120,7 @@ export default class CupViewAdmin extends LitElement {
     // Cross-club acts appear in several rows; count each act once.
     const acts = new Map(rows.flatMap((row) => row.acts.map((a) => [a.id, a])));
     const totalMusic = [...acts.values()].filter((a) => a.song_file);
-    const totalChecked = totalMusic.filter((a) => a.song_checked).length;
+    const totalChecked = totalMusic.filter(isSongChecked).length;
     const totalRiders = sum((row) => row.riders.length);
     const open = sum((row) => Math.max(0, row.open));
     const overpaid = sum((row) => Math.max(0, -row.open));
