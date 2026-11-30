@@ -28,6 +28,9 @@ pub struct StartlistAct {
     participants: Vec<StartlistActParticipant>,
     category_id: Option<CategoryId>,
     category: Option<String>,
+    /// The category's age limits, for showing an age group (`U11`, `15+`).
+    min_age: Option<f64>,
+    under_age: Option<f64>,
     act_order: Option<i64>,
     category_order: Option<i64>,
 }
@@ -60,6 +63,8 @@ pub async fn startlist(
         participants: sqlx::types::Json<Vec<StartlistActParticipant>>,
         category_id: Option<CategoryId>,
         category: Option<String>,
+        min_age: Option<f64>,
+        under_age: Option<f64>,
         act_order: Option<i64>,
         category_order: Option<i64>,
     }
@@ -73,6 +78,8 @@ pub async fn startlist(
                 participants: db_act.participants.0,
                 category_id: db_act.category_id,
                 category: db_act.category,
+                min_age: db_act.min_age,
+                under_age: db_act.under_age,
                 act_order: db_act.act_order,
                 category_order: db_act.category_order,
             }
@@ -91,7 +98,9 @@ pub async fn startlist(
             view_act.act_type as "act_type!: ActType",
             view_act.participants as "participants!: sqlx::types::Json<Vec<StartlistActParticipant>>",
             view_act.category_id as "category_id: CategoryId",
-            view_act.category
+            view_act.category,
+            categories.min_age,
+            categories.under_age
         FROM view_act JOIN categories ON view_act.category_id = categories.id
         WHERE view_act.withdrawn_at IS NULL
         ORDER BY categories."order", view_act."order" ASC

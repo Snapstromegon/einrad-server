@@ -786,6 +786,9 @@ async fn placed_acts_show_once_the_placement_is_published() {
         finalist["act"]["category_description"],
         "Einzel Weiblich U13"
     );
+    // The age limits of the act's category (U13: from 11, under 13).
+    assert_eq!(finalist["act"]["min_age"], 11.0);
+    assert_eq!(finalist["act"]["under_age"], 13.0);
 
     // Acts swap slots in one go; the other slots stay.
     let response = place(

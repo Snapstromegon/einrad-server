@@ -228,6 +228,9 @@ pub fn effective_warmups(blocks: &[Block]) -> Vec<i64> {
 #[derive(Debug, Clone)]
 pub struct CategoryInfo {
     pub description: String,
+    /// The age limits of a category (none for a final).
+    pub min_age: Option<f64>,
+    pub under_age: Option<f64>,
     pub einfahrzeit_seconds: i64,
     pub act_duration_seconds: i64,
     pub judge_duration_seconds: i64,
@@ -514,6 +517,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             id as "id!: CategoryId",
             name as "name!",
             description,
+            min_age,
+            under_age,
             "order",
             einfahrzeit_seconds,
             act_duration_seconds,
@@ -530,6 +535,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             row.id,
             CategoryInfo {
                 description: row.description.unwrap_or_else(|| row.name.clone()),
+                min_age: row.min_age,
+                under_age: row.under_age,
                 einfahrzeit_seconds: row.einfahrzeit_seconds,
                 act_duration_seconds: row.act_duration_seconds,
                 judge_duration_seconds: row.judge_duration_seconds,
@@ -558,6 +565,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             CategoryInfo {
                 // A final shows its readable name.
                 description: row.name,
+                min_age: None,
+                under_age: None,
                 einfahrzeit_seconds: row.einfahrzeit_seconds,
                 act_duration_seconds: row.act_duration_seconds,
                 judge_duration_seconds: row.judge_duration_seconds,

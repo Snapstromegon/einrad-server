@@ -21,6 +21,9 @@ pub struct TimeplanAct {
     pub category_id: CategoryId,
     pub category: String,
     pub category_description: String,
+    /// The category's age limits, for showing an age group (`U11`, `15+`).
+    pub min_age: Option<f64>,
+    pub under_age: Option<f64>,
     pub act_duration_seconds: i64,
     pub judge_duration_seconds: i64,
     #[serde(with = "time::serde::iso8601::option")]
@@ -112,6 +115,9 @@ pub struct TimeplanFinalistAct {
     pub category_id: CategoryId,
     pub category: String,
     pub category_description: String,
+    /// The category's age limits, for showing an age group (`U11`, `15+`).
+    pub min_age: Option<f64>,
+    pub under_age: Option<f64>,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -401,6 +407,8 @@ pub fn predict_from(
                                     || act.category.clone(),
                                     |c| c.description.clone(),
                                 ),
+                                min_age: category.and_then(|c| c.min_age),
+                                under_age: category.and_then(|c| c.under_age),
                                 act_duration_seconds: act_duration.whole_seconds(),
                                 judge_duration_seconds: judge_duration.whole_seconds(),
                                 started_at: act.started_at,
@@ -475,6 +483,14 @@ pub fn predict_from(
                                             || act.category.clone(),
                                             |c| c.description.clone(),
                                         ),
+                                    min_age: loaded
+                                        .categories
+                                        .get(&act.category_id)
+                                        .and_then(|c| c.min_age),
+                                    under_age: loaded
+                                        .categories
+                                        .get(&act.category_id)
+                                        .and_then(|c| c.under_age),
                                 }),
                                 act_duration_seconds: act_duration.whole_seconds(),
                                 judge_duration_seconds: judge_duration.whole_seconds(),
