@@ -390,6 +390,8 @@ export default class CupClubStepActs extends LitElement {
   @state() error: string | null = null;
   @state() notice: string | null = null;
   @state() busy = new Set<string>();
+  /** A failed music upload by act id, shown inside that act's upload form. */
+  @state() uploadErrors = new Map<string, string>();
   /** Edited title and description per act. */
   @state() drafts = new Map<string, { name: string; description: string }>();
   @state() groupDrafts = new Map<
@@ -1602,6 +1604,38 @@ export default class CupClubStepActs extends LitElement {
     </p>`;
   }
 
+  /** The error of the act's last music upload, right below its upload form. */
+  renderUploadError(act: ClubAct) {
+    const message = this.uploadErrors.get(act.id);
+    return message
+      ? html`<p class="banner error" role="alert">
+          <i class="material-icon">error</i>
+          <span class="grow">${message}</span>
+          <button
+            class="icon-btn"
+            title="Schließen"
+            aria-label="Schließen"
+            @click=${
+              // eslint-disable-next-line lit/no-template-arrow
+              () => this.setUploadError(act.id, null)
+            }
+          >
+            close
+          </button>
+        </p>`
+      : nothing;
+  }
+
+  setUploadError(actId: string, message: string | null) {
+    const errors = new Map(this.uploadErrors);
+    if (message) {
+      errors.set(actId, message);
+    } else {
+      errors.delete(actId);
+    }
+    this.uploadErrors = errors;
+  }
+
   renderMusic(act: ClubAct, editable: boolean) {
     const uploading = this.busy.has(`song:${act.id}`);
     return html`${
@@ -1651,6 +1685,7 @@ export default class CupClubStepActs extends LitElement {
               }
             </button>
           </form>
+          ${this.renderUploadError(act)}
           <p class="hint">
             Nur mp3, max. 10 MB. Bitte bringt die Musik zusätzlich auf einem
             USB-Stick mit.
@@ -1983,14 +2018,27 @@ export default class CupClubStepActs extends LitElement {
     const form = e.target as HTMLFormElement;
     const file = form.querySelector("input")?.files?.[0];
     if (!file) {
-      this.error = "Bitte wähle zuerst eine Musikdatei aus.";
+      this.setUploadError(act.id, "Bitte wähle zuerst eine Musikdatei aus.");
       return;
     }
-    await this.run(`song:${act.id}`, async () => {
+    // Not run(): its error goes to the banner above all acts, out of sight
+    // when the club is working at an act far down the list.
+    const key = `song:${act.id}`;
+    this.busy = new Set(this.busy).add(key);
+    try {
       await uploadSong(act.id, file);
       form.reset();
+      this.setUploadError(act.id, null);
+      this.error = null;
       this.notice = `Musik „${file.name}“ hochgeladen.`;
-    });
+      dataChanged(this);
+    } catch (error) {
+      this.setUploadError(act.id, errorMessage(error));
+    } finally {
+      const busy = new Set(this.busy);
+      busy.delete(key);
+      this.busy = busy;
+    }
   }
 
   async saveGroupSettings(
