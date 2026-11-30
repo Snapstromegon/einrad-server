@@ -31,8 +31,10 @@
 # password = "…"                                     # SMTP_PASSWORD
 
 [auth]
-# Required: the server doesn't start without it. Use a long random string,
-# e.g. `openssl rand -hex 32`.
+# Optional. The secret is kept in the database (a column of `system_settings`): a value set here (or by
+# JWT_SECRET) updates it, and without one the stored value is used. The
+# first-run setup generates a random one if there is none. Use a long random
+# string, e.g. `openssl rand -hex 32`.
 # jwt_secret = "…"                                   # JWT_SECRET
 
 # Only inserted if no admin exists yet.                # ADMIN (as JSON)

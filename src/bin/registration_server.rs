@@ -8,7 +8,7 @@ use einrad_server::{
     },
     reloadable_sqlite, seed,
     setup::{self, SetupEnv, SetupState},
-    startup,
+    startup, system_settings,
 };
 use eyre::eyre;
 use sqlx::migrate;
@@ -56,8 +56,6 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
             .as_deref()
             .unwrap_or(std::path::Path::new(DEFAULT_CONFIG_PATH)),
     ));
-    let settings = Settings::resolve(cli, config_file);
-
     info!("Connecting to database");
 
     let db = reloadable_sqlite::connect(&bootstrap.database_url)
@@ -69,6 +67,14 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
         path if path.as_os_str() == ":memory:" => migrate!("./migrations").run(&db).await?,
         path => einrad_server::db_backup::migrate_with_backup(&db, path).await?,
     }
+
+    // The JWT secret lives in the database (ADR 0028): a configured value
+    // updates it, otherwise the stored one is used. The setup gets the plain
+    // CLI, so it sees what is configured and what is only stored.
+    let resolved_cli = system_settings::resolve_jwt_secret(&db, cli, &config_file)
+        .await
+        .map_err(|e| eyre!(e))?;
+    let settings = Settings::resolve(resolved_cli, config_file);
 
     let mut report = None;
     if let Ok(settings) = &settings {

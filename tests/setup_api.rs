@@ -17,6 +17,7 @@ use common::{TempDir, in_memory_migrated};
 use einrad_server::{
     config::{CliArgs, ConfigFile, Settings},
     setup::{SetupEnv, SetupState, TOKEN_FILE_NAME, pending_reason, router},
+    system_settings,
 };
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -232,10 +233,12 @@ async fn status_lists_each_step_as_missing_env_or_done() {
     assert_eq!(steps["secrets"]["state"], "missing");
     assert_eq!(steps["secrets"]["fields"]["jwt_secret"], "missing");
     assert_eq!(steps["secrets"]["fields"]["reload_db_token"], "done");
-    assert_eq!(steps["secrets"]["fields"]["metrics_token"], "missing");
+    // Only the JWT secret is missing, and it goes to the database, so no
+    // config file is needed.
+    assert_eq!(steps["secrets"]["fields"]["metrics_token"], "not_needed");
     assert_eq!(steps["admin"]["state"], "missing");
-    assert_eq!(status["writes_config"], true);
-    assert_eq!(status["config"], "exists_incomplete");
+    assert_eq!(status["writes_config"], false);
+    assert_eq!(status["config"], "not_needed");
 }
 
 #[tokio::test]
@@ -411,17 +414,29 @@ async fn completion_writes_the_config_and_creates_the_admin() {
     let file = ConfigFile::parse(&content).unwrap();
     assert!(file.admin.is_none(), "{content}");
     assert!(!content.contains("[admin]"));
-    assert_eq!(file.auth.jwt_secret.as_deref().map(str::len), Some(43));
+    // The JWT secret lives in the database's system settings (ADR 0028),
+    // not in the file.
+    assert!(file.auth.jwt_secret.is_none(), "{content}");
+    let jwt_secret = system_settings::get(&h.db)
+        .await
+        .unwrap()
+        .jwt_secret
+        .expect("the setup stored a secret");
+    assert_eq!(jwt_secret.len(), 43);
+    assert!(!content.contains(&jwt_secret));
     assert_eq!(
         file.server.reload_db_token.as_deref().map(str::len),
         Some(43)
     );
-    assert_ne!(file.auth.jwt_secret, file.server.reload_db_token);
+    assert_ne!(Some(&jwt_secret), file.server.reload_db_token.as_ref());
     assert_eq!(file.smtp.password.as_deref(), Some(SMTP_PASSWORD));
 
-    // A restart with the file starts normally.
+    // A restart with the file and the stored secret starts normally.
     let loaded = ConfigFile::load(Some(&path)).unwrap();
-    let settings = Settings::resolve(CliArgs::default(), loaded);
+    let cli = system_settings::resolve_jwt_secret(&h.db, CliArgs::default(), &loaded)
+        .await
+        .unwrap();
+    let settings = Settings::resolve(cli, loaded);
     assert!(settings.is_ok());
     assert_eq!(pending_reason(&settings, &h.db).await.unwrap(), None);
 
@@ -499,6 +514,53 @@ async fn with_a_complete_config_only_the_admin_is_created() {
     assert!(!h.config_path().exists());
     assert_eq!(h.admins().await.len(), 1);
     assert!(!h.token_file().exists());
+}
+
+fn env_without_jwt_secret() -> CliArgs {
+    CliArgs {
+        jwt_secret: None,
+        ..env_system_config()
+    }
+}
+
+#[tokio::test]
+async fn a_missing_jwt_secret_alone_is_generated_into_the_database() {
+    let h = harness(env_without_jwt_secret(), None).await;
+    let status = h.status().await;
+    assert_eq!(status["writes_config"], false);
+    assert_eq!(
+        status["steps"]["secrets"]["fields"]["jwt_secret"],
+        "missing"
+    );
+
+    let (status, done) = h.complete(json!({ "admin": admin_json() })).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    // The secret doesn't need a config file.
+    assert_eq!(done["config_written"], false);
+    assert!(!h.config_path().exists());
+    let secret = system_settings::get(&h.db).await.unwrap().jwt_secret;
+    assert_eq!(secret.as_deref().map(str::len), Some(43));
+}
+
+#[tokio::test]
+async fn a_stored_jwt_secret_is_kept_not_regenerated() {
+    let h = harness(env_without_jwt_secret(), None).await;
+    system_settings::set_jwt_secret(&h.db, "stored-secret")
+        .await
+        .unwrap();
+    let status = h.status().await;
+    assert_eq!(status["steps"]["secrets"]["fields"]["jwt_secret"], "done");
+
+    let (status, done) = h.complete(json!({ "admin": admin_json() })).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        system_settings::get(&h.db)
+            .await
+            .unwrap()
+            .jwt_secret
+            .as_deref(),
+        Some("stored-secret")
+    );
 }
 
 #[tokio::test]
