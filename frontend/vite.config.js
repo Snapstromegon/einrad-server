@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => ({
     printWidth: 80,
     // Leaves the HTML and CSS inside Lit templates as written.
     embeddedLanguageFormatting: "off",
-    ignorePatterns: ["src/ts/gen/**"],
+    ignorePatterns: ["src/ts/gen/**", "kubb-lock.json"],
   },
   lint: {
     plugins: ["oxc", "typescript", "unicorn"],
