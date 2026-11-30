@@ -4,6 +4,8 @@ import { describe, test } from "vite-plus/test";
 import { ApiError, errorMessage, failureText, unwrap } from "../src/ts/api.ts";
 import {
   breakImage,
+  normalizationLabel,
+  songProblem,
   sponsorImage,
   dateInputValue,
   actClubNames,
@@ -1340,5 +1342,52 @@ describe("image URLs", () => {
     assert.equal(breakImage(7), "/api/competition/break-image?v=7");
     assert.equal(sponsorImage(3), "/api/competition/sponsors/3/image");
     assert.equal(sponsorImage(3, 9), "/api/competition/sponsors/3/image?v=9");
+  });
+});
+
+describe("normalization status (#468)", () => {
+  test("every status has its own note, done and pending stay neutral", () => {
+    assert.match(normalizationLabel("failed"), /Original/);
+    assert.match(
+      normalizationLabel("invalid"),
+      /keine gültige oder abspielbare MP3/,
+    );
+    assert.match(normalizationLabel("pending"), /wird angeglichen/);
+    assert.equal(normalizationLabel("done"), "Lautstärke angeglichen");
+    assert.equal(normalizationLabel(null), "");
+  });
+
+  test("songProblem tells failed from invalid", () => {
+    const failed = songProblem({
+      song_file: "a.mp3",
+      normalization_status: "failed",
+    });
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.tone, "warn");
+    assert.equal(failed.short, "Original");
+    assert.equal(failed.label, normalizationLabel("failed"));
+    const invalid = songProblem({
+      song_file: "a.mp3",
+      normalization_status: "invalid",
+    });
+    assert.equal(invalid.status, "invalid");
+    assert.equal(invalid.tone, "bad");
+    assert.equal(invalid.short, "Datei ungültig");
+    assert.equal(invalid.label, normalizationLabel("invalid"));
+    assert.match(invalid.issue, /Musik ungültig/);
+    assert.match(failed.issue, /Lautstärke nicht angeglichen/);
+  });
+
+  test("songProblem is null for songs that need no marker", () => {
+    for (const normalization_status of ["done", "pending", null, undefined]) {
+      assert.equal(
+        songProblem({ song_file: "a.mp3", normalization_status }),
+        null,
+      );
+    }
+    assert.equal(
+      songProblem({ song_file: null, normalization_status: "invalid" }),
+      null,
+    );
   });
 });

@@ -194,7 +194,7 @@ async fn the_cli_player_downloads_the_cued_song_and_plays_it() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let admin = app.create_admin().await;
-    let song = b"ID3 not really an mp3".as_slice();
+    let song = common::FAKE_MP3;
     let act_id = act_with_song(&app, song).await;
     let address = app.serve().await;
     let mut controller = Controller::connect(address, &admin).await;

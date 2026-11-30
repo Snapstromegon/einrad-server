@@ -44,12 +44,63 @@ pub struct Upload {
     pub metadata: Option<Metadata>,
 }
 
+/// How many bytes after the ID3 tag (or the start) may precede the first
+/// MPEG audio frame.
+const SYNC_WINDOW: usize = 4096;
+
+/// A cheap check without ffmpeg that `data` starts like an mp3: an optional
+/// ID3v2 tag, then an MPEG audio frame header. Empty and garbage files fail;
+/// ffmpeg still has the last word (`NormalizationStatus::Invalid`).
+///
+/// A file that starts with `ID3` needs a well-formed tag header (7-bit size
+/// bytes) that fits into the file, and the audio after it.
+fn looks_like_mp3(data: &[u8]) -> bool {
+    let mut start = 0;
+    if let Some(header) = data.strip_prefix(b"ID3") {
+        // Version (2), flags (1), then the size as four 7-bit bytes.
+        let &[_, _, flags, a, b, c, d, ..] = header else {
+            return false;
+        };
+        if [a, b, c, d].iter().any(|byte| byte & 0x80 != 0) {
+            return false;
+        }
+        let size = (usize::from(a) << 21)
+            | (usize::from(b) << 14)
+            | (usize::from(c) << 7)
+            | usize::from(d);
+        let footer = if flags & 0x10 != 0 { 10 } else { 0 };
+        start = 10 + size + footer;
+        if start > data.len() {
+            return false;
+        }
+    }
+    let window = &data[start..data.len().min(start + SYNC_WINDOW)];
+    window.windows(3).any(is_frame_header)
+}
+
+/// The start of an MPEG audio frame header: 11 sync bits, a version and layer
+/// that aren't reserved, a bitrate index that isn't invalid and a sample rate
+/// index that isn't reserved.
+fn is_frame_header(header: &[u8]) -> bool {
+    let [first, second, third] = *header else {
+        return false;
+    };
+    first == 0xFF
+        && second & 0xE0 == 0xE0
+        && second & 0x18 != 0x08
+        && second & 0x06 != 0
+        && third >> 4 != 0xF
+        && (third >> 2) & 0x03 != 0x03
+}
+
 /// Upload an act's song.
 ///
 /// Replaces an earlier upload, which also resets `song_checked`: the new file
 /// hasn't been checked yet. Only clubs with a rider in the act, the club that
 /// created a group, and admins can upload; clubs only until the music
-/// deadline. Only mp3 files up to 10 MiB are accepted. A loudness-normalized
+/// deadline. Only mp3 files up to 10 MiB are accepted: the file needs an MPEG
+/// audio frame header (an ID3 tag before it is optional), otherwise, e.g. for
+/// an empty file, the answer is a 400 with a message. A loudness-normalized
 /// copy is made in the background (see `normalize`).
 #[utoipa::path(
     post,
@@ -109,6 +160,12 @@ pub async fn save_act_song(
         .map_err(|e| HttpError::StatusCode(e.status()))?;
     if data.len() > MAX_SONG_SIZE {
         return Err(HttpError::StatusCode(StatusCode::PAYLOAD_TOO_LARGE));
+    }
+    if !looks_like_mp3(&data) {
+        return Err(HttpError::BadRequestMessage(
+            "Die Datei ist keine gültige MP3 (leer oder beschädigt). Bitte wähle eine andere Datei."
+                .to_string(),
+        ));
     }
     DirBuilder::new()
         .recursive(true)

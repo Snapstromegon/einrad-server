@@ -25,6 +25,9 @@ pub enum HttpError {
     /// The caller may not do this (403), with a German message for the user.
     #[error("{0}")]
     ForbiddenMessage(String),
+    /// The request is invalid (400), with a German message for the user.
+    #[error("{0}")]
+    BadRequestMessage(String),
     #[error("Internal server error")]
     InternalServerError,
     #[error("Database error: {0}")]
@@ -68,6 +71,9 @@ pub enum ClientError {
     /// The caller may not do this; the message is German.
     #[error("{0}")]
     ForbiddenMessage(String),
+    /// The request is invalid; the message is German.
+    #[error("{0}")]
+    BadRequestMessage(String),
     #[error("Internal server error")]
     InternalServerError,
     #[error("Invalid credentials")]
@@ -89,6 +95,7 @@ impl From<HttpError> for ClientError {
             HttpError::NotFound => ClientError::NotFound,
             HttpError::NotFoundMessage(e) => ClientError::NotFoundMessage(e),
             HttpError::ForbiddenMessage(e) => ClientError::ForbiddenMessage(e),
+            HttpError::BadRequestMessage(e) => ClientError::BadRequestMessage(e),
             HttpError::InternalServerError => ClientError::InternalServerError,
             HttpError::DBError(_) => ClientError::InternalServerError,
             HttpError::MailError(_) => ClientError::Generic(
@@ -109,6 +116,7 @@ impl IntoResponse for ClientError {
             match &self {
                 Self::NotFound | Self::NotFoundMessage(_) => axum::http::StatusCode::NOT_FOUND,
                 Self::ForbiddenMessage(_) => axum::http::StatusCode::FORBIDDEN,
+                Self::BadRequestMessage(_) => axum::http::StatusCode::BAD_REQUEST,
                 Self::InternalServerError => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 Self::Generic(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 Self::Conflict(_) => axum::http::StatusCode::CONFLICT,

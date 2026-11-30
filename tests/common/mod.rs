@@ -7,6 +7,20 @@
 
 pub mod mailpit;
 
+/// Just enough of an mp3 to pass the upload check: an MPEG audio frame
+/// header (sync, MPEG-1 layer III, 128 kbit/s, 44.1 kHz) and some payload.
+/// ffmpeg can't decode it.
+pub const FAKE_MP3: &[u8] = &[
+    0xFF, 0xFB, 0x90, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+];
+
+/// [`FAKE_MP3`]'s frame header followed by `payload`.
+pub fn fake_mp3_with(payload: &[u8]) -> Vec<u8> {
+    let mut song = FAKE_MP3[..4].to_vec();
+    song.extend_from_slice(payload);
+    song
+}
+
 /// Every test gets its own database in memory.
 #[allow(unused_imports)]
 pub use einrad_server::reloadable_sqlite::{in_memory, in_memory_migrated};

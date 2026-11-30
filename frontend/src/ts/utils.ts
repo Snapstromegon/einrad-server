@@ -524,14 +524,77 @@ export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;
 
 /** A short German note on the normalized copy of a song, if there is one. */
-export const normalizationLabel = (status: string | null | undefined) =>
+export const normalizationLabel = (
+  status: NormalizationStatus | null | undefined,
+) =>
   status === "pending"
     ? "Lautstärke wird angeglichen…"
-    : status === "failed"
-      ? "Lautstärke konnte nicht angeglichen werden – es läuft das Original"
-      : status === "done"
-        ? "Lautstärke angeglichen"
+    : status === "done"
+      ? "Lautstärke angeglichen"
+      : status
+        ? SONG_PROBLEMS[status].label
         : "";
+
+type NormalizationStatus = schemas.NormalizationStatus;
+
+/** A song that needs attention: it plays as the original, or not at all. */
+export interface SongProblem {
+  status: "failed" | "invalid";
+  /** `warn` (amber): plays as the original. `bad` (red): doesn't play. */
+  tone: "warn" | "bad";
+  /** The full note for the club and the admins. */
+  label: string;
+  /** For a chip. */
+  short: string;
+  /** For a list of open issues, with "N Küren:" or the like in front. */
+  issue: string;
+}
+
+/** Failed (the original plays) and invalid (nothing plays), most severe first (#468). */
+export const SONG_PROBLEMS: Record<
+  SongProblem["status"],
+  Omit<SongProblem, "status">
+> = {
+  invalid: {
+    tone: "bad",
+    label:
+      "Die Datei ist keine gültige oder abspielbare MP3 – bitte neu hochladen.",
+    short: "Datei ungültig",
+    issue: "Musik ungültig – bitte neu hochladen",
+  },
+  failed: {
+    tone: "warn",
+    label:
+      "Lautstärke konnte nicht angeglichen werden – es läuft das Original.",
+    short: "Original",
+    issue: "Lautstärke nicht angeglichen, es läuft das Original",
+  },
+};
+
+/**
+ * What is wrong with an act's song, if its loudness couldn't be matched
+ * (`failed`) or ffmpeg can't read it (`invalid`). `null` for everything else
+ * (no song, pending, done), which needs no marker (#468).
+ */
+export const songProblem = (act: {
+  song_file?: string | null;
+  normalization_status?: NormalizationStatus | null;
+}): SongProblem | null => {
+  const status = act.normalization_status;
+  return act.song_file && (status === "failed" || status === "invalid")
+    ? { status, ...SONG_PROBLEMS[status] }
+    : null;
+};
+
+/**
+ * Whether an act's song counts as checked: someone listened to it and it has
+ * no problem. A checked song that is failed or invalid doesn't show as ok.
+ */
+export const isSongChecked = (act: {
+  song_file?: string | null;
+  song_checked?: boolean | null;
+  normalization_status?: NormalizationStatus | null;
+}) => !!act.song_file && !!act.song_checked && !songProblem(act);
 
 /**
  * The competition's logo, or the one built into the server without its own

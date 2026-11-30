@@ -41,7 +41,7 @@ import {
   isGroupActType,
   lastEndedSlot,
   nextTimeplanEntry,
-  normalizationLabel,
+  songProblem,
   slotAct,
   slotItem,
   songFile,
@@ -2080,14 +2080,9 @@ export default class CupViewAdminMusicControl extends LitElement {
               />
               Original</label
             >`
-          : act.normalization_status === "failed"
-            ? html`<span
-                class="chip warn"
-                title=${normalizationLabel(act.normalization_status)}
-                >Original</span
-              >`
-            : nothing
+          : nothing
       }
+      ${this.renderNormalizationChip(act)}
     </div>`;
   }
 
@@ -2117,6 +2112,16 @@ export default class CupViewAdminMusicControl extends LitElement {
     ) {
       this.sendRemote({ type: "cue", act_id: id, original: input.checked });
     }
+  }
+
+  /** Next to the song chip: a song that plays as the original, or not at all (#468). */
+  private renderNormalizationChip(act: Act) {
+    const problem = songProblem(act);
+    return problem
+      ? html`<span class="chip ${problem.tone}" title=${problem.label}
+          >${problem.short}</span
+        >`
+      : nothing;
   }
 
   private renderSongChip(act: Act) {

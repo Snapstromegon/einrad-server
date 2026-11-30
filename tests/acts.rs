@@ -271,7 +271,7 @@ async fn save_act_song_stores_file_and_metadata() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let (cookie, single, _) = club_with_acts(&app).await;
-    let contents = b"ID3 not really an mp3";
+    let contents = common::FAKE_MP3;
 
     let response = app
         .post_file(
@@ -318,7 +318,7 @@ async fn save_act_song_answers_after_the_song_is_written() {
         .unwrap();
     assert!(mkfifo.success());
     // More than a pipe holds, so the write blocks until the reader reads.
-    let contents = vec![7u8; 1024 * 1024];
+    let contents = common::fake_mp3_with(&vec![7u8; 1024 * 1024]);
     let reading = Arc::new(AtomicBool::new(false));
     let reader = std::thread::spawn({
         let reading = reading.clone();
@@ -358,8 +358,13 @@ async fn save_act_song_replaces_previous_upload() {
 
     let admin = app.create_admin().await;
 
-    app.post_file(&uri, "first.mp3", b"first", Some(&cookie))
-        .await;
+    app.post_file(
+        &uri,
+        "first.mp3",
+        &common::fake_mp3_with(b"first"),
+        Some(&cookie),
+    )
+    .await;
     let response = app
         .post(
             "/api/command/set_song_checked",
@@ -369,12 +374,17 @@ async fn save_act_song_replaces_previous_upload() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(get_act(&app, single).await["song_checked"], true);
-    app.post_file(&uri, "second.mp3", b"second", Some(&cookie))
-        .await;
+    app.post_file(
+        &uri,
+        "second.mp3",
+        &common::fake_mp3_with(b"second"),
+        Some(&cookie),
+    )
+    .await;
 
     assert_eq!(
         std::fs::read(app.data_path().join(format!("{single}.mp3"))).unwrap(),
-        b"second"
+        common::fake_mp3_with(b"second")
     );
     let act = get_act(&app, single).await;
     assert_eq!(act["song_file_name"], "second.mp3");
@@ -452,7 +462,7 @@ async fn only_the_acts_clubs_and_admins_edit_an_act() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let response = app
-        .post_file(&song_uri, "admin.mp3", b"admin", Some(&admin))
+        .post_file(&song_uri, "admin.mp3", common::FAKE_MP3, Some(&admin))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let act = get_act(&app, single).await;
@@ -530,10 +540,155 @@ async fn save_act_song_accepts_only_mp3() {
     assert_eq!(std::fs::read_dir(app.data_path()).unwrap().count(), 0);
 
     let upper = app
-        .post_file(&uri, "Song.MP3", b"data", Some(&cookie))
+        .post_file(&uri, "Song.MP3", common::FAKE_MP3, Some(&cookie))
         .await;
     assert_eq!(upper.status, StatusCode::OK, "{:?}", upper.body);
     assert!(app.data_path().join(format!("{single}.mp3")).exists());
+}
+
+/// The upload check is a cheap look at the header (no ffmpeg), so an empty or
+/// garbage file is refused at once with a message instead of showing up green.
+#[tokio::test]
+async fn save_act_song_rejects_empty_and_garbage_files() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uri = format!("/api/command/save_act_song?act_id={single}");
+
+    let garbage = vec![b'x'; 8192];
+    let text_file = b"RIFF....WAVEfmt this is not an mp3 at all".as_slice();
+    for (name, contents) in [
+        ("leer.mp3", &[][..]),
+        ("kaputt.mp3", &garbage[..]),
+        ("wav.mp3", text_file),
+    ] {
+        let response = app.post_file(&uri, name, contents, Some(&cookie)).await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{name}");
+        assert_eq!(response.body["type"], "BadRequestMessage", "{name}");
+        assert!(
+            response.body["message"]
+                .as_str()
+                .unwrap()
+                .contains("keine gültige MP3"),
+            "{name}: {:?}",
+            response.body
+        );
+    }
+    assert_eq!(std::fs::read_dir(app.data_path()).unwrap().count(), 0);
+    assert_eq!(get_act(&app, single).await["song_file"], Value::Null);
+}
+
+#[tokio::test]
+async fn save_act_song_accepts_mp3_with_id3_tag_and_raw_frames() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uri = format!("/api/command/save_act_song?act_id={single}");
+
+    // An ID3v2 tag of 20000 bytes, larger than the bytes the check looks at,
+    // so it has to be skipped.
+    let tag_size = 20_000usize;
+    let mut tagged = b"ID3\x03\x00\x00".to_vec();
+    tagged.extend_from_slice(&[
+        ((tag_size >> 21) & 0x7F) as u8,
+        ((tag_size >> 14) & 0x7F) as u8,
+        ((tag_size >> 7) & 0x7F) as u8,
+        (tag_size & 0x7F) as u8,
+    ]);
+    tagged.extend(vec![0u8; tag_size]);
+    tagged.extend_from_slice(common::FAKE_MP3);
+    let response = app
+        .post_file(&uri, "getaggt.mp3", &tagged, Some(&cookie))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let response = app
+        .post_file(&uri, "roh.mp3", common::FAKE_MP3, Some(&cookie))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    // Real files from the demo songs, if downloaded (they aren't committed,
+    // so CI doesn't have them).
+    let demo = std::fs::read_dir("demo-songs").ok().and_then(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|e| e == "mp3"))
+    });
+    if let Some(demo) = demo {
+        let response = app
+            .post_file(
+                &uri,
+                "demo.mp3",
+                &std::fs::read(demo).unwrap(),
+                Some(&cookie),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+}
+
+/// An ID3 tag that is complete but isn't followed by audio is no mp3.
+#[tokio::test]
+async fn save_act_song_rejects_id3_tag_without_audio() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uri = format!("/api/command/save_act_song?act_id={single}");
+
+    let mut tag_only = b"ID3\x03\x00\x00\x00\x00\x00\x10".to_vec();
+    tag_only.extend(vec![0u8; 16 + 8192]);
+    let response = app
+        .post_file(&uri, "nur-tag.mp3", &tag_only, Some(&cookie))
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+/// An ID3 tag that claims to be larger than the file is truncated: no mp3.
+#[tokio::test]
+async fn save_act_song_rejects_truncated_id3_tag() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uri = format!("/api/command/save_act_song?act_id={single}");
+
+    let response = app
+        .post_file(
+            &uri,
+            "abgeschnitten.mp3",
+            b"ID3 not really an mp3",
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+/// A malformed ID3 header or a frame header with invalid fields is no mp3,
+/// even when a valid-looking frame follows later.
+#[tokio::test]
+async fn save_act_song_rejects_malformed_headers() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uri = format!("/api/command/save_act_song?act_id={single}");
+
+    // Size bytes must be 7-bit; a frame right after must not rescue the file.
+    let mut bad_size = b"ID3\x03\x00\x00\xFF\xFF\xFF\xFF".to_vec();
+    bad_size.extend_from_slice(common::FAKE_MP3);
+    let mut bad_bitrate = vec![0u8; 8];
+    bad_bitrate.extend_from_slice(&[0xFF, 0xFB, 0xF0, 0x00]);
+    let mut bad_sample_rate = vec![0u8; 8];
+    bad_sample_rate.extend_from_slice(&[0xFF, 0xFB, 0x9C, 0x00]);
+    for (name, contents) in [
+        ("id3-groesse.mp3", bad_size),
+        ("id3-kurz.mp3", b"ID3\x03".to_vec()),
+        ("bitrate.mp3", bad_bitrate),
+        ("abtastrate.mp3", bad_sample_rate),
+    ] {
+        let response = app.post_file(&uri, name, &contents, Some(&cookie)).await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{name}");
+    }
+    assert_eq!(std::fs::read_dir(app.data_path()).unwrap().count(), 0);
 }
 
 #[tokio::test]
@@ -543,19 +698,19 @@ async fn save_act_song_rejects_files_over_10_mib() {
     let (cookie, single, _) = club_with_acts(&app).await;
     let uri = format!("/api/command/save_act_song?act_id={single}");
 
-    let largest = vec![0u8; 10 * 1024 * 1024];
+    let largest = common::fake_mp3_with(&vec![0u8; 10 * 1024 * 1024 - 4]);
     let response = app
         .post_file(&uri, "max.mp3", &largest, Some(&cookie))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
 
-    let too_large = vec![0u8; 10 * 1024 * 1024 + 1];
+    let too_large = common::fake_mp3_with(&vec![0u8; 10 * 1024 * 1024 - 3]);
     let response = app
         .post_file(&uri, "big.mp3", &too_large, Some(&cookie))
         .await;
     assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
 
-    let far_too_large = vec![0u8; 12 * 1024 * 1024];
+    let far_too_large = common::fake_mp3_with(&vec![0u8; 12 * 1024 * 1024]);
     let response = app
         .post_file(&uri, "huge.mp3", &far_too_large, Some(&cookie))
         .await;
