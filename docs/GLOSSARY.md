@@ -57,7 +57,7 @@ The guided steps a server shows instead of refusing to start, when no database i
 _Avoid_: Onboarding, installer, setup mode (for this)
 
 **Setup token**:
-The one-time secret that unlocks first-run setup, made new on every start and valid until the first-run setup is done; whoever can read the server's log or its working directory has it.
+The one-time secret that unlocks first-run setup, made new on every start and valid until the first-run setup is done; whoever can read the server's log or its working directory has it. If `SETUP_TOKEN` is set, that value is the token instead, and it is neither logged nor written to the token file.
 _Avoid_: Setup password, invite code
 
 **Setup mode**:
