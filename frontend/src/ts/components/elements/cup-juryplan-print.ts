@@ -2,7 +2,14 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { resetStyles } from "../../styles/base";
-import { formatDate, formatDateTime, formatTime } from "../../utils";
+import type { schemas } from "../../apiClient";
+import {
+  competitionName,
+  formatDate,
+  formatDateRange,
+  formatDateTime,
+  formatTime,
+} from "../../utils";
 import {
   publicJuryPlanMatrix,
   type PublicJuryPlanSection,
@@ -31,6 +38,9 @@ printPage.replaceSync(`@media print {
 @customElement("cup-juryplan-print")
 export default class CupJuryplanPrint extends LitElement {
   @property({ attribute: false }) sections: PublicJuryPlanSection[] = [];
+  /** Its name, dates and location head the printout. */
+  @property({ attribute: false })
+  competition: schemas.SystemStatus["competition"] | null = null;
   /** Printed as "Stand ..." in the footer when given. */
   @property({ attribute: false }) publishedAt: string | null = null;
 
@@ -49,6 +59,20 @@ export default class CupJuryplanPrint extends LitElement {
           line-height: 1.2;
           print-color-adjust: exact;
           -webkit-print-color-adjust: exact;
+        }
+        .print-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          padding-bottom: 3mm;
+        }
+        .print-header h1 {
+          margin: 0;
+          font-size: 16pt;
+        }
+        .print-header div {
+          text-align: right;
+          font-size: 10pt;
         }
         .print-day + .print-day {
           break-before: page;
@@ -80,7 +104,7 @@ export default class CupJuryplanPrint extends LitElement {
           width: 30mm;
         }
         .matrix .col-task {
-          width: 26mm;
+          width: 31mm;
         }
         .matrix .col-reserve {
           width: 30mm;
@@ -154,12 +178,26 @@ export default class CupJuryplanPrint extends LitElement {
 
   override render() {
     const days = publicJuryPlanMatrix(this.sections);
-    return html`${repeat(
-      days,
-      (day) => day.day ?? "",
-      (day) => {
-        const columns = Math.max(1, ...Object.values(day.seatCounts));
-        return html`<section class="print-day">
+    const competition = this.competition;
+    return html`<header class="print-header">
+        <h1>Juryplan ${competitionName(competition)}</h1>
+        <div>
+          ${
+            competition
+              ? html`<div>
+                  ${formatDateRange(competition.start_date, competition.end_date)}
+                </div>`
+              : nothing
+          }
+          <div>${competition?.location}</div>
+        </div>
+      </header>
+      ${repeat(
+        days,
+        (day) => day.day ?? "",
+        (day) => {
+          const columns = Math.max(1, ...Object.values(day.seatCounts));
+          return html`<section class="print-day">
             ${day.day ? html`<h2 class="day">${formatDate(day.day)}</h2>` : nothing}
             <table class="matrix">
               <thead>
@@ -225,8 +263,8 @@ export default class CupJuryplanPrint extends LitElement {
               )}
             </table>
           </section>`;
-      },
-    )}
+        },
+      )}
       ${
         this.publishedAt
           ? html`<p class="stamp">Stand ${formatDateTime(this.publishedAt)}</p>`

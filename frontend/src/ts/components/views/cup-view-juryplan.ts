@@ -151,21 +151,7 @@ export default class CupViewJuryplan extends LitElement {
           display: none !important;
         }
         header {
-          display: grid;
-          grid-template-columns: 1fr auto;
-          grid-template-areas: "h1 date" "h1 location";
-          background: none;
-          color: var(--color-text);
-          padding: 0 0 3mm;
-          place-items: start;
-        }
-        header h1 {
-          text-align: left;
-          font-size: 16pt;
-        }
-        header .date,
-        header .location {
-          font-size: 10pt;
+          display: none;
         }
         main {
           max-width: none;
@@ -250,6 +236,7 @@ export default class CupViewJuryplan extends LitElement {
     return html`<div class="screen">${this.renderScreen(sections)}</div>
       <cup-juryplan-print
         .sections=${sections}
+        .competition=${this.systemStatus?.competition ?? null}
         .publishedAt=${plan.published_at ?? null}
       ></cup-juryplan-print>`;
   }

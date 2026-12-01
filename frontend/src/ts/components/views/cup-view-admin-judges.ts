@@ -554,6 +554,8 @@ export default class CupViewAdminJudges extends LitElement {
       ></cup-jury-seat-table>
       <cup-juryplan-print
         .sections=${adminJuryPlanSections(units, judges, plan)}
+        .competition=${this.systemStatus?.competition ?? null}
+        .publishedAt=${plan.published_at ?? null}
       ></cup-juryplan-print>
     </section>`;
   }
