@@ -39,6 +39,9 @@ export interface PublicJuryPlanSession {
   session_id: string;
   unit_name: string;
   session_label: string;
+  /** The day and start of the session's planned block, when known. */
+  day?: string | null;
+  starts_at?: string | null;
   needed_technical: number;
   needed_performance: number;
   needed_dismounts: number;
@@ -98,9 +101,9 @@ export const publicJuryPlanSections = (
       key,
       name: session.unit_name,
       sessionLabel: session.session_label,
-      day: null,
+      day: session.day ?? null,
       blockTitle: null,
-      startsAt: null,
+      startsAt: session.starts_at ?? null,
       seats: emptySeats(),
       reserves: emptySeats(),
     });
@@ -268,7 +271,11 @@ export const publicJuryPlanMatrix = (
   }
   const regular = (task: PublicJuryPlanTask) =>
     task.seats.filter((seat) => !seat.reserve);
-  return [...days.entries()].map(([day, items]) => {
+  // Days in date order, the blocks without a day last.
+  const ordered = [...days.entries()].sort(([a], [b]) =>
+    a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1,
+  );
+  return ordered.map(([day, items]) => {
     const seatCounts = { technical: 0, performance: 0, dismounts: 0 };
     for (const section of items) {
       for (const task of section.tasks) {

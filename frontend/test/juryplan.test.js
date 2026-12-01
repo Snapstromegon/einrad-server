@@ -266,4 +266,32 @@ describe("public jury plan matrix", () => {
       ["Ersatz P1"],
     );
   });
+
+  test("places blocks without assignments by the session's day and start", () => {
+    const sections = publicJuryPlanSections(
+      [at("a", 1, { day: "2027-06-02", starts_at: "2027-06-02T09:00:00Z" })],
+      [
+        {
+          ...session(1, "Block 1", [0, 1, 0]),
+          day: "2027-06-02",
+          starts_at: "2027-06-02T09:00:00Z",
+        },
+        {
+          ...session(2, "Block 2", [0, 1, 0]),
+          day: "2027-06-01",
+          starts_at: "2027-06-01T10:00:00Z",
+        },
+        session(3, "Block 3", [0, 1, 0]),
+      ],
+    );
+    const days = publicJuryPlanMatrix(sections);
+    assert.deepEqual(
+      days.map((day) => [day.day, day.blocks.map((block) => block.name)]),
+      [
+        ["2027-06-01", ["Block 2"]],
+        ["2027-06-02", ["Block 1"]],
+        [null, ["Block 3"]],
+      ],
+    );
+  });
 });
