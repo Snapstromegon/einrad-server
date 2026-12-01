@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
   juryPlanUnavailableText,
+  publicJuryPlanMatrix,
   publicJuryPlanSections,
 } from "../src/ts/public-juryplan.ts";
 
@@ -155,6 +156,114 @@ describe("public jury plan", () => {
     assert.deepEqual(
       sections.map((section) => section.name),
       ["Einzel weiblich U13", "Einzel weiblich U23"],
+    );
+  });
+
+  test("carries the judge's club name on the seat", () => {
+    const [section] = publicJuryPlanSections([
+      { ...entry("p1"), club_name: "RSV Musterstadt" },
+    ]);
+    const seat = section.tasks.find((task) => task.key === "performance")
+      .seats[0];
+    assert.equal(seat.clubName, "RSV Musterstadt");
+  });
+});
+
+describe("public jury plan matrix", () => {
+  const session = (id, name, needed) => ({
+    unit_id: `unit-${id}`,
+    session_id: `session-${id}`,
+    unit_name: name,
+    session_label: "",
+    needed_technical: needed[0],
+    needed_performance: needed[1],
+    needed_dismounts: needed[2],
+  });
+  const at = (id, unit, fields) =>
+    entry(id, {
+      assignment: {
+        unit_id: `unit-${unit}`,
+        session_id: `session-${unit}`,
+        unit_name: `Block ${unit}`,
+        ...fields,
+      },
+    });
+
+  test("sizes the seat columns by the day's largest block per task", () => {
+    const sections = publicJuryPlanSections(
+      [
+        at("a", 1, {
+          task: "technical",
+          seat: 1,
+          seat_label: "T1",
+          starts_at: "2027-06-01T09:00:00Z",
+        }),
+        at("b", 2, {
+          task: "technical",
+          seat: 1,
+          seat_label: "T1",
+          starts_at: "2027-06-01T10:00:00Z",
+        }),
+      ],
+      [session(1, "Block 1", [2, 1, 0]), session(2, "Block 2", [3, 1, 2])],
+    );
+    const [day] = publicJuryPlanMatrix(sections);
+    assert.equal(day.day, "2027-06-01");
+    assert.deepEqual(day.seatCounts, {
+      technical: 3,
+      performance: 1,
+      dismounts: 2,
+    });
+    const [first, second] = day.blocks;
+    assert.equal(first.name, "Block 1");
+    const technical = first.tasks.find((task) => task.key === "technical");
+    // Seats the block has, then "none" cells for the ones it lacks.
+    assert.deepEqual(
+      technical.cells.map((cell) => cell.kind),
+      ["seat", "seat", "none"],
+    );
+    assert.deepEqual(
+      first.tasks
+        .find((task) => task.key === "dismounts")
+        .cells.map((cell) => cell.kind),
+      ["none", "none"],
+    );
+    assert.equal(technical.cells[0].seat.judgeName, "Anna Muster");
+    assert.equal(
+      second.tasks.find((task) => task.key === "technical").cells.length,
+      3,
+    );
+  });
+
+  test("keeps days apart and moves reserves out of the seat columns", () => {
+    const sections = publicJuryPlanSections(
+      [
+        at("a", 1, { day: "2027-06-01" }),
+        at("r", 1, {
+          day: "2027-06-01",
+          seat: 1,
+          seat_label: "Ersatz P1",
+          reserve: true,
+        }),
+        at("c", 2, {
+          day: "2027-06-02",
+          starts_at: "2027-06-02T09:00:00Z",
+        }),
+      ],
+      [session(1, "Block 1", [0, 1, 0]), session(2, "Block 2", [0, 1, 0])],
+    );
+    const days = publicJuryPlanMatrix(sections);
+    assert.deepEqual(
+      days.map((day) => day.day),
+      ["2027-06-01", "2027-06-02"],
+    );
+    const performance = days[0].blocks[0].tasks.find(
+      (task) => task.key === "performance",
+    );
+    assert.equal(performance.cells.length, 1);
+    assert.deepEqual(
+      performance.reserves.map((seat) => seat.label),
+      ["Ersatz P1"],
     );
   });
 });

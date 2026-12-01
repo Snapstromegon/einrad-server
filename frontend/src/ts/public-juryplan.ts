@@ -20,12 +20,15 @@ export interface PublicJuryPlanAssignment {
 
 export interface PublicJuryPlanEntry {
   judge_name: string;
+  club_name?: string;
   assignment: PublicJuryPlanAssignment;
 }
 
 export interface PublicJuryPlanSeat {
   label: string;
   judgeName: string | null;
+  /** The judge's club, printed below the name. */
+  clubName?: string | null;
   seat: number;
   /** A reserve seat: listed after the regular seats of the task. */
   reserve?: boolean;
@@ -119,12 +122,18 @@ export const publicJuryPlanSections = (
       };
       sections.set(key, created);
       section = created;
+    } else {
+      // The sessions carry no block data, so the first assignment supplies it.
+      section.day ??= assignment.day ?? null;
+      section.blockTitle ??= assignment.block_title ?? null;
+      section.startsAt ??= assignment.starts_at ?? null;
     }
     (assignment.reserve ? section.reserves : section.seats)
       .get(assignment.task)!
       .set(assignment.seat, {
         label: assignment.seat_label,
         judgeName: entry.judge_name,
+        clubName: entry.club_name ?? null,
         seat: assignment.seat,
         reserve: !!assignment.reserve || undefined,
       });
@@ -212,4 +221,86 @@ export const publicJuryPlanSections = (
         a.name.localeCompare(b.name, "de") ||
         a.sessionLabel.localeCompare(b.sessionLabel, "de"),
     );
+};
+
+export type PublicJuryPlanCell =
+  | { kind: "seat"; seat: PublicJuryPlanSeat }
+  /** A seat this task does not have in the block, shown hatched. */
+  | { kind: "none" };
+
+export interface PublicJuryPlanMatrixTask {
+  key: PublicJuryPlanTask["key"];
+  name: string;
+  /** Exactly one cell per seat column of the day. */
+  cells: PublicJuryPlanCell[];
+  reserves: PublicJuryPlanSeat[];
+}
+
+export interface PublicJuryPlanMatrixBlock {
+  key: string;
+  name: string;
+  sessionLabel: string;
+  blockTitle: string | null;
+  startsAt: string | null;
+  tasks: PublicJuryPlanMatrixTask[];
+}
+
+export interface PublicJuryPlanMatrixDay {
+  day: string | null;
+  /** The highest seat count of the day's blocks, per task. */
+  seatCounts: Record<PublicJuryPlanTask["key"], number>;
+  blocks: PublicJuryPlanMatrixBlock[];
+}
+
+/**
+ * Shapes the sections into one matrix per day for the printed plan: every
+ * block has the same seat columns, so seats a block lacks become "none" cells.
+ * Reserve seats stay out of the numbered columns.
+ */
+export const publicJuryPlanMatrix = (
+  sections: PublicJuryPlanSection[],
+): PublicJuryPlanMatrixDay[] => {
+  const days = new Map<string | null, PublicJuryPlanSection[]>();
+  for (const section of sections) {
+    const items = days.get(section.day) ?? [];
+    items.push(section);
+    days.set(section.day, items);
+  }
+  const regular = (task: PublicJuryPlanTask) =>
+    task.seats.filter((seat) => !seat.reserve);
+  return [...days.entries()].map(([day, items]) => {
+    const seatCounts = { technical: 0, performance: 0, dismounts: 0 };
+    for (const section of items) {
+      for (const task of section.tasks) {
+        seatCounts[task.key] = Math.max(
+          seatCounts[task.key],
+          regular(task).length,
+        );
+      }
+    }
+    return {
+      day,
+      seatCounts,
+      blocks: items.map((section) => ({
+        key: section.key,
+        name: section.name,
+        sessionLabel: section.sessionLabel,
+        blockTitle: section.blockTitle,
+        startsAt: section.startsAt,
+        tasks: section.tasks.map((task) => {
+          const seats = regular(task);
+          return {
+            key: task.key,
+            name: task.name,
+            cells: Array.from(
+              { length: seatCounts[task.key] },
+              (_, i): PublicJuryPlanCell =>
+                seats[i] ? { kind: "seat", seat: seats[i] } : { kind: "none" },
+            ),
+            reserves: task.seats.filter((seat) => seat.reserve),
+          };
+        }),
+      })),
+    };
+  });
 };
