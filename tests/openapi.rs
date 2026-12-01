@@ -97,8 +97,10 @@ const COMMANDS: &[&str] = &[
     "set_jury_deployments_override",
     "assign_judge",
     "seat_judge",
+    "set_assignment_absent",
     "set_jury_plan_published",
     "set_startlist_published",
+    "substitute_reserve",
     "unassign_judge",
 ];
 

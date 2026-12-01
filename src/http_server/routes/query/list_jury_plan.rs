@@ -69,7 +69,12 @@ pub async fn list_jury_plan(
             assignments: vec![],
         }));
     }
-    let assignments = jury::plan_assignments(&db, query.club_id, jury_lead.is_some() && query.club_id.is_none()).await?;
+    let assignments = jury::plan_assignments(
+        &db,
+        query.club_id,
+        jury_lead.is_some() && query.club_id.is_none(),
+    )
+    .await?;
     Ok(Json(JuryPlan {
         published_at,
         assignments,

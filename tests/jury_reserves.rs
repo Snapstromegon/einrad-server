@@ -369,7 +369,9 @@ async fn a_unit_and_its_durchgang_have_one_reserve_per_task_by_default() {
 async fn the_unit_form_sets_the_reserve_counts_and_a_session_overrides_them() {
     let mut f = Fixture::new().await;
     let response = f
-        .edit_unit(json!({ "reserve_technical": 2, "reserve_performance": 0, "reserve_dismounts": 1 }))
+        .edit_unit(
+            json!({ "reserve_technical": 2, "reserve_performance": 0, "reserve_dismounts": 1 }),
+        )
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     f.reload_unit().await;

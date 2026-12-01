@@ -808,7 +808,11 @@ pub async fn set_sessions(
             .await?;
             return Err(HttpError::ErrorMessages(format!(
                 "Im Durchgang {label} gibt es nicht genug freie {} für {}: {} {} bekommt keinen Platz.",
-                if moved.reserve { "Ersatzplätze" } else { "Plätze" },
+                if moved.reserve {
+                    "Ersatzplätze"
+                } else {
+                    "Plätze"
+                },
                 task_name(moved.task),
                 name.firstname,
                 name.lastname
