@@ -311,3 +311,68 @@ export const publicJuryPlanMatrix = (
     };
   });
 };
+
+/** What the admin view's data holds that the printed plan needs. */
+interface AdminUnit {
+  id: string;
+  name: string;
+  day?: string | null;
+  sessions: {
+    id: string;
+    needed_technical: number;
+    needed_performance: number;
+    needed_dismounts: number;
+    reserve_technical: number;
+    reserve_performance: number;
+    reserve_dismounts: number;
+    categories: { name: string }[];
+  }[];
+}
+interface AdminJudge {
+  id: string;
+  firstname: string;
+  lastname: string;
+  club_name: string;
+}
+
+/**
+ * The sections of the admin view's Juryplan (units, judges, plan), shaped like
+ * the public plan so the print matrix is shared. Absent judges leave their seat
+ * free, as in the public plan.
+ */
+export const adminJuryPlanSections = (
+  units: AdminUnit[],
+  judges: AdminJudge[],
+  plan: { assignments: (PublicJuryPlanAssignment & { absent?: boolean })[] },
+): PublicJuryPlanSection[] => {
+  const byId = new Map(judges.map((judge) => [judge.id, judge]));
+  const sessions = units.flatMap((unit) =>
+    unit.sessions.map((session) => ({
+      unit_id: unit.id,
+      session_id: session.id,
+      unit_name: unit.name,
+      session_label:
+        unit.sessions.length > 1
+          ? session.categories.map((category) => category.name).join(", ")
+          : "",
+      day: unit.day ?? null,
+      needed_technical: session.needed_technical,
+      needed_performance: session.needed_performance,
+      needed_dismounts: session.needed_dismounts,
+      reserve_technical: session.reserve_technical,
+      reserve_performance: session.reserve_performance,
+      reserve_dismounts: session.reserve_dismounts,
+    })),
+  );
+  const entries = plan.assignments
+    .filter((assignment) => !assignment.absent)
+    .map((assignment) => {
+      const judge = byId.get(assignment.judge_id);
+      return {
+        judge_name: judge ? `${judge.firstname} ${judge.lastname}` : "?",
+        club_name: judge?.club_name,
+        assignment,
+      };
+    });
+  return publicJuryPlanSections(entries, sessions);
+};

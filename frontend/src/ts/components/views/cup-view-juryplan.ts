@@ -7,39 +7,20 @@ import { ApiError, errorMessage, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { systemStatusContext } from "../../contexts/systemStatus";
 import { iconStyles, resetStyles } from "../../styles/base";
+import "../elements/cup-juryplan-print";
 import {
   competitionLogo,
   competitionName,
   formatDate,
   formatDateRange,
-  formatDateTime,
   formatTime,
 } from "../../utils";
 import {
   juryPlanUnavailableText,
-  publicJuryPlanMatrix,
   publicJuryPlanSections,
-  type PublicJuryPlanSeat,
 } from "../../public-juryplan";
 
 type PublicJuryPlan = schemas.PublicJuryPlan;
-
-/**
- * @page rules only work in the document's own styles (not inside a shadow
- * root) and the global print style sets A4 portrait, so the view adds these
- * while it is on the page.
- */
-const printPage = new CSSStyleSheet();
-printPage.replaceSync(`@media print {
-  @page {
-    size: A4 landscape;
-    margin: 15mm;
-    @bottom-right {
-      content: "Seite " counter(page) " von " counter(pages);
-      font-size: 8pt;
-    }
-  }
-}`);
 
 @customElement("cup-view-juryplan")
 export default class CupViewJuryplan extends LitElement {
@@ -155,9 +136,6 @@ export default class CupViewJuryplan extends LitElement {
       .muted {
         color: var(--color-text-muted);
       }
-      .print {
-        display: none;
-      }
       .error {
         color: var(--color-error-strong);
       }
@@ -197,93 +175,6 @@ export default class CupViewJuryplan extends LitElement {
         .screen {
           display: none;
         }
-        .print {
-          display: block;
-          font-size: 9pt;
-          line-height: 1.2;
-        }
-        .print-day + .print-day {
-          break-before: page;
-        }
-        h2.day {
-          margin: 0 0 2mm;
-          font-size: 12pt;
-          border-bottom: 0;
-        }
-        .matrix {
-          width: 100%;
-          table-layout: fixed;
-          border-collapse: collapse;
-        }
-        .matrix th,
-        .matrix td {
-          padding: 1mm 1.5mm;
-          border: 0.5pt solid var(--color-text);
-          background: var(--color-surface);
-          vertical-align: top;
-          text-align: left;
-          overflow-wrap: anywhere;
-        }
-        .matrix thead th {
-          border-bottom: 2pt solid var(--color-text);
-          font-size: 8pt;
-        }
-        .matrix .col-block {
-          width: 30mm;
-        }
-        .matrix .col-task {
-          width: 26mm;
-        }
-        .matrix .col-reserve {
-          width: 30mm;
-        }
-        .matrix tbody.block {
-          break-inside: avoid;
-        }
-        /* The thick line between blocks, through the Aufgabe column too. */
-        .matrix tbody.block > tr:first-child > th,
-        .matrix tbody.block > tr:first-child > td {
-          border-top: 2pt solid var(--color-text);
-        }
-        .matrix .block-name span,
-        .matrix .block-name strong {
-          display: block;
-        }
-        .matrix .block-time {
-          font-size: 11pt;
-        }
-        .matrix .task {
-          font-weight: 700;
-        }
-        .matrix .judge,
-        .matrix .club,
-        .matrix .free {
-          display: block;
-        }
-        .matrix .club {
-          font-size: 7pt;
-          font-weight: 400;
-        }
-        .matrix .free {
-          color: var(--color-text-muted);
-          font-style: italic;
-        }
-        .matrix td.none {
-          background: repeating-linear-gradient(
-            45deg,
-            var(--color-surface) 0,
-            var(--color-surface) 1.2mm,
-            var(--color-text) 1.2mm,
-            var(--color-text) 1.4mm
-          );
-        }
-        .stamp {
-          position: fixed;
-          bottom: 0;
-          left: 0;
-          margin: 0;
-          font-size: 8pt;
-        }
       }
       @media (max-width: 720px) {
         header {
@@ -313,18 +204,6 @@ export default class CupViewJuryplan extends LitElement {
       }
     `,
   ];
-
-  override connectedCallback() {
-    super.connectedCallback?.();
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, printPage];
-  }
-
-  override disconnectedCallback() {
-    super.disconnectedCallback?.();
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-      (sheet) => sheet !== printPage,
-    );
-  }
 
   plan = new Task(this, {
     args: () => [],
@@ -369,105 +248,10 @@ export default class CupViewJuryplan extends LitElement {
   private renderPlan(plan: PublicJuryPlan) {
     const sections = publicJuryPlanSections(plan.assignments, plan.sessions);
     return html`<div class="screen">${this.renderScreen(sections)}</div>
-      <div class="print">${this.renderPrint(plan, sections)}</div>`;
-  }
-
-  private renderCell(seat: PublicJuryPlanSeat) {
-    if (!seat.judgeName) {
-      return html`<span class="free">frei</span>`;
-    }
-    return html`<span class="judge">${seat.judgeName}</span>${
-      seat.clubName ? html`<span class="club">${seat.clubName}</span>` : nothing
-    }`;
-  }
-
-  /** The A4 landscape matrix: one table per day, three rows per block. */
-  private renderPrint(
-    plan: PublicJuryPlan,
-    sections: ReturnType<typeof publicJuryPlanSections>,
-  ) {
-    const days = publicJuryPlanMatrix(sections);
-    if (!sections.length) {
-      return nothing;
-    }
-    return html`${repeat(
-      days,
-      (day) => day.day ?? "",
-      (day) => {
-        const columns = Math.max(1, ...Object.values(day.seatCounts));
-        return html`<section class="print-day">
-            ${day.day ? html`<h2 class="day">${formatDate(day.day)}</h2>` : nothing}
-            <table class="matrix">
-              <thead>
-                <tr>
-                  <th class="col-block">Block</th>
-                  <th class="col-task">Aufgabe</th>
-                  ${Array.from(
-                    { length: columns },
-                    (_, i) => html`<th>${i + 1}</th>`,
-                  )}
-                  <th class="col-reserve">Ersatz</th>
-                </tr>
-              </thead>
-              ${repeat(
-                day.blocks,
-                (block) => block.key,
-                (block) => html`<tbody class="block">
-                  ${repeat(
-                    block.tasks,
-                    (task) => task.key,
-                    (task, index) => html`<tr>
-                      ${
-                        index === 0
-                          ? html`<th class="block-name" rowspan="3" scope="rowgroup">
-                              ${
-                                block.startsAt
-                                  ? html`<strong class="block-time"
-                                      >${formatTime(block.startsAt)}</strong
-                                    >`
-                                  : nothing
-                              }
-                              <span>${block.name}</span>
-                              ${
-                                block.sessionLabel
-                                  ? html`<span>${block.sessionLabel}</span>`
-                                  : nothing
-                              }
-                              ${
-                                block.blockTitle
-                                  ? html`<span class="club">${block.blockTitle}</span>`
-                                  : nothing
-                              }
-                            </th>`
-                          : nothing
-                      }
-                      <th class="task" scope="row">${task.name}</th>
-                      ${Array.from({ length: columns }, (_, i) => {
-                        const cell = task.cells[i];
-                        return cell?.kind === "seat"
-                          ? html`<td>${this.renderCell(cell.seat)}</td>`
-                          : html`<td class="none"></td>`;
-                      })}
-                      <td class="reserve">
-                        ${repeat(
-                          task.reserves.filter((seat) => seat.judgeName),
-                          (seat) => seat.label,
-                          (seat) => html`<div>${this.renderCell(seat)}</div>`,
-                        )}
-                      </td>
-                    </tr>`,
-                  )}
-                </tbody>`,
-              )}
-            </table>
-          </section>`;
-      },
-    )}
-      ${
-        plan.published_at
-          ? html`<p class="stamp">Stand ${formatDateTime(plan.published_at)}</p>`
-          : nothing
-      }`;
+      <cup-juryplan-print
+        .sections=${sections}
+        .publishedAt=${plan.published_at ?? null}
+      ></cup-juryplan-print>`;
   }
 
   private renderScreen(sections: ReturnType<typeof publicJuryPlanSections>) {

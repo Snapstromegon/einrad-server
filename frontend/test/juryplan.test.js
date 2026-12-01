@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
   juryPlanUnavailableText,
+  adminJuryPlanSections,
   publicJuryPlanMatrix,
   publicJuryPlanSections,
 } from "../src/ts/public-juryplan.ts";
@@ -293,5 +294,79 @@ describe("public jury plan matrix", () => {
         [null, ["Block 3"]],
       ],
     );
+  });
+});
+
+describe("admin jury plan as print sections", () => {
+  const unit = (fields = {}) => ({
+    id: "unit-1",
+    name: "U15 Einzel",
+    day: "2027-06-01",
+    sessions: [
+      {
+        id: "session-1",
+        needed_technical: 1,
+        needed_performance: 1,
+        needed_dismounts: 0,
+        reserve_technical: 0,
+        reserve_performance: 1,
+        reserve_dismounts: 0,
+        categories: [{ name: "U15" }],
+      },
+    ],
+    ...fields,
+  });
+  const judge = {
+    id: "judge-1",
+    firstname: "Max",
+    lastname: "Müller",
+    club_name: "RSV Musterstadt",
+  };
+  const assignment = (fields) => ({
+    id: "a1",
+    judge_id: "judge-1",
+    session_id: "session-1",
+    unit_kind: "heat",
+    unit_id: "unit-1",
+    unit_name: "U15 Einzel",
+    session_label: "",
+    task: "technical",
+    seat: 1,
+    reserve: false,
+    absent: false,
+    seat_label: "T1",
+    day: "2027-06-01",
+    block_title: "Vorlauf",
+    starts_at: "2027-06-01T09:00:00Z",
+    ...fields,
+  });
+
+  test("takes names and clubs from the judges and sessions from the units", () => {
+    const [section] = adminJuryPlanSections([unit()], [judge], {
+      assignments: [assignment({})],
+    });
+    const technical = section.tasks.find((task) => task.key === "technical");
+    assert.equal(technical.seats[0].judgeName, "Max Müller");
+    assert.equal(technical.seats[0].clubName, "RSV Musterstadt");
+    // Reserve seats of the unit show up as free reserves.
+    const performance = section.tasks.find(
+      (task) => task.key === "performance",
+    );
+    assert.deepEqual(
+      performance.seats.map((seat) => seat.label),
+      ["P1", "Ersatz P1"],
+    );
+    assert.equal(section.startsAt, "2027-06-01T09:00:00Z");
+  });
+
+  test("leaves out absent judges and places unassigned blocks by the unit's day", () => {
+    const sections = adminJuryPlanSections([unit()], [judge], {
+      assignments: [assignment({ absent: true })],
+    });
+    assert.equal(sections[0].day, "2027-06-01");
+    const technical = sections[0].tasks.find(
+      (task) => task.key === "technical",
+    );
+    assert.equal(technical.seats[0].judgeName, null);
   });
 });
