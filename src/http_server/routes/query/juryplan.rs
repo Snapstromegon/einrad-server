@@ -10,6 +10,8 @@ use crate::{
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct PublicJuryAssignment {
     pub judge_name: String,
+    /// The club the judge belongs to, shown below the name on the printed plan.
+    pub club_name: String,
     pub assignment: JuryAssignment,
 }
 
@@ -94,16 +96,28 @@ pub async fn juryplan(
         .collect();
     let names = judges
         .into_iter()
-        .map(|judge| (judge.id, format!("{} {}", judge.firstname, judge.lastname)))
+        .map(|judge| {
+            (
+                judge.id,
+                (
+                    format!("{} {}", judge.firstname, judge.lastname),
+                    judge.club_name,
+                ),
+            )
+        })
         .collect::<std::collections::HashMap<_, _>>();
     let assignments = assignments
         .into_iter()
-        .map(|assignment| PublicJuryAssignment {
-            judge_name: names
+        .map(|assignment| {
+            let (judge_name, club_name) = names
                 .get(&assignment.judge_id)
                 .cloned()
-                .unwrap_or_else(|| "?".to_string()),
-            assignment,
+                .unwrap_or_else(|| ("?".to_string(), String::new()));
+            PublicJuryAssignment {
+                judge_name,
+                club_name,
+                assignment,
+            }
         })
         .collect();
     Ok(Json(PublicJuryPlan {
