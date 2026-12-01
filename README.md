@@ -667,7 +667,7 @@ ansible-playbook -i deploy/inventory.yml deploy/preview-pr.yml \
   database backups.
 - **Config:** `~/previews/pr-12/env`, rendered from
   [`templates/preview-pr.env.j2`](deploy/templates/preview-pr.env.j2)
-  without secrets: `BASE_URL`, `HTTP_ADDRESS` and SMTP to Mailpit
+  without secrets: `DATABASE_URL`, `BASE_URL`, `HTTP_ADDRESS` and SMTP to Mailpit
   (`smtp://127.0.0.1:1025`). `secrets.env` next to it holds the required `JWT_SECRET` and
   the optional `RELOAD_DB_TOKEN`, generated with `openssl rand` on the first deploy and
   kept, so logins survive a deploy. No `config.toml` or `competition.toml`.
