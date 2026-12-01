@@ -1517,6 +1517,28 @@ pub async fn plan_published_at(
     .flatten())
 }
 
+/// The block of the timeplan that runs a Durchgang (jury session) of a unit.
+pub(crate) fn session_block<'a>(
+    blocks: &'a [predict_timeplan::TimeplanItem],
+    unit: &JuryUnit,
+    session: &jury_sessions::JurySession,
+) -> Option<&'a predict_timeplan::TimeplanItem> {
+    blocks.iter().find(|item| match unit.kind {
+        JuryUnitKind::Heat => {
+            runs_category(&item.timeplan_entry, &|category| {
+                session.categories.iter().any(|c| c.id == category)
+            }) && !matches!(
+                item.timeplan_entry,
+                TimeplanEntry::Acts {
+                    preliminary_skipped: true,
+                    ..
+                }
+            )
+        }
+        JuryUnitKind::Final => runs_final(&item.timeplan_entry, unit.id.as_final()),
+    })
+}
+
 /// The Juryplan: one entry per assignment (so per seat) of all judges or of a
 /// club's, with the Durchgang's label, day, block and time, sorted by time
 /// (entries without one last), then unit, Durchgang, task, regular before
@@ -1562,22 +1584,9 @@ pub async fn plan_assignments(
         .map(|row| {
             let unit = units.iter().find(|u| u.id == row.unit_id);
             let session = unit.and_then(|u| u.sessions.iter().find(|s| s.id == row.session_id));
-            let block = unit.zip(session).and_then(|(unit, session)| {
-                blocks.iter().find(|item| match unit.kind {
-                    JuryUnitKind::Heat => {
-                        runs_category(&item.timeplan_entry, &|category| {
-                            session.categories.iter().any(|c| c.id == category)
-                        }) && !matches!(
-                            item.timeplan_entry,
-                            TimeplanEntry::Acts {
-                                preliminary_skipped: true,
-                                ..
-                            }
-                        )
-                    }
-                    JuryUnitKind::Final => runs_final(&item.timeplan_entry, unit.id.as_final()),
-                })
-            });
+            let block = unit
+                .zip(session)
+                .and_then(|(unit, session)| session_block(&blocks, unit, session));
             let title = block.and_then(|item| match &item.timeplan_entry {
                 TimeplanEntry::Acts { description, .. } => Some(description.clone()),
                 _ => None,
