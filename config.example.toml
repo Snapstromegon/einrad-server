@@ -22,6 +22,8 @@
 # local_player = "Halle"                             # LOCAL_PLAYER
 
 [database]
+# No built-in default: without one the first-run setup asks for the path and
+# writes DATABASE_URL to .env.
 # url = "sqlite://./db.sqlite?mode=rwc"              # DATABASE_URL
 
 [smtp]

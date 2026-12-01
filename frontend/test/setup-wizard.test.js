@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
+  databaseErrorText,
   completePayload,
   conflictView,
   isInsecureBaseUrl,
@@ -63,6 +64,33 @@ describe("token input", () => {
     assert.equal(
       tokenFromInput("https://cup.example.org/setup"),
       "https://cup.example.org/setup",
+    );
+  });
+});
+
+describe("database step", () => {
+  test("shows the server's message for the path", () => {
+    assert.equal(
+      databaseErrorText(422, { errors: { path: "Gib den Pfad an." } }),
+      "Gib den Pfad an.",
+    );
+  });
+  test("shows a general error, e.g. an env file that can't be written", () => {
+    assert.equal(
+      databaseErrorText(500, {
+        error: "Die Datei kann nicht geschrieben werden",
+      }),
+      "Die Datei kann nicht geschrieben werden",
+    );
+  });
+  test("falls back to the status", () => {
+    assert.equal(
+      databaseErrorText(502, null),
+      "Der Server antwortete mit 502.",
+    );
+    assert.equal(
+      databaseErrorText(409, {}),
+      "Die Datenbank ist schon gewählt.",
     );
   });
 });

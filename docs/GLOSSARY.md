@@ -53,7 +53,7 @@ The part of the system config that lives in the database's single-row `system_se
 _Avoid_: Competition settings, config file
 
 **First-run setup** (Ersteinrichtung):
-The guided steps a server shows instead of refusing to start, when its system config is incomplete or there is no admin yet: it saves the system config (and generates the JWT secret into the system settings) and creates the first admin, then hands over to setup mode (ADR 0011, ADR 0028).
+The guided steps a server shows instead of refusing to start, when no database is configured, its system config is incomplete or there is no admin yet: it first asks for the database path and writes `DATABASE_URL` to `.env` if none is configured, then it saves the system config (and generates the JWT secret into the system settings) and creates the first admin, then hands over to setup mode (ADR 0011, ADR 0028).
 _Avoid_: Onboarding, installer, setup mode (for this)
 
 **Setup token**:

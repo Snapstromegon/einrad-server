@@ -59,7 +59,9 @@ impl Server {
         let dir = TempDir::new();
         let data = dir.0.join("data");
         std::fs::create_dir_all(&data).unwrap();
+        // The server has connected a database before the setup runs.
         let cli = CliArgs {
+            db: Some("sqlite::memory:".into()),
             config: Some(dir.0.join("config.toml")),
             data: Some(data),
             local_player: None,
@@ -596,6 +598,7 @@ async fn normal_start(dir: &TempDir, db: &SqlitePool) {
         .await
         .unwrap();
     let cli = CliArgs {
+        db: Some("sqlite::memory:".into()),
         config: Some(dir.0.join("config.toml")),
         data: Some(dir.0.join("data")),
         local_player: None,

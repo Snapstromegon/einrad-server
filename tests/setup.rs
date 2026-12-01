@@ -34,7 +34,13 @@ const COMPLETE_CONFIG: &str = r#"
 "#;
 
 fn resolve(config: &str) -> Result<Settings, String> {
-    Settings::resolve(CliArgs::default(), ConfigFile::parse(config).unwrap())
+    Settings::resolve(
+        CliArgs {
+            db: Some("sqlite::memory:".into()),
+            ..Default::default()
+        },
+        ConfigFile::parse(config).unwrap(),
+    )
 }
 
 async fn add_admin(db: &sqlx::SqlitePool) {
@@ -60,7 +66,9 @@ fn state_in(dir: &TempDir, base_url: Option<Url>) -> Arc<SetupState> {
 }
 
 fn env_in(dir: &Path) -> SetupEnv {
+    // The server has connected a database before the setup runs.
     let cli = CliArgs {
+        db: Some("sqlite::memory:".into()),
         config: Some(dir.join("config.toml")),
         ..Default::default()
     };

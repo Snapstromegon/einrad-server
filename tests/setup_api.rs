@@ -118,7 +118,9 @@ async fn harness(cli: CliArgs, config: Option<&str>) -> Harness {
     // Completion hands over to normal mode, which reads the data path.
     let data = dir.0.join("data");
     std::fs::create_dir_all(&data).unwrap();
+    // The server has connected a database before the setup runs.
     let cli = CliArgs {
+        db: Some("sqlite::memory:".into()),
         config: Some(path),
         data: Some(data),
         local_player: None,
@@ -433,7 +435,7 @@ async fn completion_writes_the_config_and_creates_the_admin() {
 
     // A restart with the file and the stored secret starts normally.
     let loaded = ConfigFile::load(Some(&path)).unwrap();
-    let cli = system_settings::resolve_jwt_secret(&h.db, CliArgs::default(), &loaded)
+    let cli = system_settings::resolve_jwt_secret(&h.db, h.cli.clone(), &loaded)
         .await
         .unwrap();
     let settings = Settings::resolve(cli, loaded);
@@ -635,6 +637,7 @@ async fn stored_credentials_are_not_sent_to_a_server_from_the_input() {
 async fn an_unwritable_config_path_returns_the_content() {
     let dir = TempDir::new();
     let cli = CliArgs {
+        db: Some("sqlite::memory:".into()),
         config: Some(dir.0.join("missing-dir").join("config.toml")),
         ..Default::default()
     };

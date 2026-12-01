@@ -119,6 +119,15 @@ optional TOML config file, in that order of precedence. The config file is read
 from `--config` / `CONFIG`, or from `./config.toml` if it exists. See
 [`config.example.toml`](config.example.toml) for all options.
 
+The database has no built-in default. If none is configured (`--db`,
+`DATABASE_URL` or `[database] url`), the server starts in first-run setup at a
+database step: it asks for the path of the SQLite file, creates it if needed,
+writes `DATABASE_URL` to the local `.env` (the one that was loaded, otherwise
+`./.env`) and goes on in the same process, with the same setup token. A
+relative path is relative to the directory the server runs in, like the `.env`.
+If the `.env` can't be written, the wizard shows the line to add by hand.
+A configured database skips the step. The deploy sets `DATABASE_URL` itself.
+
 The SMTP settings are required: the server doesn't start normally without them
 and names what is missing. There are no built-in secrets. The `jwt_secret`
 (`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database
@@ -346,7 +355,7 @@ Event day setup:
 
 ## Demo data
 
-`cargo run --bin seed_demo` (or `make demo`) **deletes the configured database**
+`cargo run --bin seed_demo` (or `make demo`) **deletes the configured database** (it has no default: pass `--db` or set `DATABASE_URL`, e.g. `DATABASE_URL=sqlite://./demo.sqlite?mode=rwc make demo`)
 and recreates it with the demo data from [`demo-data.toml`](demo-data.toml):
 users in every state, clubs with full, partial, missing and excess payments,
 riders in single and pair starts (incl. partners across clubs and
@@ -660,7 +669,7 @@ ansible-playbook -i deploy/inventory.yml deploy/preview-pr.yml \
   database backups.
 - **Config:** `~/previews/pr-12/env`, rendered from
   [`templates/preview-pr.env.j2`](deploy/templates/preview-pr.env.j2)
-  without secrets: `BASE_URL`, `HTTP_ADDRESS` and SMTP to Mailpit
+  without secrets: `DATABASE_URL`, `BASE_URL`, `HTTP_ADDRESS` and SMTP to Mailpit
   (`smtp://127.0.0.1:1025`). `secrets.env` next to it holds the required `JWT_SECRET` and
   the optional `RELOAD_DB_TOKEN`, generated with `openssl rand` on the first deploy and
   kept, so logins survive a deploy. No `config.toml` or `competition.toml`.
