@@ -25,6 +25,7 @@ import {
   normalizationLabel,
   songProblem,
   songFile,
+  songDownloadUrl,
   songUrl,
 } from "../../utils";
 import "../elements/cup-waveform.js";
@@ -1210,7 +1211,18 @@ export default class CupViewAdminActsOverview extends LitElement {
               @click=${this.onPlayClick}
             >
               ${playing ? "pause" : "play_arrow"}
-            </button>${this.renderSongProblem(act)}`
+            </button>${
+              can(this.user, "check_songs")
+                ? html`<a
+                  class="icon-btn"
+                  href=${songDownloadUrl(act.id)}
+                  download
+                  title="Original herunterladen: ${act.song_file_name ?? act.song_file}"
+                  aria-label="Original herunterladen"
+                  >download</a
+                >`
+                : nothing
+            }${this.renderSongProblem(act)}`
             : html`<span class="chip bad">fehlt</span>`
         }
       </td>

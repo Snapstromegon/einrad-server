@@ -3,6 +3,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 mod check_db_backup;
 mod export_competition;
 mod get_act;
+mod get_act_song_download;
 mod get_club;
 mod get_club_mail_options;
 mod get_competition_images;
@@ -10,7 +11,7 @@ mod get_competition_settings;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
-mod get_song;
+pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
 mod get_system_status;
@@ -49,6 +50,7 @@ pub fn get_query_router() -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(get_act::get_act))
         .routes(routes!(get_song::get_song))
+        .routes(routes!(get_act_song_download::get_act_song_download))
         .routes(routes!(get_club::get_club))
         .routes(routes!(get_competition_images::get_competition_images))
         .routes(routes!(get_competition_settings::get_competition_settings))

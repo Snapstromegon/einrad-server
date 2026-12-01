@@ -523,6 +523,10 @@ export const songFile = (
 export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;
 
+/** The original upload of an act as a download (`get_act_song_download`, music managers). */
+export const songDownloadUrl = (actId: string) =>
+  `/api/query/get_act_song_download?act_id=${encodeURIComponent(actId)}`;
+
 /** A short German note on the normalized copy of a song, if there is one. */
 export const normalizationLabel = (
   status: NormalizationStatus | null | undefined,
