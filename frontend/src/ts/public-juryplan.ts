@@ -20,12 +20,15 @@ export interface PublicJuryPlanAssignment {
 
 export interface PublicJuryPlanEntry {
   judge_name: string;
+  club_name?: string;
   assignment: PublicJuryPlanAssignment;
 }
 
 export interface PublicJuryPlanSeat {
   label: string;
   judgeName: string | null;
+  /** The judge's club, printed below the name. */
+  clubName?: string | null;
   seat: number;
   /** A reserve seat: listed after the regular seats of the task. */
   reserve?: boolean;
@@ -36,6 +39,9 @@ export interface PublicJuryPlanSession {
   session_id: string;
   unit_name: string;
   session_label: string;
+  /** The day and start of the session's planned block, when known. */
+  day?: string | null;
+  starts_at?: string | null;
   needed_technical: number;
   needed_performance: number;
   needed_dismounts: number;
@@ -95,9 +101,9 @@ export const publicJuryPlanSections = (
       key,
       name: session.unit_name,
       sessionLabel: session.session_label,
-      day: null,
+      day: session.day ?? null,
       blockTitle: null,
-      startsAt: null,
+      startsAt: session.starts_at ?? null,
       seats: emptySeats(),
       reserves: emptySeats(),
     });
@@ -119,12 +125,18 @@ export const publicJuryPlanSections = (
       };
       sections.set(key, created);
       section = created;
+    } else {
+      // The sessions carry no block data, so the first assignment supplies it.
+      section.day ??= assignment.day ?? null;
+      section.blockTitle ??= assignment.block_title ?? null;
+      section.startsAt ??= assignment.starts_at ?? null;
     }
     (assignment.reserve ? section.reserves : section.seats)
       .get(assignment.task)!
       .set(assignment.seat, {
         label: assignment.seat_label,
         judgeName: entry.judge_name,
+        clubName: entry.club_name ?? null,
         seat: assignment.seat,
         reserve: !!assignment.reserve || undefined,
       });
@@ -212,4 +224,155 @@ export const publicJuryPlanSections = (
         a.name.localeCompare(b.name, "de") ||
         a.sessionLabel.localeCompare(b.sessionLabel, "de"),
     );
+};
+
+export type PublicJuryPlanCell =
+  | { kind: "seat"; seat: PublicJuryPlanSeat }
+  /** A seat this task does not have in the block, shown hatched. */
+  | { kind: "none" };
+
+export interface PublicJuryPlanMatrixTask {
+  key: PublicJuryPlanTask["key"];
+  name: string;
+  /** Exactly one cell per seat column of the day. */
+  cells: PublicJuryPlanCell[];
+  reserves: PublicJuryPlanSeat[];
+}
+
+export interface PublicJuryPlanMatrixBlock {
+  key: string;
+  name: string;
+  sessionLabel: string;
+  blockTitle: string | null;
+  startsAt: string | null;
+  tasks: PublicJuryPlanMatrixTask[];
+}
+
+export interface PublicJuryPlanMatrixDay {
+  day: string | null;
+  /** The highest seat count of the day's blocks, per task. */
+  seatCounts: Record<PublicJuryPlanTask["key"], number>;
+  blocks: PublicJuryPlanMatrixBlock[];
+}
+
+/**
+ * Shapes the sections into one matrix per day for the printed plan: every
+ * block has the same seat columns, so seats a block lacks become "none" cells.
+ * Reserve seats stay out of the numbered columns.
+ */
+export const publicJuryPlanMatrix = (
+  sections: PublicJuryPlanSection[],
+): PublicJuryPlanMatrixDay[] => {
+  const days = new Map<string | null, PublicJuryPlanSection[]>();
+  for (const section of sections) {
+    const items = days.get(section.day) ?? [];
+    items.push(section);
+    days.set(section.day, items);
+  }
+  const regular = (task: PublicJuryPlanTask) =>
+    task.seats.filter((seat) => !seat.reserve);
+  // Days in date order, the blocks without a day last.
+  const ordered = [...days.entries()].sort(([a], [b]) =>
+    a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1,
+  );
+  return ordered.map(([day, items]) => {
+    const seatCounts = { technical: 0, performance: 0, dismounts: 0 };
+    for (const section of items) {
+      for (const task of section.tasks) {
+        seatCounts[task.key] = Math.max(
+          seatCounts[task.key],
+          regular(task).length,
+        );
+      }
+    }
+    return {
+      day,
+      seatCounts,
+      blocks: items.map((section) => ({
+        key: section.key,
+        name: section.name,
+        sessionLabel: section.sessionLabel,
+        blockTitle: section.blockTitle,
+        startsAt: section.startsAt,
+        tasks: section.tasks.map((task) => {
+          const seats = regular(task);
+          return {
+            key: task.key,
+            name: task.name,
+            cells: Array.from(
+              { length: seatCounts[task.key] },
+              (_, i): PublicJuryPlanCell =>
+                seats[i] ? { kind: "seat", seat: seats[i] } : { kind: "none" },
+            ),
+            reserves: task.seats.filter((seat) => seat.reserve),
+          };
+        }),
+      })),
+    };
+  });
+};
+
+/** What the admin view's data holds that the printed plan needs. */
+interface AdminUnit {
+  id: string;
+  name: string;
+  day?: string | null;
+  sessions: {
+    id: string;
+    needed_technical: number;
+    needed_performance: number;
+    needed_dismounts: number;
+    reserve_technical: number;
+    reserve_performance: number;
+    reserve_dismounts: number;
+    categories: { name: string }[];
+  }[];
+}
+interface AdminJudge {
+  id: string;
+  firstname: string;
+  lastname: string;
+  club_name: string;
+}
+
+/**
+ * The sections of the admin view's Juryplan (units, judges, plan), shaped like
+ * the public plan so the print matrix is shared. Absent judges leave their seat
+ * free, as in the public plan.
+ */
+export const adminJuryPlanSections = (
+  units: AdminUnit[],
+  judges: AdminJudge[],
+  plan: { assignments: (PublicJuryPlanAssignment & { absent?: boolean })[] },
+): PublicJuryPlanSection[] => {
+  const byId = new Map(judges.map((judge) => [judge.id, judge]));
+  const sessions = units.flatMap((unit) =>
+    unit.sessions.map((session) => ({
+      unit_id: unit.id,
+      session_id: session.id,
+      unit_name: unit.name,
+      session_label:
+        unit.sessions.length > 1
+          ? session.categories.map((category) => category.name).join(", ")
+          : "",
+      day: unit.day ?? null,
+      needed_technical: session.needed_technical,
+      needed_performance: session.needed_performance,
+      needed_dismounts: session.needed_dismounts,
+      reserve_technical: session.reserve_technical,
+      reserve_performance: session.reserve_performance,
+      reserve_dismounts: session.reserve_dismounts,
+    })),
+  );
+  const entries = plan.assignments
+    .filter((assignment) => !assignment.absent)
+    .map((assignment) => {
+      const judge = byId.get(assignment.judge_id);
+      return {
+        judge_name: judge ? `${judge.firstname} ${judge.lastname}` : "?",
+        club_name: judge?.club_name,
+        assignment,
+      };
+    });
+  return publicJuryPlanSections(entries, sessions);
 };

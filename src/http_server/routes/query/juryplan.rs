@@ -10,6 +10,8 @@ use crate::{
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct PublicJuryAssignment {
     pub judge_name: String,
+    /// The club the judge belongs to, shown below the name on the printed plan.
+    pub club_name: String,
     pub assignment: JuryAssignment,
 }
 
@@ -27,6 +29,11 @@ pub struct PublicJurySession {
     pub session_id: crate::ids::JurySessionId,
     pub unit_name: String,
     pub session_label: String,
+    /// The planned day and start of the Durchgang's block (`YYYY-MM-DD`), when
+    /// the timeplan places it.
+    pub day: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub starts_at: Option<time::OffsetDateTime>,
     pub needed_technical: i64,
     pub needed_performance: i64,
     pub needed_dismounts: i64,
@@ -61,12 +68,12 @@ pub async fn juryplan(
     let blocks = jury::predicted_blocks(&db).await;
     let units = jury::list_units_in(&db, &blocks).await?;
     let sessions = units
-        .into_iter()
+        .iter()
         .flat_map(|unit| {
-            let unit_id = unit.id;
-            let unit_name = unit.name;
+            let blocks = &blocks;
             let split = unit.sessions.len() > 1;
-            unit.sessions.into_iter().map(move |session| {
+            unit.sessions.iter().map(move |session| {
+                let block = jury::session_block(blocks, unit, session);
                 let session_label = if split {
                     session
                         .categories
@@ -78,10 +85,12 @@ pub async fn juryplan(
                     String::new()
                 };
                 PublicJurySession {
-                    unit_id,
+                    unit_id: unit.id,
                     session_id: session.id,
-                    unit_name: unit_name.clone(),
+                    unit_name: unit.name.clone(),
                     session_label,
+                    day: block.map(|item| item.planned_start.date().to_string()),
+                    starts_at: block.map(|item| item.planned_start),
                     needed_technical: session.needed_technical,
                     needed_performance: session.needed_performance,
                     needed_dismounts: session.needed_dismounts,
@@ -94,16 +103,28 @@ pub async fn juryplan(
         .collect();
     let names = judges
         .into_iter()
-        .map(|judge| (judge.id, format!("{} {}", judge.firstname, judge.lastname)))
+        .map(|judge| {
+            (
+                judge.id,
+                (
+                    format!("{} {}", judge.firstname, judge.lastname),
+                    judge.club_name,
+                ),
+            )
+        })
         .collect::<std::collections::HashMap<_, _>>();
     let assignments = assignments
         .into_iter()
-        .map(|assignment| PublicJuryAssignment {
-            judge_name: names
+        .map(|assignment| {
+            let (judge_name, club_name) = names
                 .get(&assignment.judge_id)
                 .cloned()
-                .unwrap_or_else(|| "?".to_string()),
-            assignment,
+                .unwrap_or_else(|| ("?".to_string(), String::new()));
+            PublicJuryAssignment {
+                judge_name,
+                club_name,
+                assignment,
+            }
         })
         .collect();
     Ok(Json(PublicJuryPlan {

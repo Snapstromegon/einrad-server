@@ -1347,6 +1347,31 @@ async fn admins_assign_judges_and_publish_the_plan() {
     assert_eq!(public_plan.status, StatusCode::OK, "{:?}", public_plan.body);
     assert!(public_plan.body["published_at"].is_string());
     assert_eq!(public_plan.body["assignments"].as_array().unwrap().len(), 2);
+    let mut clubs: Vec<_> = public_plan.body["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|assignment| {
+            (
+                assignment["judge_name"].as_str().unwrap(),
+                assignment["club_name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    clubs.sort();
+    assert_eq!(clubs, [("Anna Jury", "RSV"), ("Olga Jury", "RSV Andere")]);
+    // Sessions carry their block's day and start, so blocks without
+    // assignments can be placed too.
+    let sessions = public_plan.body["sessions"].as_array().unwrap();
+    for assignment in public_plan.body["assignments"].as_array().unwrap() {
+        let session = sessions
+            .iter()
+            .find(|session| session["session_id"] == assignment["assignment"]["session_id"])
+            .unwrap();
+        assert_eq!(session["day"], assignment["assignment"]["day"]);
+        assert_eq!(session["starts_at"], assignment["assignment"]["starts_at"]);
+        assert!(session["day"].is_string(), "{session}");
+    }
     let own = plan(&app, &owner, Some(club_id)).await;
     assert!(own.body["published_at"].is_string());
     assert_eq!(

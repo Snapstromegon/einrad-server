@@ -7,6 +7,7 @@ import { ApiError, errorMessage, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { systemStatusContext } from "../../contexts/systemStatus";
 import { iconStyles, resetStyles } from "../../styles/base";
+import "../elements/cup-juryplan-print";
 import {
   competitionLogo,
   competitionName,
@@ -138,6 +139,29 @@ export default class CupViewJuryplan extends LitElement {
       .error {
         color: var(--color-error-strong);
       }
+      @media print {
+        :host {
+          background: var(--color-surface);
+          color: var(--color-text);
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+        .no-print,
+        header img {
+          display: none !important;
+        }
+        header {
+          display: none;
+        }
+        main {
+          max-width: none;
+          padding: 0;
+          display: block;
+        }
+        .screen {
+          display: none;
+        }
+      }
       @media (max-width: 720px) {
         header {
           padding: 1.25rem 0.75rem;
@@ -187,7 +211,7 @@ export default class CupViewJuryplan extends LitElement {
         <span class="location">${competition?.location}</span>
       </header>
       <main>
-        <nav>
+        <nav class="no-print">
           <a href="/">Zurück zum Anmeldetool</a>
           <a href="https://freestyle-cup.nrw/"
             >Zurück zur Veranstaltungsseite</a
@@ -209,6 +233,15 @@ export default class CupViewJuryplan extends LitElement {
 
   private renderPlan(plan: PublicJuryPlan) {
     const sections = publicJuryPlanSections(plan.assignments, plan.sessions);
+    return html`<div class="screen">${this.renderScreen(sections)}</div>
+      <cup-juryplan-print
+        .sections=${sections}
+        .competition=${this.systemStatus?.competition ?? null}
+        .publishedAt=${plan.published_at ?? null}
+      ></cup-juryplan-print>`;
+  }
+
+  private renderScreen(sections: ReturnType<typeof publicJuryPlanSections>) {
     const days = new Map<string, typeof sections>();
     for (const section of sections) {
       const day = section.day ?? "";

@@ -54,6 +54,8 @@ import type {
   SeatSubstituteDetail,
 } from "../elements/cup-jury-seat-table";
 import "../elements/cup-jury-seat-table";
+import "../elements/cup-juryplan-print";
+import { adminJuryPlanSections } from "../../public-juryplan";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { formatDate, formatMoney } from "../../utils";
 
@@ -306,7 +308,12 @@ export default class CupViewAdminJudges extends LitElement {
       /* "Juryplan drucken": only the plan; the seat table breaks pages per day. */
       @media print {
         .print-plan section:not(.plan-section),
-        .print-plan > .toolbar {
+        .print-plan > .toolbar,
+        .print-plan .plan-section .toolbar {
+          display: none;
+        }
+        /* The interactive grid gives way to the shared print matrix. */
+        cup-jury-seat-table {
           display: none;
         }
       }
@@ -400,10 +407,6 @@ export default class CupViewAdminJudges extends LitElement {
       <div class="toolbar">
         <h1>Jury</h1>
         ${this.renderKpis()}
-        <span class="spacer"></span>
-        <button class="btn small no-print" @click=${this.print}>
-          <span class="material-icon">print</span> Drucken
-        </button>
       </div>
       ${
         this.systemStatus?.competition && !this.systemStatus.competition.jury
@@ -549,6 +552,11 @@ export default class CupViewAdminJudges extends LitElement {
         @seat-absent=${this.onSeatAbsent}
         @seat-substitute=${this.onSeatSubstitute}
       ></cup-jury-seat-table>
+      <cup-juryplan-print
+        .sections=${adminJuryPlanSections(units, judges, plan)}
+        .competition=${this.systemStatus?.competition ?? null}
+        .publishedAt=${plan.published_at ?? null}
+      ></cup-juryplan-print>
     </section>`;
   }
 
@@ -1484,10 +1492,6 @@ export default class CupViewAdminJudges extends LitElement {
 
   private onSearchInput(e: InputEvent) {
     this.search = (e.target as HTMLInputElement).value;
-  }
-
-  private print() {
-    window.print();
   }
 
   /** Prints only the Juryplan, one page per day. */
