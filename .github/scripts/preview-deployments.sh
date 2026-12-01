@@ -4,7 +4,7 @@
 #   .github/scripts/preview-deployments.sh open-previews
 #     Prints the open PRs into main that should have a preview as a JSON list,
 #     e.g. [12,14]: from a branch of this repository, not a draft or labelled
-#     `preview`. Also dependabot's: the list only keeps previews, and one of
+#     `preview` or `preview-clean`. Also dependabot's: the list only keeps previews, and one of
 #     its PRs has a preview only if a person triggered one.
 #
 #   .github/scripts/preview-deployments.sh deactivate --pr <n>
@@ -38,13 +38,15 @@ open_previews() {
   gh pr list --repo "$GITHUB_REPOSITORY" --base "$BASE" --state open --limit 1000 \
     --json number,isDraft,isCrossRepository,labels \
     | jq -c '[.[] | select((.isCrossRepository | not)
-                            and ((.isDraft | not) or any(.labels[]; .name == "preview")))
+                            and ((.isDraft | not)
+                                 or any(.labels[]; .name == "preview" or .name == "preview-clean")))
               | .number] | sort'
 }
 
 # One line per deployment: <id> <PR> <state>. A deployment belongs to a PR if
 # it is in the shared environment `preview` (the PR number is in its payload
-# {"pr": <n>}, or in its description "Preview of PR #<n>") or in one of the
+# {"pr": <n>}, or in its description "Preview of PR #<n>" or "Clean preview of
+# PR #<n>") or in one of the
 # old per-PR environments `preview-pr-<n>` of earlier runs.
 preview_deployments() {
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
@@ -61,7 +63,7 @@ preview_deployments() {
              | (if .environment == "preview" then
                   ((.payload // "" | try fromjson catch null | objects | .pr | numbers | tostring
                     | select(test("^[1-9][0-9]*$")))
-                   // (.description // "" | capture("^Preview of PR #(?<pr>[1-9][0-9]*)$")? | .pr))
+                   // (.description // "" | capture("^(Clean p|P)review of PR #(?<pr>[1-9][0-9]*)$")? | .pr))
                 else (.environment | capture("^preview-pr-(?<pr>[1-9][0-9]*)$")? | .pr) end) as $pr
              | select($pr) | "\(.databaseId) \($pr) \(.state)"'
 }
