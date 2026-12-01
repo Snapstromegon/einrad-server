@@ -116,6 +116,10 @@ pub struct JuryUnit {
     pub needed_technical: i64,
     pub needed_performance: i64,
     pub needed_dismounts: i64,
+    /// Reserve judges it plans per task (ADR 0029).
+    pub reserve_technical: i64,
+    pub reserve_performance: i64,
+    pub reserve_dismounts: i64,
     /// The discipline: the act type of a heat's categories (the first one's
     /// if they differ, else the final it feeds) or of a final. `None` for a
     /// heat without categories that feeds no final.
@@ -142,6 +146,8 @@ pub const FINAL_DEPLOYMENTS: i64 = 1;
 /// Gemeinsame Wettkämpfe 4.1).
 pub const NEEDED_JUDGES: i64 = 5;
 pub const NEEDED_DISMOUNT_COUNTERS: i64 = 3;
+/// One reserve judge per task (#497, ADR 0029); 0 plans none.
+pub const RESERVE_JUDGES: i64 = 1;
 
 /// The settings of a jury unit as a heat or final stores them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +157,9 @@ pub struct UnitSettings {
     pub needed_technical: i64,
     pub needed_performance: i64,
     pub needed_dismounts: i64,
+    pub reserve_technical: i64,
+    pub reserve_performance: i64,
+    pub reserve_dismounts: i64,
 }
 
 impl UnitSettings {
@@ -166,32 +175,41 @@ impl UnitSettings {
             needed_technical: NEEDED_JUDGES,
             needed_performance: NEEDED_JUDGES,
             needed_dismounts: NEEDED_DISMOUNT_COUNTERS,
+            reserve_technical: RESERVE_JUDGES,
+            reserve_performance: RESERVE_JUDGES,
+            reserve_dismounts: RESERVE_JUDGES,
         }
     }
 
     /// The default with what a competition file sets; fails with an English
-    /// message on a negative number.
+    /// message on a negative number. `needed` and `reserve` are the counts
+    /// for technical, performance and dismounts.
     pub fn resolve(
         kind: JuryUnitKind,
         registrable: Option<bool>,
         deployments: Option<i64>,
-        needed_technical: Option<i64>,
-        needed_performance: Option<i64>,
-        needed_dismounts: Option<i64>,
+        needed: [Option<i64>; 3],
+        reserve: [Option<i64>; 3],
     ) -> Result<Self, String> {
         let default = Self::default_for(kind);
         let settings = Self {
             registrable: registrable.unwrap_or(default.registrable),
             deployments: deployments.unwrap_or(default.deployments),
-            needed_technical: needed_technical.unwrap_or(default.needed_technical),
-            needed_performance: needed_performance.unwrap_or(default.needed_performance),
-            needed_dismounts: needed_dismounts.unwrap_or(default.needed_dismounts),
+            needed_technical: needed[0].unwrap_or(default.needed_technical),
+            needed_performance: needed[1].unwrap_or(default.needed_performance),
+            needed_dismounts: needed[2].unwrap_or(default.needed_dismounts),
+            reserve_technical: reserve[0].unwrap_or(default.reserve_technical),
+            reserve_performance: reserve[1].unwrap_or(default.reserve_performance),
+            reserve_dismounts: reserve[2].unwrap_or(default.reserve_dismounts),
         };
         if [
             settings.deployments,
             settings.needed_technical,
             settings.needed_performance,
             settings.needed_dismounts,
+            settings.reserve_technical,
+            settings.reserve_performance,
+            settings.reserve_dismounts,
         ]
         .iter()
         .any(|n| *n < 0)
@@ -202,7 +220,7 @@ impl UnitSettings {
     }
 
     /// The settings as fields of the file: `None` where they are the default.
-    pub fn for_file(self, kind: JuryUnitKind) -> [Option<i64>; 5] {
+    pub fn for_file(self, kind: JuryUnitKind) -> [Option<i64>; 8] {
         let default = Self::default_for(kind);
         let differs = |value: i64, default: i64| (value != default).then_some(value);
         [
@@ -211,6 +229,9 @@ impl UnitSettings {
             differs(self.needed_technical, default.needed_technical),
             differs(self.needed_performance, default.needed_performance),
             differs(self.needed_dismounts, default.needed_dismounts),
+            differs(self.reserve_technical, default.reserve_technical),
+            differs(self.reserve_performance, default.reserve_performance),
+            differs(self.reserve_dismounts, default.reserve_dismounts),
         ]
     }
 }
@@ -225,18 +246,29 @@ pub struct JuryUnitFields {
     pub needed_technical: i64,
     pub needed_performance: i64,
     pub needed_dismounts: i64,
+    /// Reserve judges per task (#497); absent: unchanged.
+    #[serde(default)]
+    pub reserve_technical: Option<i64>,
+    #[serde(default)]
+    pub reserve_performance: Option<i64>,
+    #[serde(default)]
+    pub reserve_dismounts: Option<i64>,
 }
 
 impl JuryUnitFields {
     /// Checks the numbers. The message is German.
     pub fn validate(&self) -> Result<(), String> {
         if [
-            self.deployments,
-            self.needed_technical,
-            self.needed_performance,
-            self.needed_dismounts,
+            Some(self.deployments),
+            Some(self.needed_technical),
+            Some(self.needed_performance),
+            Some(self.needed_dismounts),
+            self.reserve_technical,
+            self.reserve_performance,
+            self.reserve_dismounts,
         ]
         .iter()
+        .flatten()
         .any(|n| *n < 0)
         {
             return Err("Einsätze und benötigte JurorInnen dürfen nicht negativ sein.".to_string());
@@ -295,7 +327,10 @@ pub(crate) async fn list_units_in(
             deployments as "deployments!: i64",
             needed_technical as "needed_technical!: i64",
             needed_performance as "needed_performance!: i64",
-            needed_dismounts as "needed_dismounts!: i64"
+            needed_dismounts as "needed_dismounts!: i64",
+            reserve_technical as "reserve_technical!: i64",
+            reserve_performance as "reserve_performance!: i64",
+            reserve_dismounts as "reserve_dismounts!: i64"
         FROM view_jury_unit
         "#
     )
@@ -414,6 +449,11 @@ pub(crate) async fn list_units_in(
                     row.needed_performance,
                     row.needed_dismounts,
                 ),
+                (
+                    row.reserve_technical,
+                    row.reserve_performance,
+                    row.reserve_dismounts,
+                ),
             );
             let unit = JuryUnit {
                 sessions,
@@ -431,6 +471,9 @@ pub(crate) async fn list_units_in(
                 needed_technical: row.needed_technical,
                 needed_performance: row.needed_performance,
                 needed_dismounts: row.needed_dismounts,
+                reserve_technical: row.reserve_technical,
+                reserve_performance: row.reserve_performance,
+                reserve_dismounts: row.reserve_dismounts,
                 day: block.map(|(_, day)| day),
             };
             (block, unit)
@@ -1436,7 +1479,14 @@ pub struct JuryAssignment {
     pub task: JudgeTask,
     /// The seat number within the Durchgang and task (1-based, ADR 0020).
     pub seat: i64,
-    /// The seat's name: T, P or A (by task), then the number, e.g. "T3".
+    /// A reserve seat (Ersatzplatz): `seat` counts the task's reserve seats
+    /// apart from the regular ones (ADR 0029).
+    pub reserve: bool,
+    /// The judge is marked absent: history only, the seat is free again.
+    /// Only the jury lead's plan lists such rows.
+    pub absent: bool,
+    /// The seat's name: T, P or A (by task), then the number, e.g. "T3";
+    /// "Ersatz T1" for a reserve seat.
     pub seat_label: String,
     /// The heat's or the final's readable name.
     pub unit_name: String,
@@ -1469,12 +1519,16 @@ pub async fn plan_published_at(
 
 /// The Juryplan: one entry per assignment (so per seat) of all judges or of a
 /// club's, with the Durchgang's label, day, block and time, sorted by time
-/// (entries without one last), then unit, Durchgang, task and seat. A
+/// (entries without one last), then unit, Durchgang, task, regular before
+/// reserve seats, and seat. Absent assignments are only listed with
+/// `include_absent` (the jury lead's view); the published plan leaves them
+/// out. A
 /// Durchgang's block is the first one running its categories (a final's: the
 /// final's own), as the timeplan predicts it.
 pub async fn plan_assignments(
     db: &sqlx::SqlitePool,
     club: Option<ClubId>,
+    include_absent: bool,
 ) -> Result<Vec<JuryAssignment>, HttpError> {
     let rows = sqlx::query!(
         r#"
@@ -1485,13 +1539,16 @@ pub async fn plan_assignments(
             view_jury_unit.kind as "unit_kind!: JuryUnitKind",
             jury_assignments.unit_id as "unit_id!: JuryUnitId",
             jury_assignments.task as "task!: JudgeTask",
-            jury_assignments.seat as "seat!: i64"
+            jury_assignments.seat as "seat!: i64",
+            jury_assignments.reserve as "reserve!: bool",
+            jury_assignments.absent as "absent!: bool"
         FROM jury_assignments
         JOIN view_judge judge ON judge.id = jury_assignments.judge_id
         JOIN view_jury_unit ON view_jury_unit.id = jury_assignments.unit_id
-        WHERE ?1 IS NULL OR judge.club_id = ?1
+        WHERE (?1 IS NULL OR judge.club_id = ?1) AND (?2 OR NOT jury_assignments.absent)
         "#,
-        club
+        club,
+        include_absent
     )
     .fetch_all(db)
     .await?;
@@ -1544,7 +1601,9 @@ pub async fn plan_assignments(
                     unit_id: row.unit_id,
                     task: row.task,
                     seat: row.seat,
-                    seat_label: jury_sessions::seat_label(row.task, row.seat),
+                    reserve: row.reserve,
+                    absent: row.absent,
+                    seat_label: jury_sessions::seat_name(row.task, row.seat, row.reserve),
                     unit_name: unit.map(|u| u.name.clone()).unwrap_or_default(),
                     session_label,
                     day: block.map(|item| item.planned_start.date()),
@@ -1562,6 +1621,7 @@ pub async fn plan_assignments(
                 a.unit_name.clone(),
                 *number,
                 a.task as u8,
+                a.reserve,
                 a.seat,
                 a.id,
             )

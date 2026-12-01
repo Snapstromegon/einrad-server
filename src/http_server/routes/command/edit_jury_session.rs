@@ -25,11 +25,19 @@ pub struct EditJurySessionBody {
     pub needed_performance: Option<i64>,
     #[serde(default)]
     pub needed_dismounts: Option<i64>,
+    /// Reserve judges this Durchgang plans for Technik; `null` or absent: the
+    /// unit's.
+    #[serde(default)]
+    pub reserve_technical: Option<i64>,
+    #[serde(default)]
+    pub reserve_performance: Option<i64>,
+    #[serde(default)]
+    pub reserve_dismounts: Option<i64>,
 }
 
-/// Override the judges a Durchgang (jury session) needs per task; `null` or
-/// absent follows the jury unit's counts. Lowering a count below an occupied
-/// seat is refused (409). Jury lead.
+/// Override the judges a Durchgang (jury session) needs and the reserves it
+/// plans per task; `null` or absent follows the jury unit's counts. Lowering
+/// a count below an occupied seat is refused (409). Jury lead.
 #[utoipa::path(
     post,
     tags=["command", "jury"],
@@ -60,9 +68,16 @@ pub async fn edit_jury_session(
     jury_sessions::set_session_needed(
         &mut transaction,
         body.id,
-        body.needed_technical,
-        body.needed_performance,
-        body.needed_dismounts,
+        [
+            body.needed_technical,
+            body.needed_performance,
+            body.needed_dismounts,
+        ],
+        [
+            body.reserve_technical,
+            body.reserve_performance,
+            body.reserve_dismounts,
+        ],
     )
     .await?;
     jury_sessions::ensure_seats_fit(&mut transaction, needed_before).await?;

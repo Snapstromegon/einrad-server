@@ -3,11 +3,15 @@ import { describe, test } from "vite-plus/test";
 import { assignedDeployments } from "../src/ts/jury.ts";
 import { formatTime } from "../src/ts/utils.ts";
 import {
+  canSubstitute,
+  emptyReserveSeats,
   emptySeats,
   formatLongDay,
   formatWeekday,
   sessionBlockLine,
   pickerGroups,
+  reserveColumns,
+  reserveCount,
   rideDetail,
   seatColumns,
   seatCount,
@@ -513,5 +517,193 @@ describe("jury seats: block line", () => {
       seatOutcomeMessage("swapped", "Max Müller", null),
       "Max Müller und eine andere JurorIn getauscht",
     );
+  });
+});
+
+describe("jury seats: reserves and absences (ADR 0029)", () => {
+  const withReserves = (id, t, p, a, rt, rp, ra) => ({
+    ...session(id, t, p, a),
+    reserve_technical: rt,
+    reserve_performance: rp,
+    reserve_dismounts: ra,
+  });
+  const reserve = (session_id, task, seat, judge_id) => ({
+    ...seated(session_id, task, seat, judge_id),
+    seat_label: seatLabel(task, seat, true),
+    reserve: true,
+    absent: false,
+  });
+  const absentRow = (session_id, task, seat, judge_id) => ({
+    ...seated(session_id, task, seat, judge_id),
+    absent: true,
+  });
+
+  test("a reserve seat is labelled Ersatz and numbered apart", () => {
+    assert.equal(seatLabel("technical", 1, true), "Ersatz T1");
+    assert.equal(seatLabel("technical", 1), "T1");
+  });
+
+  test("seatRow puts the reserve seats at the end of the task row", () => {
+    const s = withReserves("s", 2, 0, 0, 2, 0, 0);
+    const row = seatRow(
+      s,
+      "technical",
+      [seated("s", "technical", 1, "m"), reserve("s", "technical", 1, "e")],
+      3,
+      2,
+    );
+    assert.deepEqual(
+      row.map((seat) => [seat.label, seat.reserve, seat.state]),
+      [
+        ["T1", false, "filled"],
+        ["T2", false, "free"],
+        ["T3", false, "off"],
+        ["Ersatz T1", true, "filled"],
+        ["Ersatz T2", true, "free"],
+      ],
+    );
+    assert.equal(row[0].assignment.judge_id, "m");
+    assert.equal(row[3].assignment.judge_id, "e");
+  });
+
+  test("seatRow without reserves is the old row", () => {
+    const row = seatRow(session("s", 2, 0, 0), "technical", [], 2);
+    assert.equal(row.length, 2);
+    assert.ok(row.every((seat) => !seat.reserve));
+  });
+
+  test("an absent row frees its seat and is listed beside it", () => {
+    const s = withReserves("s", 2, 0, 0, 0, 0, 0);
+    const row = seatRow(
+      s,
+      "technical",
+      [absentRow("s", "technical", 1, "m"), seated("s", "technical", 1, "e")],
+      2,
+    );
+    assert.equal(row[0].assignment.judge_id, "e");
+    assert.deepEqual(
+      row[0].absent.map((a) => a.judge_id),
+      ["m"],
+    );
+    // Alone, the absent row leaves the seat free.
+    const alone = seatRow(
+      s,
+      "technical",
+      [absentRow("s", "technical", 1, "m")],
+      2,
+    );
+    assert.equal(alone[0].state, "free");
+    assert.equal(alone[0].assignment, null);
+    assert.equal(
+      seatCount(s, "technical", [absentRow("s", "technical", 5, "m")]),
+      2,
+    );
+  });
+
+  test("emptySeats are the regular ones, emptyReserveSeats the reserve ones", () => {
+    const s = withReserves("s", 1, 0, 0, 2, 0, 0);
+    assert.deepEqual(
+      emptySeats(s, []).map((seat) => seat.label),
+      ["T1"],
+    );
+    assert.deepEqual(
+      emptyReserveSeats(s, [reserve("s", "technical", 1, "e")]).map(
+        (seat) => seat.label,
+      ),
+      ["Ersatz T2"],
+    );
+  });
+
+  test("reserveCount and reserveColumns follow the reserve counts and occupied seats", () => {
+    const s = withReserves("s", 1, 1, 1, 1, 3, 0);
+    assert.equal(reserveCount(s, "performance", []), 3);
+    assert.equal(
+      reserveCount(s, "dismounts", [reserve("s", "dismounts", 2, "e")]),
+      2,
+    );
+    assert.equal(reserveColumns([{ sessions: [s] }], []), 3);
+    assert.equal(
+      reserveColumns([{ sessions: [session("z", 1, 1, 1)] }], []),
+      0,
+    );
+  });
+
+  test("canSubstitute needs a judge on a regular seat and a reserve of the task", () => {
+    const s = withReserves("s", 2, 0, 0, 1, 0, 0);
+    const assignments = [
+      seated("s", "technical", 1, "m"),
+      reserve("s", "technical", 1, "e"),
+    ];
+    const rowOf = (list, reserveSeats) =>
+      seatRow(s, "technical", list, 2, reserveSeats);
+    const seats = rowOf(assignments, 1);
+    assert.equal(canSubstitute(seats[0], s, assignments), true);
+    assert.equal(canSubstitute(seats[1], s, assignments), false, "empty seat");
+    assert.equal(
+      canSubstitute(seats[2], s, assignments),
+      false,
+      "a reserve seat",
+    );
+    const none = [seated("s", "technical", 1, "m")];
+    assert.equal(canSubstitute(rowOf(none, 1)[0], s, none), false);
+    // An absent reserve doesn't count.
+    const gone = [
+      seated("s", "technical", 1, "m"),
+      { ...reserve("s", "technical", 1, "e"), absent: true },
+    ];
+    assert.equal(canSubstitute(rowOf(gone, 1)[0], s, gone), false);
+  });
+
+  test("pickerGroups: an absent judge is offered like anyone, a reserve seat has its own occupant", () => {
+    const s = withReserves("s", 2, 0, 0, 1, 0, 0);
+    const unit = { id: "u", sessions: [{ ...s, categories: [{ name: "K" }] }] };
+    const judge = (id) => ({
+      id,
+      firstname: id,
+      lastname: "Müller",
+      club_name: "RSV",
+      is_trained: true,
+      registrations: [{ unit_id: "u", task: "technical" }],
+    });
+    const judges = [judge("m"), judge("e"), judge("a")];
+    const pick = (assignments, reserveSeat) =>
+      pickerGroups({
+        unit,
+        session: s,
+        task: "technical",
+        seat: 1,
+        reserve: reserveSeat,
+        judges,
+        assignments,
+        load: new Map(),
+        conflicts: new Map(),
+        query: "",
+      });
+    const assignments = [
+      absentRow("s", "technical", 1, "m"),
+      seated("s", "technical", 2, "e"),
+      reserve("s", "technical", 1, "a"),
+    ];
+    // Regular T1: free (the absent judge m is not its occupant); m is offered as not seated, e on another seat.
+    const regular = pick(assignments, false);
+    assert.deepEqual(
+      regular.registered.map((entry) => entry.judge.id),
+      ["m"],
+    );
+    assert.deepEqual(
+      regular.otherSeat.map((entry) => [entry.judge.id, entry.outcome]),
+      [
+        ["a", "move"],
+        ["e", "move"],
+      ],
+    );
+    // Reserve 1 is occupied by a: it is listed nowhere.
+    const onReserve = pick(assignments, true);
+    const all = [
+      ...onReserve.registered,
+      ...onReserve.otherSeat,
+      ...onReserve.others,
+    ].map((entry) => entry.judge.id);
+    assert.ok(!all.includes("a"));
   });
 });

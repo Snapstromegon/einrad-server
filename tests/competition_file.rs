@@ -351,6 +351,41 @@ fn session(categories: &[&str], extra: &str) -> String {
 }
 
 #[test]
+fn reserve_counts_default_to_one_and_a_file_can_set_them() {
+    let (heats, finals) = resolve_sessions("", "").unwrap();
+    for heat in &heats {
+        assert_eq!(
+            (
+                heat.jury.reserve_technical,
+                heat.jury.reserve_performance,
+                heat.jury.reserve_dismounts
+            ),
+            (1, 1, 1)
+        );
+    }
+    assert_eq!(finals[0].jury.reserve_technical, 1);
+
+    let extra = format!(
+        "jury_reserve_technical = 2\njury_reserve_dismounts = 0\n{}",
+        session(&["EWU11", "EWU13", "EWU15"], "reserve_performance = 3\n")
+    );
+    let (heats, finals) = resolve_sessions(&extra, "jury_reserve_performance = 4\n").unwrap();
+    let heat = heats.iter().find(|h| h.code == "JE EW").unwrap();
+    assert_eq!(heat.jury.reserve_technical, 2);
+    assert_eq!(heat.jury.reserve_performance, 1);
+    assert_eq!(heat.jury.reserve_dismounts, 0);
+    assert_eq!(heat.sessions[0].reserve_performance, Some(3));
+    assert_eq!(finals[0].jury.reserve_performance, 4);
+}
+
+#[test]
+fn negative_reserve_counts_in_a_file_are_refused() {
+    assert!(resolve_sessions("jury_reserve_technical = -1\n", "").is_err());
+    let extra = session(&["EWU11", "EWU13", "EWU15"], "reserve_dismounts = -1\n");
+    assert!(resolve_sessions(&extra, "").is_err());
+}
+
+#[test]
 fn a_file_without_jury_sessions_resolves_to_none() {
     let (heats, finals) = resolve_sessions("", "").unwrap();
     assert!(heats.iter().all(|h| h.sessions.is_empty()));

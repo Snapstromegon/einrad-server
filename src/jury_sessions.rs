@@ -160,6 +160,14 @@ pub struct JurySession {
     pub override_technical: Option<i64>,
     pub override_performance: Option<i64>,
     pub override_dismounts: Option<i64>,
+    /// Effective reserve judges per task: the override, else the unit's.
+    pub reserve_technical: i64,
+    pub reserve_performance: i64,
+    pub reserve_dismounts: i64,
+    /// The reserve overrides (`None` = the unit's).
+    pub override_reserve_technical: Option<i64>,
+    pub override_reserve_performance: Option<i64>,
+    pub override_reserve_dismounts: Option<i64>,
 }
 
 /// A stored session of a unit with its overrides.
@@ -170,6 +178,9 @@ pub struct SessionRow {
     pub technical: Option<i64>,
     pub performance: Option<i64>,
     pub dismounts: Option<i64>,
+    pub reserve_technical: Option<i64>,
+    pub reserve_performance: Option<i64>,
+    pub reserve_dismounts: Option<i64>,
 }
 
 /// Every stored session with its overrides.
@@ -177,7 +188,8 @@ pub async fn load_session_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec<
     Ok(sqlx::query!(
         r#"
         SELECT id as "id!: JurySessionId", unit_id as "unit_id!: JuryUnitId",
-            needed_technical, needed_performance, needed_dismounts
+            needed_technical, needed_performance, needed_dismounts,
+            reserve_technical, reserve_performance, reserve_dismounts
         FROM jury_sessions
         "#
     )
@@ -190,6 +202,9 @@ pub async fn load_session_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec<
         technical: r.needed_technical,
         performance: r.needed_performance,
         dismounts: r.needed_dismounts,
+        reserve_technical: r.reserve_technical,
+        reserve_performance: r.reserve_performance,
+        reserve_dismounts: r.reserve_dismounts,
     })
     .collect())
 }
@@ -213,8 +228,8 @@ pub async fn load_memberships(
 }
 
 /// Builds a unit's sessions, numbered. `rows` are the unit's stored sessions
-/// (never empty for a unit that exists), `unit_needed` its counts
-/// (technical, performance, dismounts), `position` a category's first block
+/// (never empty for a unit that exists), `unit_needed` and `unit_reserve` its
+/// counts (technical, performance, dismounts), `position` a category's first block
 /// in the timeplan. The orphan rule puts a category without a membership
 /// into the first session.
 ///
@@ -227,6 +242,7 @@ pub fn assemble(
     rows: &[SessionRow],
     memberships: &HashMap<(JuryUnitId, CategoryId), JurySessionId>,
     unit_needed: (i64, i64, i64),
+    unit_reserve: (i64, i64, i64),
 ) -> Vec<JurySession> {
     let Some(first) = rows.iter().map(|r| r.id).min() else {
         return vec![];
@@ -279,6 +295,12 @@ pub fn assemble(
                 override_technical: row.technical,
                 override_performance: row.performance,
                 override_dismounts: row.dismounts,
+                reserve_technical: row.reserve_technical.unwrap_or(unit_reserve.0),
+                reserve_performance: row.reserve_performance.unwrap_or(unit_reserve.1),
+                reserve_dismounts: row.reserve_dismounts.unwrap_or(unit_reserve.2),
+                override_reserve_technical: row.reserve_technical,
+                override_reserve_performance: row.reserve_performance,
+                override_reserve_dismounts: row.reserve_dismounts,
             };
             (key, session)
         })
@@ -321,6 +343,9 @@ pub fn check_file_sessions(
             session.needed_technical,
             session.needed_performance,
             session.needed_dismounts,
+            session.reserve_technical,
+            session.reserve_performance,
+            session.reserve_dismounts,
         ]
         .into_iter()
         .flatten()
@@ -387,10 +412,13 @@ pub async fn create_file_sessions(
             id
         };
         sqlx::query!(
-            "UPDATE jury_sessions SET needed_technical = ?, needed_performance = ?, needed_dismounts = ? WHERE id = ?",
+            "UPDATE jury_sessions SET needed_technical = ?, needed_performance = ?, needed_dismounts = ?, reserve_technical = ?, reserve_performance = ?, reserve_dismounts = ? WHERE id = ?",
             session.needed_technical,
             session.needed_performance,
             session.needed_dismounts,
+            session.reserve_technical,
+            session.reserve_performance,
+            session.reserve_dismounts,
             id,
         )
         .execute(&mut *conn)
@@ -431,11 +459,22 @@ pub async fn sessions_for_file(
             .copied()
             .collect();
         let categories = unit_categories(conn, unit.kind, unit.id).await?;
-        let sessions = assemble(unit.id, &categories, &|_| 0, &own, &memberships, (0, 0, 0));
+        let sessions = assemble(
+            unit.id,
+            &categories,
+            &|_| 0,
+            &own,
+            &memberships,
+            (0, 0, 0),
+            (0, 0, 0),
+        );
         let overridden = sessions.iter().any(|s| {
             s.override_technical.is_some()
                 || s.override_performance.is_some()
                 || s.override_dismounts.is_some()
+                || s.override_reserve_technical.is_some()
+                || s.override_reserve_performance.is_some()
+                || s.override_reserve_dismounts.is_some()
         });
         if sessions.len() > 1 || overridden {
             listed.insert(
@@ -447,6 +486,9 @@ pub async fn sessions_for_file(
                         needed_technical: s.override_technical,
                         needed_performance: s.override_performance,
                         needed_dismounts: s.override_dismounts,
+                        reserve_technical: s.override_reserve_technical,
+                        reserve_performance: s.override_reserve_performance,
+                        reserve_dismounts: s.override_reserve_dismounts,
                     })
                     .collect(),
             );
@@ -503,6 +545,7 @@ struct RemovedAssignment {
     judge: JudgeId,
     task: JudgeTask,
     seat: i64,
+    reserve: bool,
 }
 
 fn refuse(message: &str) -> HttpError {
@@ -616,8 +659,9 @@ pub async fn set_sessions(
     for session in &removed {
         for row in sqlx::query!(
             r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId",
-                task as "task!: JudgeTask", seat as "seat!: i64"
-            FROM jury_assignments WHERE session_id = ?"#,
+                task as "task!: JudgeTask", seat as "seat!: i64",
+                reserve as "reserve!: bool"
+            FROM jury_assignments WHERE session_id = ? AND NOT absent"#,
             session
         )
         .fetch_all(&mut *conn)
@@ -630,6 +674,7 @@ pub async fn set_sessions(
                     judge: row.judge_id,
                     task: row.task,
                     seat: row.seat,
+                    reserve: row.reserve,
                 },
             );
         }
@@ -645,7 +690,7 @@ pub async fn set_sessions(
     let mut judges: HashMap<(JurySessionId, JudgeId), i64> = HashMap::new();
     for (id, _) in &listed {
         for judge in sqlx::query_scalar!(
-            r#"SELECT judge_id as "judge_id!: JudgeId" FROM jury_assignments WHERE session_id = ?"#,
+            r#"SELECT judge_id as "judge_id!: JudgeId" FROM jury_assignments WHERE session_id = ? AND NOT absent"#,
             id
         )
         .fetch_all(&mut *conn)
@@ -723,8 +768,8 @@ pub async fn set_sessions(
     kept.sort_by_key(|(id, moved)| (moved.seat, **id));
     for (id, moved) in kept {
         let target = target_of[&moved.session];
-        let needed = session_needed(conn, target, moved.task).await?;
-        let used = used_seats(conn, target, moved.task).await?;
+        let needed = session_seat_count(conn, target, moved.task, moved.reserve).await?;
+        let used = used_seats(conn, target, moved.task, moved.reserve).await?;
         let lowest_free = (1..).find(|n| !used.contains(n)).unwrap_or(1);
         let seat = if !used.contains(&moved.seat) && moved.seat <= needed {
             moved.seat
@@ -762,7 +807,12 @@ pub async fn set_sessions(
             .fetch_one(&mut *conn)
             .await?;
             return Err(HttpError::ErrorMessages(format!(
-                "Im Durchgang {label} gibt es nicht genug freie Plätze für {}: {} {} bekommt keinen Platz.",
+                "Im Durchgang {label} gibt es nicht genug freie {} für {}: {} {} bekommt keinen Platz.",
+                if moved.reserve {
+                    "Ersatzplätze"
+                } else {
+                    "Plätze"
+                },
                 task_name(moved.task),
                 name.firstname,
                 name.lastname
@@ -779,6 +829,13 @@ pub async fn set_sessions(
         result.moved += 1;
     }
     for session in &removed {
+        // The history of absences goes with its Durchgang.
+        sqlx::query!(
+            "DELETE FROM jury_assignments WHERE session_id = ? AND absent",
+            session
+        )
+        .execute(&mut *conn)
+        .await?;
         sqlx::query!("DELETE FROM jury_sessions WHERE id = ?", session)
             .execute(&mut *conn)
             .await?;
@@ -786,28 +843,27 @@ pub async fn set_sessions(
     Ok(result)
 }
 
-/// Sets (or, with `None`, clears) a session's needed-judge overrides.
+/// Sets (or, with `None`, clears) a session's overrides of the needed and
+/// reserve judges (technical, performance, dismounts each).
 pub async fn set_session_needed(
     conn: &mut SqliteConnection,
     id: JurySessionId,
-    technical: Option<i64>,
-    performance: Option<i64>,
-    dismounts: Option<i64>,
+    needed: [Option<i64>; 3],
+    reserve: [Option<i64>; 3],
 ) -> Result<(), HttpError> {
-    if [technical, performance, dismounts]
-        .into_iter()
-        .flatten()
-        .any(|n| n < 0)
-    {
+    if needed.into_iter().chain(reserve).flatten().any(|n| n < 0) {
         return Err(refuse(
             "Einsätze und benötigte JurorInnen dürfen nicht negativ sein.",
         ));
     }
     let result = sqlx::query!(
-        "UPDATE jury_sessions SET needed_technical = ?, needed_performance = ?, needed_dismounts = ? WHERE id = ?",
-        technical,
-        performance,
-        dismounts,
+        "UPDATE jury_sessions SET needed_technical = ?, needed_performance = ?, needed_dismounts = ?, reserve_technical = ?, reserve_performance = ?, reserve_dismounts = ? WHERE id = ?",
+        needed[0],
+        needed[1],
+        needed[2],
+        reserve[0],
+        reserve[1],
+        reserve[2],
         id,
     )
     .execute(conn)
@@ -826,6 +882,16 @@ pub fn seat_label(task: JudgeTask, seat: i64) -> String {
         JudgeTask::Dismounts => 'A',
     };
     format!("{letter}{seat}")
+}
+
+/// The name of a regular or reserve seat; a reserve seat is "Ersatz T1"
+/// (ADR 0029).
+pub fn seat_name(task: JudgeTask, seat: i64, reserve: bool) -> String {
+    if reserve {
+        format!("Ersatz {}", seat_label(task, seat))
+    } else {
+        seat_label(task, seat)
+    }
 }
 
 fn task_name(task: JudgeTask) -> &'static str {
@@ -856,19 +922,25 @@ async fn session_unit(
     }
 }
 
-/// How many judges the session needs for the task (its seat count): the
-/// session's override, else its unit's count. Unknown session: 404.
-pub async fn session_needed(
+/// How many regular seats the session has for the task (the judges it
+/// needs), or, with `reserve`, how many reserve seats: the session's
+/// override, else its unit's count. Unknown session: 404.
+pub async fn session_seat_count(
     conn: &mut SqliteConnection,
     session: JurySessionId,
     task: JudgeTask,
+    reserve: bool,
 ) -> Result<i64, HttpError> {
     let row = sqlx::query!(
         r#"
         SELECT s.needed_technical, s.needed_performance, s.needed_dismounts,
+            s.reserve_technical, s.reserve_performance, s.reserve_dismounts,
             u.needed_technical as "unit_technical!: i64",
             u.needed_performance as "unit_performance!: i64",
-            u.needed_dismounts as "unit_dismounts!: i64"
+            u.needed_dismounts as "unit_dismounts!: i64",
+            u.reserve_technical as "unit_reserve_technical!: i64",
+            u.reserve_performance as "unit_reserve_performance!: i64",
+            u.reserve_dismounts as "unit_reserve_dismounts!: i64"
         FROM jury_sessions s
         JOIN view_jury_unit u ON u.id = s.unit_id
         WHERE s.id = ?
@@ -878,24 +950,33 @@ pub async fn session_needed(
     .fetch_optional(conn)
     .await?
     .ok_or_else(not_found)?;
-    Ok(match task {
-        JudgeTask::Technical => row.needed_technical.unwrap_or(row.unit_technical),
-        JudgeTask::Performance => row.needed_performance.unwrap_or(row.unit_performance),
-        JudgeTask::Dismounts => row.needed_dismounts.unwrap_or(row.unit_dismounts),
+    Ok(match (task, reserve) {
+        (JudgeTask::Technical, false) => row.needed_technical.unwrap_or(row.unit_technical),
+        (JudgeTask::Performance, false) => row.needed_performance.unwrap_or(row.unit_performance),
+        (JudgeTask::Dismounts, false) => row.needed_dismounts.unwrap_or(row.unit_dismounts),
+        (JudgeTask::Technical, true) => row.reserve_technical.unwrap_or(row.unit_reserve_technical),
+        (JudgeTask::Performance, true) => row
+            .reserve_performance
+            .unwrap_or(row.unit_reserve_performance),
+        (JudgeTask::Dismounts, true) => row.reserve_dismounts.unwrap_or(row.unit_reserve_dismounts),
     })
 }
 
-/// The seat numbers of the session's task that somebody sits on (migrated
-/// seats beyond the count included).
+/// The seat numbers of the session's task (regular, or with `reserve` the
+/// reserve seats) that somebody sits on; absent rows don't occupy a seat
+/// (migrated seats beyond the count included).
 async fn used_seats(
     conn: &mut SqliteConnection,
     session: JurySessionId,
     task: JudgeTask,
+    reserve: bool,
 ) -> sqlx::Result<HashSet<i64>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT seat as "seat!: i64" FROM jury_assignments WHERE session_id = ? AND task = ?"#,
+        r#"SELECT seat as "seat!: i64" FROM jury_assignments
+        WHERE session_id = ? AND task = ? AND reserve = ? AND NOT absent"#,
         session,
-        task
+        task,
+        reserve
     )
     .fetch_all(conn)
     .await?
@@ -903,18 +984,19 @@ async fn used_seats(
     .collect())
 }
 
-fn no_such_seat(task: JudgeTask, seat: i64) -> HttpError {
+fn no_such_seat(task: JudgeTask, seat: i64, reserve: bool) -> HttpError {
     HttpError::ErrorMessages(format!(
         "Platz {} gibt es in diesem Durchgang nicht.",
-        seat_label(task, seat)
+        seat_name(task, seat, reserve)
     ))
 }
 
 /// Assigns a judge a task and seat in a session; the unit is the session's.
-/// Without a `seat` the lowest free one is taken. Unknown judge or session:
-/// 404. Untrained people only count dismounts. A judge sits once per
-/// session, but may sit in several sessions of a unit. Only seats within the
-/// session's needed count exist; a taken seat is a conflict, and no free seat
+/// With `reserve` the seat is a reserve seat (ADR 0029). Without a `seat` the
+/// lowest free one is taken. Unknown judge or session: 404. Untrained people
+/// only count dismounts. A judge sits once per session (regular or reserve),
+/// but may sit in several sessions of a unit. Only seats within the session's
+/// needed (reserve) count exist; a taken seat is a conflict, and no free seat
 /// is refused (ADR 0020).
 pub async fn assign(
     conn: &mut SqliteConnection,
@@ -922,6 +1004,7 @@ pub async fn assign(
     session: JurySessionId,
     task: JudgeTask,
     seat: Option<i64>,
+    reserve: bool,
 ) -> Result<JuryAssignmentId, HttpError> {
     let is_trained = sqlx::query_scalar!("SELECT is_trained FROM judge WHERE id = ?", judge)
         .fetch_optional(&mut *conn)
@@ -933,17 +1016,17 @@ pub async fn assign(
             "Nicht geschulte Personen können nur Abstiege zählen.",
         ));
     }
-    let needed = session_needed(conn, session, task).await?;
-    let used = used_seats(conn, session, task).await?;
+    let needed = session_seat_count(conn, session, task, reserve).await?;
+    let used = used_seats(conn, session, task, reserve).await?;
     let seat = match seat {
         Some(seat) => {
             if seat < 1 || seat > needed {
-                return Err(no_such_seat(task, seat));
+                return Err(no_such_seat(task, seat, reserve));
             }
             if used.contains(&seat) {
                 return Err(HttpError::Conflict(format!(
                     "Platz {} ist schon besetzt.",
-                    seat_label(task, seat)
+                    seat_name(task, seat, reserve)
                 )));
             }
             seat
@@ -952,7 +1035,8 @@ pub async fn assign(
             let seat = (1..).find(|n| !used.contains(n)).unwrap_or(1);
             if seat > needed {
                 return Err(HttpError::ErrorMessages(format!(
-                    "Alle Plätze für {} sind besetzt.",
+                    "Alle {} für {} sind besetzt.",
+                    if reserve { "Ersatzplätze" } else { "Plätze" },
                     task_name(task)
                 )));
             }
@@ -962,7 +1046,7 @@ pub async fn assign(
     let id = JuryAssignmentId::new();
     let (heat_id, final_id) = jury::unit_columns(unit_kind, unit_id);
     let result = sqlx::query!(
-        "INSERT INTO jury_assignments (id, judge_id, heat_id, final_id, session_id, task, seat) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO jury_assignments (id, judge_id, heat_id, final_id, session_id, task, seat, reserve) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         judge,
         heat_id,
@@ -970,6 +1054,7 @@ pub async fn assign(
         session,
         task,
         seat,
+        reserve,
     )
     .execute(conn)
     .await;
@@ -1014,32 +1099,36 @@ fn occupant_follows(
     (task_a == task_b || o_registered_for_a) && (o_trained || task_a == JudgeTask::Dismounts)
 }
 
-/// Puts a judge on a seat of a session: assigns, moves, swaps or replaces,
-/// as the state of the judge and the seat requires, in the caller's
-/// transaction (it must roll back on an error). A judge sits once per
-/// session, so a judge on another seat moves; the seat's occupant then takes
-/// the judge's old seat (see [`occupant_follows`]) or is removed. A judge
-/// without a seat replaces the occupant. Only seats within the needed count
-/// can be chosen; an old seat beyond it can be the occupant's new one.
+/// Puts a judge on a seat of a session (a reserve seat with `reserve`):
+/// assigns, moves, swaps or replaces, as the state of the judge and the seat
+/// requires, in the caller's transaction (it must roll back on an error). A
+/// judge sits once per session, so a judge on another seat (regular or
+/// reserve) moves; the seat's occupant then takes the judge's old seat (see
+/// [`occupant_follows`]) or is removed. A judge without a seat replaces the
+/// occupant. Only seats within the needed (reserve) count can be chosen; an
+/// old seat beyond it can be the occupant's new one. Absent rows are history
+/// and ignored.
 pub async fn seat_judge(
     conn: &mut SqliteConnection,
     judge: JudgeId,
     session: JurySessionId,
     task: JudgeTask,
     seat: i64,
+    reserve: bool,
 ) -> Result<SeatOutcome, HttpError> {
     let is_trained = sqlx::query_scalar!("SELECT is_trained FROM judge WHERE id = ?", judge)
         .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(not_found)?;
     let (unit_kind, unit_id) = session_unit(conn, session).await?;
-    let needed = session_needed(conn, session, task).await?;
+    let needed = session_seat_count(conn, session, task, reserve).await?;
     if seat < 1 || seat > needed {
-        return Err(no_such_seat(task, seat));
+        return Err(no_such_seat(task, seat, reserve));
     }
     let current = sqlx::query!(
-        r#"SELECT id as "id!: JuryAssignmentId", task as "task!: JudgeTask", seat as "seat!: i64"
-        FROM jury_assignments WHERE judge_id = ? AND session_id = ?"#,
+        r#"SELECT id as "id!: JuryAssignmentId", task as "task!: JudgeTask", seat as "seat!: i64",
+            reserve as "reserve!: bool"
+        FROM jury_assignments WHERE judge_id = ? AND session_id = ? AND NOT absent"#,
         judge,
         session
     )
@@ -1047,7 +1136,7 @@ pub async fn seat_judge(
     .await?;
     if current
         .as_ref()
-        .is_some_and(|c| c.task == task && c.seat == seat)
+        .is_some_and(|c| c.task == task && c.seat == seat && c.reserve == reserve)
     {
         return Ok(SeatOutcome::Unchanged);
     }
@@ -1058,9 +1147,11 @@ pub async fn seat_judge(
     }
     let occupant = sqlx::query!(
         r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId"
-        FROM jury_assignments WHERE session_id = ? AND task = ? AND seat = ?"#,
+        FROM jury_assignments
+        WHERE session_id = ? AND task = ? AND reserve = ? AND seat = ? AND NOT absent"#,
         session,
         task,
+        reserve,
         seat
     )
     .fetch_optional(&mut *conn)
@@ -1075,7 +1166,7 @@ pub async fn seat_judge(
     }
     let Some(current) = current else {
         sqlx::query!(
-            "INSERT INTO jury_assignments (id, judge_id, heat_id, final_id, session_id, task, seat) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO jury_assignments (id, judge_id, heat_id, final_id, session_id, task, seat, reserve) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             JuryAssignmentId::new(),
             judge,
             heat_id,
@@ -1083,6 +1174,7 @@ pub async fn seat_judge(
             session,
             task,
             seat,
+            reserve,
         )
         .execute(&mut *conn)
         .await?;
@@ -1093,9 +1185,10 @@ pub async fn seat_judge(
         });
     };
     sqlx::query!(
-        "UPDATE jury_assignments SET task = ?, seat = ? WHERE id = ?",
+        "UPDATE jury_assignments SET task = ?, seat = ?, reserve = ? WHERE id = ?",
         task,
         seat,
+        reserve,
         current.id
     )
     .execute(&mut *conn)
@@ -1123,7 +1216,7 @@ pub async fn seat_judge(
         return Ok(SeatOutcome::MovedReplaced);
     }
     sqlx::query!(
-        "INSERT INTO jury_assignments (id, judge_id, heat_id, final_id, session_id, task, seat) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO jury_assignments (id, judge_id, heat_id, final_id, session_id, task, seat, reserve) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         occupant.id,
         occupant.judge_id,
         heat_id,
@@ -1131,6 +1224,7 @@ pub async fn seat_judge(
         session,
         current.task,
         current.seat,
+        current.reserve,
     )
     .execute(&mut *conn)
     .await?;
@@ -1145,9 +1239,9 @@ pub async fn unit_of_session(
     Ok(session_unit(conn, session).await?.1)
 }
 
-/// The effective needed count of every (session, task) of a unit, taken
-/// before an edit.
-pub struct NeededSnapshot(Vec<(JurySessionId, JudgeTask, i64)>);
+/// The effective seat count (needed or reserve) of every (session, task) of
+/// a unit, taken before an edit.
+pub struct NeededSnapshot(Vec<(JurySessionId, JudgeTask, bool, i64)>);
 
 /// Takes the unit's [`NeededSnapshot`].
 pub async fn needed_snapshot(
@@ -1167,12 +1261,14 @@ pub async fn needed_snapshot(
             JudgeTask::Performance,
             JudgeTask::Dismounts,
         ] {
-            let needed = match session_needed(conn, session, task).await {
-                Ok(needed) => needed,
-                Err(HttpError::DBError(e)) => return Err(e),
-                Err(_) => continue,
-            };
-            counts.push((session, task, needed));
+            for reserve in [false, true] {
+                let count = match session_seat_count(conn, session, task, reserve).await {
+                    Ok(count) => count,
+                    Err(HttpError::DBError(e)) => return Err(e),
+                    Err(_) => continue,
+                };
+                counts.push((session, task, reserve, count));
+            }
         }
     }
     Ok(NeededSnapshot(counts))
@@ -1213,15 +1309,15 @@ async fn session_label(
 }
 
 /// After an edit, in the same transaction: refuses (409) when an effective
-/// needed count went down to below its highest occupied seat. Only a real
-/// lowering counts, so saving other fields of a unit whose migrated seats
-/// already exceed its count still works.
+/// needed or reserve count went down to below its highest occupied seat. Only
+/// a real lowering counts, so saving other fields of a unit whose migrated
+/// seats already exceed its count still works. Absent rows occupy nothing.
 pub async fn ensure_seats_fit(
     conn: &mut SqliteConnection,
     before: NeededSnapshot,
 ) -> Result<(), HttpError> {
-    for (session, task, old) in before.0 {
-        let new = session_needed(conn, session, task).await?;
+    for (session, task, reserve, old) in before.0 {
+        let new = session_seat_count(conn, session, task, reserve).await?;
         if new >= old {
             continue;
         }
@@ -1230,11 +1326,12 @@ pub async fn ensure_seats_fit(
             SELECT a.seat as "seat!: i64", j.firstname as "firstname!", j.lastname as "lastname!"
             FROM jury_assignments a
             JOIN view_judge j ON j.id = a.judge_id
-            WHERE a.session_id = ? AND a.task = ?
+            WHERE a.session_id = ? AND a.task = ? AND a.reserve = ? AND NOT a.absent
             ORDER BY a.seat DESC LIMIT 1
             "#,
             session,
-            task
+            task,
+            reserve
         )
         .fetch_optional(&mut *conn)
         .await?;
@@ -1245,9 +1342,14 @@ pub async fn ensure_seats_fit(
             .await?
             .map(|label| format!("{label}: "))
             .unwrap_or_default();
+        let what = if reserve {
+            format!("die Ersatzplätze auf {new}")
+        } else {
+            format!("den Bedarf auf {new}")
+        };
         return Err(HttpError::Conflict(format!(
-            "{prefix}Platz {} ist noch besetzt ({} {}). Erst den Platz freigeben, dann den Bedarf auf {new} senken.",
-            seat_label(task, highest.seat),
+            "{prefix}Platz {} ist noch besetzt ({} {}). Erst den Platz freigeben, dann {what} senken.",
+            seat_name(task, highest.seat, reserve),
             highest.firstname,
             highest.lastname,
         )));
@@ -1255,16 +1357,163 @@ pub async fn ensure_seats_fit(
     Ok(())
 }
 
-/// Removes a judge from a session.
+/// Removes a judge from a session: the row that is not absent, else the
+/// judge's absent rows (the history of a judge that is not seated again).
 pub async fn unassign(
     conn: &mut SqliteConnection,
     judge: JudgeId,
     session: JurySessionId,
 ) -> sqlx::Result<()> {
-    sqlx::query!(
-        "DELETE FROM jury_assignments WHERE judge_id = ? AND session_id = ?",
+    let active = sqlx::query!(
+        "DELETE FROM jury_assignments WHERE judge_id = ? AND session_id = ? AND NOT absent",
         judge,
         session,
+    )
+    .execute(&mut *conn)
+    .await?;
+    if active.rows_affected() == 0 {
+        sqlx::query!(
+            "DELETE FROM jury_assignments WHERE judge_id = ? AND session_id = ?",
+            judge,
+            session,
+        )
+        .execute(conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Marks an assignment absent (it stays as history and frees its seat and
+/// its judge), or takes the mark back. Taking it back is a conflict when the
+/// seat is taken or gone (beyond the current count), or the judge sits
+/// elsewhere in the session. Unknown assignment: 404 (ADR 0029).
+pub async fn set_absent(
+    conn: &mut SqliteConnection,
+    assignment: JuryAssignmentId,
+    absent: bool,
+) -> Result<(), HttpError> {
+    let row = sqlx::query!(
+        r#"SELECT session_id as "session_id!: JurySessionId", judge_id as "judge_id!: JudgeId",
+            task as "task!: JudgeTask", seat as "seat!: i64", reserve as "reserve!: bool",
+            absent as "absent!: bool"
+        FROM jury_assignments WHERE id = ?"#,
+        assignment
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(not_found)?;
+    if row.absent == absent {
+        return Ok(());
+    }
+    if !absent {
+        let name = seat_name(row.task, row.seat, row.reserve);
+        let count = session_seat_count(conn, row.session_id, row.task, row.reserve).await?;
+        if row.seat > count {
+            return Err(HttpError::Conflict(format!(
+                "Platz {name} gibt es in diesem Durchgang nicht mehr."
+            )));
+        }
+        if used_seats(conn, row.session_id, row.task, row.reserve)
+            .await?
+            .contains(&row.seat)
+        {
+            return Err(HttpError::Conflict(format!(
+                "Platz {name} ist schon besetzt."
+            )));
+        }
+        let elsewhere = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) as "count!: i64" FROM jury_assignments
+            WHERE judge_id = ? AND session_id = ? AND NOT absent"#,
+            row.judge_id,
+            row.session_id
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if elsewhere > 0 {
+            return Err(HttpError::Conflict(
+                "Die JurorIn ist in diesem Durchgang schon anders eingeteilt.".to_string(),
+            ));
+        }
+    }
+    sqlx::query!(
+        "UPDATE jury_assignments SET absent = ? WHERE id = ?",
+        absent,
+        assignment
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// "Fehlt, Ersatz einsetzen": the judge on the regular seat (`task`, `seat`)
+/// of the session is marked absent and a reserve moves into that seat, in the
+/// caller's transaction (it must roll back on an error). The reserve is the
+/// given judge, who must sit on a reserve seat of the session, else the
+/// lowest reserve seat of the same task; it may be of another task if it may
+/// judge the seat's. The reserve seat becomes free again (ADR 0029).
+pub async fn substitute_reserve(
+    conn: &mut SqliteConnection,
+    session: JurySessionId,
+    task: JudgeTask,
+    seat: i64,
+    reserve_judge: Option<JudgeId>,
+) -> Result<(), HttpError> {
+    session_unit(conn, session).await?;
+    let absent = sqlx::query_scalar!(
+        r#"SELECT id as "id!: JuryAssignmentId" FROM jury_assignments
+        WHERE session_id = ? AND task = ? AND reserve = FALSE AND seat = ? AND NOT absent"#,
+        session,
+        task,
+        seat
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| {
+        refuse(&format!(
+            "Auf Platz {} sitzt niemand, der fehlen könnte.",
+            seat_label(task, seat)
+        ))
+    })?;
+    let reserve = sqlx::query!(
+        r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId"
+        FROM jury_assignments
+        WHERE session_id = ?1 AND reserve = TRUE AND NOT absent
+            AND ((?2 IS NOT NULL AND judge_id = ?2) OR (?2 IS NULL AND task = ?3))
+        ORDER BY seat LIMIT 1"#,
+        session,
+        reserve_judge,
+        task
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| {
+        refuse(&match reserve_judge {
+            Some(_) => "Diese JurorIn ist in diesem Durchgang kein Ersatz.".to_string(),
+            None => format!("Für {} ist kein Ersatz eingeteilt.", task_name(task)),
+        })
+    })?;
+    let is_trained = sqlx::query_scalar!(
+        "SELECT is_trained FROM judge WHERE id = ?",
+        reserve.judge_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !is_trained && task != JudgeTask::Dismounts {
+        return Err(refuse(
+            "Nicht geschulte Personen können nur Abstiege zählen.",
+        ));
+    }
+    sqlx::query!(
+        "UPDATE jury_assignments SET absent = TRUE WHERE id = ?",
+        absent
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE jury_assignments SET task = ?, seat = ?, reserve = FALSE WHERE id = ?",
+        task,
+        seat,
+        reserve.id
     )
     .execute(conn)
     .await?;
@@ -1294,5 +1543,12 @@ mod tests {
         assert_eq!(seat_label(Technical, 3), "T3");
         assert_eq!(seat_label(Performance, 1), "P1");
         assert_eq!(seat_label(Dismounts, 12), "A12");
+    }
+
+    #[test]
+    fn reserve_seats_are_named_ersatz() {
+        assert_eq!(seat_name(Technical, 1, true), "Ersatz T1");
+        assert_eq!(seat_name(Dismounts, 2, true), "Ersatz A2");
+        assert_eq!(seat_name(Performance, 3, false), "P3");
     }
 }

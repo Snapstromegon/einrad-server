@@ -11,6 +11,9 @@ import {
   deploymentNote,
   obligationTone,
   planWarnings,
+  reserveFor,
+  reserveNotes,
+  rideWarningLines,
   closedReason,
   rideReason,
   registrationNote,
@@ -245,6 +248,100 @@ describe("jury", () => {
       ),
       ["4 JurorInnen sind 15 (höchstens 3)"],
     );
+  });
+
+  test("planWarnings: an absent judge leaves the seat empty, reserves are no regular seats", () => {
+    const unit = { id: "a", sessions: [{ id: "s" }] };
+    const session = {
+      id: "s",
+      categories: [{ name: "EMU23" }],
+      needed_technical: 2,
+      needed_performance: 0,
+      needed_dismounts: 0,
+      reserve_technical: 1,
+    };
+    const assign = (judge_id, seat, extra = {}) => ({
+      judge_id,
+      unit_id: "a",
+      session_id: "s",
+      task: "technical",
+      seat,
+      ...extra,
+    });
+    const judges = [{ id: "1", birthdate: "1990-01-01T00:00:00.000Z" }];
+    // T1 is absent, a reserve sits on reserve seat 1 (not on T1): T1 and T2 are empty.
+    assert.deepEqual(
+      planWarnings(
+        unit,
+        session,
+        [
+          assign("1", 1, { absent: true, reserve: false }),
+          assign("2", 1, { reserve: true, absent: false }),
+        ],
+        judges,
+        { start_date: "2027-06-05" },
+      ),
+      ["2 Plätze unbesetzt (T1, T2)"],
+    );
+  });
+
+  test("reserveNotes: an empty reserve seat is a note, not a warning", () => {
+    const unit = { sessions: [{ id: "s" }] };
+    const session = {
+      id: "s",
+      categories: [{ name: "EMU23" }],
+      reserve_technical: 1,
+      reserve_performance: 2,
+      reserve_dismounts: 0,
+    };
+    const reserve = (task, seat, absent = false) => ({
+      judge_id: `j${task}${seat}`,
+      session_id: "s",
+      task,
+      seat,
+      reserve: true,
+      absent,
+    });
+    assert.deepEqual(reserveNotes(unit, session, []), [
+      "Ersatz T unbesetzt",
+      "Ersatz P unbesetzt (2 Plätze)",
+    ]);
+    assert.deepEqual(
+      reserveNotes(unit, session, [
+        reserve("technical", 1),
+        reserve("performance", 1),
+        reserve("performance", 2, true),
+      ]),
+      ["Ersatz P unbesetzt"],
+    );
+    assert.equal(reserveFor({}, "technical"), 0);
+    assert.equal(reserveFor(session, "performance"), 2);
+  });
+
+  test("an absent judge produces no ride warning and no load", () => {
+    const unit = { sessions: [{ id: "s" }] };
+    const session = { id: "s", categories: [{ name: "EMU23" }] };
+    const judges = [{ id: "1", firstname: "Max", lastname: "Müller" }];
+    const rides = new Map([
+      ["1", { text: "fährt in EMU23 (10:15)", level: "same" }],
+    ]);
+    const row = (absent) => ({
+      judge_id: "1",
+      session_id: "s",
+      unit_id: "v",
+      absent,
+    });
+    assert.equal(
+      rideWarningLines(unit, session, [row(false)], judges, rides).length,
+      1,
+    );
+    assert.equal(
+      rideWarningLines(unit, session, [row(true)], judges, rides).length,
+      0,
+    );
+    const units = [{ id: "v", deployments: 2 }];
+    assert.equal(assignedDeployments(units, [row(false)]).get("1"), 2);
+    assert.equal(assignedDeployments(units, [row(true)]).get("1"), undefined);
   });
 
   test("a judge in two Durchgänge of one unit counts once", () => {

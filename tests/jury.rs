@@ -1252,7 +1252,7 @@ fn planned(judge: &Value, unit: &Value, task: &str) -> Value {
     json!({
         "judge_id": judge, "session_id": unit["sessions"][0]["id"],
         "unit_kind": unit["kind"], "unit_id": unit["id"], "task": task,
-        "seat": 1, "seat_label": format!("{letter}1"),
+        "seat": 1, "seat_label": format!("{letter}1"), "reserve": false, "absent": false,
         "unit_name": unit["name"], "session_label": "",
     })
 }

@@ -29,9 +29,10 @@ pub struct JuryPlan {
     assignments: Vec<JuryAssignment>,
 }
 
-/// The Juryplan. Admins see all of it; a club sees its own judges'
-/// assignments once the plan is published. Every assignment carries its seat
-/// and the day, block and time of its Durchgang.
+/// The Juryplan. Admins see all of it, absent judges included (`absent`); a
+/// club sees its own judges' assignments once the plan is published, without
+/// absent ones (as does the jury lead's view of one club). Every assignment carries its seat (`reserve` for a reserve
+/// seat) and the day, block and time of its Durchgang.
 #[utoipa::path(
     get,
     tags=["query", "jury"],
@@ -68,7 +69,12 @@ pub async fn list_jury_plan(
             assignments: vec![],
         }));
     }
-    let assignments = jury::plan_assignments(&db, query.club_id).await?;
+    let assignments = jury::plan_assignments(
+        &db,
+        query.club_id,
+        jury_lead.is_some() && query.club_id.is_none(),
+    )
+    .await?;
     Ok(Json(JuryPlan {
         published_at,
         assignments,

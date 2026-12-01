@@ -72,6 +72,7 @@ mod send_club_mail;
 mod set_act_music_started;
 mod set_act_order;
 mod set_act_withdrawn;
+mod set_assignment_absent;
 mod set_block_order;
 mod set_break_image;
 mod set_checked_in;
@@ -92,6 +93,7 @@ mod set_single;
 mod set_song_checked;
 mod set_startlist_published;
 mod set_user_roles;
+mod substitute_reserve;
 mod timeplan_backward;
 mod timeplan_forward;
 mod unassign_judge;
@@ -194,6 +196,8 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(assign_judge::assign_judge))
         .routes(routes!(seat_judge::seat_judge))
+        .routes(routes!(set_assignment_absent::set_assignment_absent))
+        .routes(routes!(substitute_reserve::substitute_reserve))
         .routes(routes!(set_jury_plan_published::set_jury_plan_published))
         .routes(routes!(set_jury_sessions::set_jury_sessions))
         .routes(routes!(set_startlist_published::set_startlist_published))

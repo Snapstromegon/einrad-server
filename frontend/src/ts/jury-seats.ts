@@ -6,6 +6,8 @@ import {
   assignedLoad,
   loadLabel,
   neededFor,
+  present,
+  reserveFor,
   sessionLabel,
   TASKS,
   taskLabels,
@@ -21,33 +23,46 @@ export type SeatTask = (typeof TASKS)[number];
 
 type PlanAssignment = schemas.JuryPlan["assignments"][number];
 
-/** "T3": the task's letter, then the seat number. */
-export const seatLabel = (task: SeatTask, seat: number) =>
-  `${taskLabels[task]}${seat}`;
+/** "T3": the task's letter, then the seat number; "Ersatz T1" for a reserve seat. */
+export const seatLabel = (task: SeatTask, seat: number, reserve = false) =>
+  `${reserve ? "Ersatz " : ""}${taskLabels[task]}${seat}`;
 
 export interface Seat {
   task: SeatTask;
   number: number;
   label: string;
+  /** A reserve seat (Ersatzplatz), numbered apart from the regular ones. */
+  reserve: boolean;
   /** off: beyond this row's seat count (greyed). */
   state: "filled" | "free" | "off";
   /** Filled, but beyond the needed count (a migrated over-assignment). */
   extra: boolean;
   assignment: PlanAssignment | null;
+  /** Judges marked absent on this seat: history, shown beside the seat. */
+  absent: PlanAssignment[];
 }
 
-type SeatSession = Parameters<typeof neededFor>[0] & { id: string };
+type SeatSession = Parameters<typeof neededFor>[0] &
+  Parameters<typeof reserveFor>[0] & { id: string };
 interface SeatAssignment {
   session_id: string;
   task: SeatTask;
   seat: number;
+  reserve?: boolean;
+  absent?: boolean;
 }
 
+/** The rows of a task in a Durchgang that sit on a regular (or reserve) seat now. */
 const own = <A extends SeatAssignment>(
   session: { id: string },
   task: SeatTask,
   assignments: A[],
-) => assignments.filter((a) => a.session_id === session.id && a.task === task);
+  reserve = false,
+) =>
+  present(assignments).filter(
+    (a) =>
+      a.session_id === session.id && a.task === task && !!a.reserve === reserve,
+  );
 
 /** Seat count of a task row: the needed count, or the highest occupied seat if that is higher. */
 export const seatCount = (
@@ -58,6 +73,31 @@ export const seatCount = (
   Math.max(
     neededFor(session, task),
     ...own(session, task, assignments).map((a) => a.seat),
+  );
+
+/** Reserve seat count of a task row: the reserve count, or the highest occupied reserve seat. */
+export const reserveCount = (
+  session: SeatSession,
+  task: SeatTask,
+  assignments: SeatAssignment[],
+) =>
+  Math.max(
+    reserveFor(session, task),
+    ...own(session, task, assignments, true).map((a) => a.seat),
+  );
+
+/** Reserve columns of the table: the widest reserve row of any Durchgang (may be 0). */
+export const reserveColumns = (
+  units: { sessions?: SeatSession[] }[],
+  assignments: SeatAssignment[],
+) =>
+  Math.max(
+    0,
+    ...units.flatMap((unit) =>
+      (unit.sessions ?? []).flatMap((session) =>
+        TASKS.map((task) => reserveCount(session, task, assignments)),
+      ),
+    ),
   );
 
 /** Seat columns of the table: the widest row of any Durchgang (at least 1). */
@@ -74,37 +114,73 @@ export const seatColumns = (
     ),
   );
 
-/** One row (task) of a Durchgang, padded with "off" seats up to `columns`. */
+/**
+ * One row (task) of a Durchgang, padded with "off" seats up to `columns`; the
+ * reserve seats follow at the end, padded up to `reserves` (ADR 0029).
+ */
 export const seatRow = (
   session: SeatSession,
   task: SeatTask,
   assignments: PlanAssignment[],
   columns: number,
+  reserves = 0,
 ): Seat[] => {
-  const needed = neededFor(session, task);
-  const mine = own(session, task, assignments);
-  const length = Math.max(columns, seatCount(session, task, assignments));
-  return Array.from({ length }, (_, i): Seat => {
-    const number = i + 1;
-    const assignment = mine.find((a) => a.seat === number) ?? null;
-    return {
-      task,
-      number,
-      label: seatLabel(task, number),
-      state: assignment ? "filled" : number <= needed ? "free" : "off",
-      extra: !!assignment && number > needed,
-      assignment,
-    };
-  });
+  const absentRows = assignments.filter(
+    (a) => a.session_id === session.id && a.task === task && a.absent,
+  );
+  const build = (reserve: boolean, length: number, needed: number): Seat[] => {
+    const mine = own(session, task, assignments, reserve);
+    return Array.from({ length }, (_, i): Seat => {
+      const number = i + 1;
+      const assignment = mine.find((a) => a.seat === number) ?? null;
+      return {
+        task,
+        number,
+        label: seatLabel(task, number, reserve),
+        reserve,
+        state: assignment ? "filled" : number <= needed ? "free" : "off",
+        extra: !!assignment && number > needed,
+        assignment,
+        absent: absentRows.filter(
+          (a) => a.seat === number && !!a.reserve === reserve,
+        ),
+      };
+    });
+  };
+  return [
+    ...build(
+      false,
+      Math.max(columns, seatCount(session, task, assignments)),
+      neededFor(session, task),
+    ),
+    ...build(
+      true,
+      Math.max(reserves, reserveCount(session, task, assignments)),
+      reserveFor(session, task),
+    ),
+  ];
 };
 
-/** The free seats within the needed counts of a Durchgang, in task order T, P, A. */
+/** The free regular seats within the needed counts of a Durchgang, in task order T, P, A. */
 export const emptySeats = (
   session: SeatSession,
   assignments: PlanAssignment[],
 ): Seat[] =>
   TASKS.flatMap((task) =>
-    seatRow(session, task, assignments, 0).filter((s) => s.state === "free"),
+    seatRow(session, task, assignments, 0).filter(
+      (s) => s.state === "free" && !s.reserve,
+    ),
+  );
+
+/** The free reserve seats within the reserve counts of a Durchgang. */
+export const emptyReserveSeats = (
+  session: SeatSession,
+  assignments: PlanAssignment[],
+): Seat[] =>
+  TASKS.flatMap((task) =>
+    seatRow(session, task, assignments, 0).filter(
+      (s) => s.state === "free" && s.reserve,
+    ),
   );
 
 export type TabLevel = "none" | "amber" | "red";
@@ -192,17 +268,23 @@ export const pickerGroups = (args: {
   session: SeatSession;
   task: SeatTask;
   seat: number;
+  /** The clicked seat is a reserve seat (default: a regular one). */
+  reserve?: boolean;
   judges: PickerJudge[];
   assignments: PlanAssignment[];
   load: Map<string, number>;
   conflicts: Map<string, RideConflict>;
   query: string;
 }): PickerGroups => {
-  const { unit, session, task, seat, judges, assignments } = args;
+  const { unit, session, task, seat, judges } = args;
+  const reserve = !!args.reserve;
   const needle = args.query.trim().toLocaleLowerCase("de");
-  const inUnit = assignments.filter((a) => a.unit_id === unit.id);
+  // An absent judge sits nowhere: the picker offers them like anyone else.
+  const inUnit = present(args.assignments).filter((a) => a.unit_id === unit.id);
   const here = inUnit.filter((a) => a.session_id === session.id);
-  const occupant = here.find((a) => a.task === task && a.seat === seat);
+  const occupant = here.find(
+    (a) => a.task === task && a.seat === seat && !!a.reserve === reserve,
+  );
   const occupantJudge = judges.find((j) => j.id === occupant?.judge_id);
   const registeredFor = (judge: PickerJudge, forTask: SeatTask) =>
     judge.registrations.some(
@@ -264,6 +346,20 @@ export const pickerGroups = (args: {
   groups.others.sort(byName);
   return groups;
 };
+
+/**
+ * Whether "Fehlt, Ersatz einsetzen" works for a regular seat: somebody sits
+ * on it and a reserve of the same task sits in the Durchgang. The backend
+ * decides in the end (an untrained reserve can't take a technical seat).
+ */
+export const canSubstitute = (
+  seat: Seat,
+  session: { id: string },
+  assignments: SeatAssignment[],
+) =>
+  !seat.reserve &&
+  !!seat.assignment &&
+  own(session, seat.task, assignments, true).length > 0;
 
 /**
  * What a seat pick did to somebody else, for the status line; null when

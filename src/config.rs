@@ -327,6 +327,13 @@ struct FinalInput {
     jury_needed_performance: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     jury_needed_dismounts: Option<i64>,
+    /// Reserve judges its unit plans per task (#497). Without: 1 each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    jury_reserve_technical: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    jury_reserve_performance: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    jury_reserve_dismounts: Option<i64>,
     #[serde(default)]
     jury_sessions: Vec<JurySessionConfig>,
 }
@@ -383,6 +390,9 @@ impl FinalInput {
             jury_needed_technical: self.jury_needed_technical,
             jury_needed_performance: self.jury_needed_performance,
             jury_needed_dismounts: self.jury_needed_dismounts,
+            jury_reserve_technical: self.jury_reserve_technical,
+            jury_reserve_performance: self.jury_reserve_performance,
+            jury_reserve_dismounts: self.jury_reserve_dismounts,
             jury_sessions: self.jury_sessions,
         })
     }
@@ -920,6 +930,13 @@ pub struct JurySessionConfig {
     pub needed_performance: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needed_dismounts: Option<i64>,
+    /// Reserve judges it plans per task. Without: the unit's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_technical: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_performance: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_dismounts: Option<i64>,
 }
 
 /// A heat: a named group of categories of one discipline whose best acts
@@ -964,6 +981,13 @@ pub struct HeatConfig {
     pub jury_needed_performance: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jury_needed_dismounts: Option<i64>,
+    /// Reserve judges its unit plans per task (#497). Without: 1 each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jury_reserve_technical: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jury_reserve_performance: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jury_reserve_dismounts: Option<i64>,
     /// Its jury sessions (Durchgänge): every category of the unit in exactly
     /// one. Without: one session with all of them (ADR 0019).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1012,6 +1036,13 @@ pub struct FinalConfig {
     pub jury_needed_performance: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jury_needed_dismounts: Option<i64>,
+    /// Reserve judges its unit plans per task (#497). Without: 1 each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jury_reserve_technical: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jury_reserve_performance: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jury_reserve_dismounts: Option<i64>,
     /// Its jury sessions (Durchgänge): every category of the unit in exactly
     /// one. Without: one session with all of them (ADR 0019).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

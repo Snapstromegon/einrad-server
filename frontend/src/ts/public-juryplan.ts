@@ -10,6 +10,8 @@ export interface PublicJuryPlanAssignment {
   session_label: string;
   task: "technical" | "performance" | "dismounts";
   seat: number;
+  /** A reserve seat (Ersatz), numbered apart from the regular ones. */
+  reserve?: boolean;
   seat_label: string;
   day?: string | null;
   block_title?: string | null;
@@ -25,6 +27,8 @@ export interface PublicJuryPlanSeat {
   label: string;
   judgeName: string | null;
   seat: number;
+  /** A reserve seat: listed after the regular seats of the task. */
+  reserve?: boolean;
 }
 
 export interface PublicJuryPlanSession {
@@ -35,6 +39,9 @@ export interface PublicJuryPlanSession {
   needed_technical: number;
   needed_performance: number;
   needed_dismounts: number;
+  reserve_technical?: number;
+  reserve_performance?: number;
+  reserve_dismounts?: number;
 }
 
 export interface PublicJuryPlanTask {
@@ -73,8 +80,15 @@ export const publicJuryPlanSections = (
       blockTitle: string | null;
       startsAt: string | null;
       seats: Map<PublicJuryPlanTask["key"], Map<number, PublicJuryPlanSeat>>;
+      reserves: Map<PublicJuryPlanTask["key"], Map<number, PublicJuryPlanSeat>>;
     }
   >();
+  const emptySeats = () =>
+    new Map<PublicJuryPlanTask["key"], Map<number, PublicJuryPlanSeat>>([
+      ["technical", new Map()],
+      ["performance", new Map()],
+      ["dismounts", new Map()],
+    ]);
   for (const session of sessions) {
     const key = `${session.unit_id}:${session.session_id}`;
     sections.set(key, {
@@ -84,11 +98,8 @@ export const publicJuryPlanSections = (
       day: null,
       blockTitle: null,
       startsAt: null,
-      seats: new Map([
-        ["technical", new Map()],
-        ["performance", new Map()],
-        ["dismounts", new Map()],
-      ]),
+      seats: emptySeats(),
+      reserves: emptySeats(),
     });
   }
   for (const entry of entries) {
@@ -96,14 +107,6 @@ export const publicJuryPlanSections = (
     const key = `${assignment.unit_id}:${assignment.session_id}`;
     let section = sections.get(key);
     if (!section) {
-      const seats = new Map<
-        PublicJuryPlanTask["key"],
-        Map<number, PublicJuryPlanSeat>
-      >([
-        ["technical", new Map()],
-        ["performance", new Map()],
-        ["dismounts", new Map()],
-      ]);
       const created = {
         key,
         name: assignment.unit_name,
@@ -111,16 +114,20 @@ export const publicJuryPlanSections = (
         day: assignment.day ?? null,
         blockTitle: assignment.block_title ?? null,
         startsAt: assignment.starts_at ?? null,
-        seats,
+        seats: emptySeats(),
+        reserves: emptySeats(),
       };
       sections.set(key, created);
       section = created;
     }
-    section.seats.get(assignment.task)!.set(assignment.seat, {
-      label: assignment.seat_label,
-      judgeName: entry.judge_name,
-      seat: assignment.seat,
-    });
+    (assignment.reserve ? section.reserves : section.seats)
+      .get(assignment.task)!
+      .set(assignment.seat, {
+        label: assignment.seat_label,
+        judgeName: entry.judge_name,
+        seat: assignment.seat,
+        reserve: !!assignment.reserve || undefined,
+      });
   }
 
   const keys: PublicJuryPlanTask["key"][] = [
@@ -152,16 +159,44 @@ export const publicJuryPlanSections = (
                 : (session?.needed_dismounts ?? 0);
           const highest = occupied.size ? Math.max(...occupied.keys()) : 0;
           const length = Math.max(needed, highest);
-          const seats = Array.from({ length }, (_, i) => {
+          const letter =
+            key === "technical" ? "T" : key === "performance" ? "P" : "A";
+          const regular = Array.from({ length }, (_, i) => {
             const seat = i + 1;
             return (
               occupied.get(seat) ?? {
-                label: `${key === "technical" ? "T" : key === "performance" ? "P" : "A"}${seat}`,
+                label: `${letter}${seat}`,
                 judgeName: null,
                 seat,
               }
             );
           });
+          // The reserves follow, numbered apart, shown as "Ersatz T1".
+          const reserved = section.reserves.get(key)!;
+          const planned =
+            (key === "technical"
+              ? session?.reserve_technical
+              : key === "performance"
+                ? session?.reserve_performance
+                : session?.reserve_dismounts) ?? 0;
+          const highestReserve = reserved.size
+            ? Math.max(...reserved.keys())
+            : 0;
+          const reserves = Array.from(
+            { length: Math.max(planned, highestReserve) },
+            (_, i): PublicJuryPlanSeat => {
+              const seat = i + 1;
+              return (
+                reserved.get(seat) ?? {
+                  label: `Ersatz ${letter}${seat}`,
+                  judgeName: null,
+                  seat,
+                  reserve: true,
+                }
+              );
+            },
+          );
+          const seats = [...regular, ...reserves];
           return {
             key,
             name: taskNames[index],

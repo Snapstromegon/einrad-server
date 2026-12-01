@@ -17,7 +17,8 @@ pub struct EditJuryUnitResponse {}
 /// Change the jury settings of a heat's Vorlauf or of a final: whether judges
 /// can register for it, its deployments and the judges it needs per task.
 /// Changing its deployments changes every club's registered deployments.
-/// Lowering a needed count below an occupied seat is refused (409). Jury lead.
+/// The reserve counts are optional: absent keeps them. Lowering a needed or
+/// reserve count below an occupied seat is refused (409). Jury lead.
 #[utoipa::path(
     post,
     tags=["command", "jury"],
@@ -51,7 +52,10 @@ pub async fn edit_jury_unit(
                 UPDATE heats SET
                     jury_registrable = ?, jury_deployments = ?,
                     jury_needed_technical = ?, jury_needed_performance = ?,
-                    jury_needed_dismounts = ?
+                    jury_needed_dismounts = ?,
+                    jury_reserve_technical = COALESCE(?, jury_reserve_technical),
+                    jury_reserve_performance = COALESCE(?, jury_reserve_performance),
+                    jury_reserve_dismounts = COALESCE(?, jury_reserve_dismounts)
                 WHERE id = ?
                 "#,
                 body.registrable,
@@ -59,6 +63,9 @@ pub async fn edit_jury_unit(
                 body.needed_technical,
                 body.needed_performance,
                 body.needed_dismounts,
+                body.reserve_technical,
+                body.reserve_performance,
+                body.reserve_dismounts,
                 body.id,
             )
             .execute(&mut *transaction)
@@ -70,7 +77,10 @@ pub async fn edit_jury_unit(
                 UPDATE finals SET
                     jury_registrable = ?, jury_deployments = ?,
                     jury_needed_technical = ?, jury_needed_performance = ?,
-                    jury_needed_dismounts = ?
+                    jury_needed_dismounts = ?,
+                    jury_reserve_technical = COALESCE(?, jury_reserve_technical),
+                    jury_reserve_performance = COALESCE(?, jury_reserve_performance),
+                    jury_reserve_dismounts = COALESCE(?, jury_reserve_dismounts)
                 WHERE id = ?
                 "#,
                 body.registrable,
@@ -78,6 +88,9 @@ pub async fn edit_jury_unit(
                 body.needed_technical,
                 body.needed_performance,
                 body.needed_dismounts,
+                body.reserve_technical,
+                body.reserve_performance,
+                body.reserve_dismounts,
                 body.id,
             )
             .execute(&mut *transaction)

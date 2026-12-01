@@ -13,6 +13,8 @@ import {
   loadLabel,
   overMaxWarnings,
   planWarnings,
+  present,
+  reserveNotes,
   rideWarningLines,
   sessionLabel,
   sessionsOf,
@@ -28,9 +30,11 @@ import {
   type RideConflict,
 } from "../../jury-blocks";
 import {
+  canSubstitute,
   formatLongDay,
   formatWeekday,
   pickerGroups,
+  reserveColumns,
   seatLabel,
   type PickerEntry,
   seatColumns,
@@ -55,6 +59,21 @@ export interface SeatAssignDetail {
   sessionId: string;
   task: JudgeTask;
   seat: number;
+  /** A reserve seat (Ersatz). */
+  reserve: boolean;
+}
+
+/** An assignment is marked absent ("Fehlt"), or the mark is taken back. */
+export interface SeatAbsentDetail {
+  assignmentId: string;
+  absent: boolean;
+}
+
+/** "Fehlt, Ersatz einsetzen" for the judge on a regular seat. */
+export interface SeatSubstituteDetail {
+  sessionId: string;
+  task: JudgeTask;
+  seat: number;
 }
 
 export interface SeatClearDetail {
@@ -64,7 +83,8 @@ export interface SeatClearDetail {
 
 interface SummaryLine {
   text: string;
-  level: "warn" | "bad";
+  /** info: a note (an empty reserve seat), no warning. */
+  level: "warn" | "bad" | "info";
 }
 
 /**
@@ -127,6 +147,10 @@ export class CupJurySeatTable extends LitElement {
 
       .summary li.bad {
         color: var(--color-error-strong);
+      }
+
+      .summary li.info {
+        color: var(--color-text-muted);
       }
 
       .grid-wrap {
@@ -220,6 +244,7 @@ export class CupJurySeatTable extends LitElement {
       .seat {
         position: relative;
         display: flex;
+        flex-wrap: wrap;
         min-width: 0;
         border: 1px solid var(--color-border);
         border-radius: 0.4rem;
@@ -238,6 +263,39 @@ export class CupJurySeatTable extends LitElement {
 
       .seat.extra {
         border-color: var(--color-warning-border);
+      }
+
+      .seat.reserve {
+        border-style: dashed;
+        border-color: var(--color-primary-strong);
+      }
+
+      .seat.reserve .tab {
+        background: var(--color-primary-soft);
+        color: var(--color-primary-strong);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .absent-note {
+        flex-basis: 100%;
+        padding: 0.15rem 0.5rem;
+        color: var(--color-text-muted);
+        font-size: 12px;
+      }
+
+      .absent-note s {
+        margin-right: 0.3rem;
+      }
+
+      .absent-note button {
+        padding: 0 0.3rem;
+        border: 0;
+        background: none;
+        color: var(--color-primary-strong);
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
       }
 
       .tab {
@@ -380,6 +438,11 @@ export class CupJurySeatTable extends LitElement {
 
       .legend .free {
         border-style: dashed;
+      }
+
+      .legend .reserve {
+        border-style: dashed;
+        border-color: var(--color-primary-strong);
       }
 
       .legend .none {
@@ -616,6 +679,7 @@ export class CupJurySeatTable extends LitElement {
     sessionId: string;
     task: JudgeTask;
     seat: number;
+    reserve: boolean;
   } | null = null;
   @state() private summaryOpen = false;
   @state() private query = "";
@@ -625,6 +689,7 @@ export class CupJurySeatTable extends LitElement {
     sessionId: string;
     task: JudgeTask;
     seat: number;
+    reserve: boolean;
   } | null = null;
   /** Whether the pressed seat's picker was open before the press closed it. */
   private pressedOpenSeat = false;
@@ -679,7 +744,8 @@ export class CupJurySeatTable extends LitElement {
       (b) =>
         b.dataset.session === target.sessionId &&
         b.dataset.task === target.task &&
-        b.dataset.seat === String(target.seat),
+        b.dataset.seat === String(target.seat) &&
+        (b.dataset.reserve === "true") === target.reserve,
     );
     if (button && this.shadowRoot?.activeElement !== button) {
       button.focus();
@@ -775,6 +841,9 @@ export class CupJurySeatTable extends LitElement {
         for (const line of rides) {
           add(line.text, line.level === "same" ? "bad" : "warn");
         }
+        for (const text of reserveNotes(unit, session, plan.assignments)) {
+          add(`${unitName(unit)}: ${text}`, "info");
+        }
       }
     }
     for (const text of overMaxWarnings(
@@ -793,6 +862,7 @@ export class CupJurySeatTable extends LitElement {
       return nothing;
     }
     const columns = seatColumns(this.units, plan.assignments);
+    const reserves = reserveColumns(this.units, plan.assignments);
     const load = assignedDeployments(this.units, plan.assignments);
     const conflicts = new Map<string, Map<string, RideConflict>>();
     for (const unit of this.units) {
@@ -801,10 +871,16 @@ export class CupJurySeatTable extends LitElement {
       }
     }
     const lines = this.summaryLines(conflicts);
-    const numbers = Array.from(
-      { length: columns },
-      (_, i) => html`<span class="col">${i + 1}</span>`,
-    );
+    const numbers = [
+      ...Array.from(
+        { length: columns },
+        (_, i) => html`<span class="col">${i + 1}</span>`,
+      ),
+      ...Array.from(
+        { length: reserves },
+        (_, i) => html`<span class="col">Ersatz ${i + 1}</span>`,
+      ),
+    ];
     const body: TemplateResult[] = [];
     let day: string | null | undefined;
     this.units.forEach((unit, index) => {
@@ -818,6 +894,7 @@ export class CupJurySeatTable extends LitElement {
             unit,
             session,
             columns,
+            reserves,
             load,
             conflicts.get(session.id)!,
           ),
@@ -827,7 +904,7 @@ export class CupJurySeatTable extends LitElement {
     return html`<section class="seat-table">
       ${this.renderSummary(lines)}
       <div class="grid-wrap">
-        <div class="head" style="--cols: ${columns}" aria-hidden="true">
+        <div class="head" style="--cols: ${columns + reserves}" aria-hidden="true">
           <span class="first">Vorlauf / Finale · Durchgang</span>
           ${numbers}
         </div>
@@ -837,6 +914,7 @@ export class CupJurySeatTable extends LitElement {
         <span><i class="amber"></i> Hinweis (über max. Einsätze, fährt nebenan)</span>
         <span><i class="red"></i> fährt im selben Block</span>
         <span><i class="free"></i> freier Platz</span>
+        <span><i class="reserve"></i> Ersatzplatz</span>
         <span><i class="none"></i> kein Platz</span>
       </div>
       ${this.renderPicker(load, conflicts)}
@@ -850,7 +928,7 @@ export class CupJurySeatTable extends LitElement {
     const summary = warningSummary(lines.map((l) => l.text));
     const items = lines.map(
       (line) =>
-        html`<li class=${line.level === "bad" ? "bad" : ""}>${line.text}</li>`,
+        html`<li class=${line.level === "warn" ? "" : line.level}>${line.text}</li>`,
     );
     return html`<div
       class="summary no-print ${this.summaryOpen ? "open" : ""}"
@@ -873,6 +951,7 @@ export class CupJurySeatTable extends LitElement {
     unit: JuryUnit,
     session: JurySession,
     columns: number,
+    reserves: number,
     load: Map<string, number>,
     conflicts: Map<string, RideConflict>,
   ) {
@@ -883,9 +962,13 @@ export class CupJurySeatTable extends LitElement {
     const label = sessionLabel(unit, session);
     const closed = closedReason(unit);
     const rows = TASKS.map((task) => {
-      const seats = seatRow(session, task, plan.assignments, columns).map(
-        (seat) => this.renderSeat(unit, session, seat, load, conflicts),
-      );
+      const seats = seatRow(
+        session,
+        task,
+        plan.assignments,
+        columns,
+        reserves,
+      ).map((seat) => this.renderSeat(unit, session, seat, load, conflicts));
       return html`<div class="task-row">
         <span class="letter"
           ><span class="l">${taskLabels[task]}</span
@@ -897,7 +980,7 @@ export class CupJurySeatTable extends LitElement {
         ${seats}
       </div>`;
     });
-    return html`<article class="dg" style="--cols: ${columns}">
+    return html`<article class="dg" style="--cols: ${columns + reserves}">
       <div class="info">
         <b>${unitName(unit)}</b>
         ${closed ? html`<small class="text-warn"> ${closed}</small>` : nothing}
@@ -922,9 +1005,10 @@ export class CupJurySeatTable extends LitElement {
       return html`<div class="seat" data-state="off" aria-hidden="true"></div>`;
     }
     const key = `${session.id}:${seat.label}`;
+    const absent = this.renderAbsent(seat);
     if (seat.state === "free" || !seat.assignment) {
       return html`<div
-        class="seat ${this.isOpen(session.id, seat) ? "picking" : ""}"
+        class="seat ${seat.reserve ? "reserve" : ""} ${this.isOpen(session.id, seat) ? "picking" : ""}"
         data-state="free"
       >
         <span class="tab">${seat.label}</span>
@@ -937,11 +1021,13 @@ export class CupJurySeatTable extends LitElement {
           data-session=${session.id}
           data-task=${seat.task}
           data-seat=${seat.number}
+          data-reserve=${seat.reserve}
           @pointerdown=${this.onSeatPress}
           @click=${this.onSeatClick}
         >
           frei<span class="phone-only"> - antippen zum Besetzen</span>
         </button>
+        ${absent}
       </div>`;
     }
     const judge = this.judges.find((j) => j.id === seat.assignment!.judge_id);
@@ -952,7 +1038,7 @@ export class CupJurySeatTable extends LitElement {
     const warned = tab.level !== "none";
     const details = tab.details.map((d) => html`<div>${d}</div>`);
     return html`<div
-      class="seat ${seat.extra ? "extra" : ""} ${this.openTip === key ? "tip-open" : ""} ${this.isOpen(session.id, seat) ? "picking" : ""}"
+      class="seat ${seat.reserve ? "reserve" : ""} ${seat.extra ? "extra" : ""} ${this.openTip === key ? "tip-open" : ""} ${this.isOpen(session.id, seat) ? "picking" : ""}"
       data-state="filled"
       title=${seat.extra ? "Über den Bedarf hinaus (alte Einteilung)" : ""}
     >
@@ -978,6 +1064,7 @@ export class CupJurySeatTable extends LitElement {
         data-session=${session.id}
           data-task=${seat.task}
           data-seat=${seat.number}
+          data-reserve=${seat.reserve}
           @pointerdown=${this.onSeatPress}
           @click=${this.onSeatClick}
       >
@@ -993,7 +1080,26 @@ export class CupJurySeatTable extends LitElement {
             </div>`
           : nothing
       }
+      ${absent}
     </div>`;
+  }
+
+  /** The judges marked absent on a seat: history, struck through, with a way back. */
+  private renderAbsent(seat: Seat) {
+    return seat.absent.map((a) => {
+      const judge = this.judges.find((j) => j.id === a.judge_id);
+      const name = judge ? `${judge.firstname} ${judge.lastname}` : "?";
+      return html`<div class="absent-note">
+        <s>${name}</s> fehlt
+        <button
+          data-assignment=${a.id}
+          ?disabled=${this.saving}
+          @click=${this.onUnabsent}
+        >
+          doch da
+        </button>
+      </div>`;
+    });
   }
 
   /** The picker of the clicked seat: who can take it, and what happens then. */
@@ -1017,18 +1123,25 @@ export class CupJurySeatTable extends LitElement {
       session,
       task: open.task,
       seat: open.seat,
+      reserve: open.reserve,
       judges: this.judges,
       assignments: plan.assignments,
       load,
       conflicts: conflicts.get(session.id) ?? new Map(),
       query: this.query,
     });
-    const occupant = plan.assignments.find(
+    const occupant = present(plan.assignments).find(
       (a) =>
         a.session_id === session.id &&
         a.task === open.task &&
-        a.seat === open.seat,
+        a.seat === open.seat &&
+        !!a.reserve === open.reserve,
     );
+    const seat = seatRow(session, open.task, plan.assignments, 0, 0).find(
+      (s) => s.number === open.seat && s.reserve === open.reserve,
+    );
+    const substitutable =
+      !!seat && canSubstitute(seat, session, plan.assignments);
     const letter = taskLabels[open.task];
     const sections: [string, PickerEntry[]][] = [
       [
@@ -1051,7 +1164,7 @@ export class CupJurySeatTable extends LitElement {
       class="picker no-print"
       popover="auto"
       role="dialog"
-      aria-label="${seatLabel(open.task, open.seat)} besetzen"
+      aria-label="${seatLabel(open.task, open.seat, open.reserve)} besetzen"
       @toggle=${this.onPickerToggle}
     >
       <input
@@ -1070,7 +1183,26 @@ export class CupJurySeatTable extends LitElement {
               @click=${this.onRelease}
             >
               Platz freigeben
-            </button>`
+            </button>
+            <button
+              class="entry release"
+              data-assignment=${occupant.id}
+              ?disabled=${this.saving}
+              @click=${this.onAbsent}
+            >
+              Fehlt (ohne Ersatz)
+            </button>
+            ${
+              substitutable
+                ? html`<button
+                    class="entry release"
+                    ?disabled=${this.saving}
+                    @click=${this.onSubstitute}
+                  >
+                    Fehlt → Ersatz einsetzen
+                  </button>`
+                : nothing
+            }`
           : nothing
       }
       ${lists}
@@ -1160,6 +1292,7 @@ export class CupJurySeatTable extends LitElement {
           sessionId: open.sessionId,
           task: open.task,
           seat: open.seat,
+          reserve: open.reserve,
         },
         bubbles: true,
         composed: true,
@@ -1183,12 +1316,55 @@ export class CupJurySeatTable extends LitElement {
     );
   }
 
+  private onAbsent(e: Event) {
+    const assignmentId = (e.currentTarget as HTMLElement).dataset.assignment!;
+    this.closePicker(true);
+    this.dispatchEvent(
+      new CustomEvent<SeatAbsentDetail>("seat-absent", {
+        detail: { assignmentId, absent: true },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private onUnabsent(e: Event) {
+    const assignmentId = (e.currentTarget as HTMLElement).dataset.assignment!;
+    this.dispatchEvent(
+      new CustomEvent<SeatAbsentDetail>("seat-absent", {
+        detail: { assignmentId, absent: false },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private onSubstitute() {
+    const open = this.openSeat;
+    if (!open) {
+      return;
+    }
+    this.closePicker(true);
+    this.dispatchEvent(
+      new CustomEvent<SeatSubstituteDetail>("seat-substitute", {
+        detail: {
+          sessionId: open.sessionId,
+          task: open.task,
+          seat: open.seat,
+        },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   private isOpen(sessionId: string, seat: Seat) {
     const open = this.openSeat;
     return (
       open?.sessionId === sessionId &&
       open.task === seat.task &&
-      open.seat === seat.number
+      open.seat === seat.number &&
+      open.reserve === seat.reserve
     );
   }
 
@@ -1203,17 +1379,20 @@ export class CupJurySeatTable extends LitElement {
 
   /** A press on the seat whose picker is open: the click should close it. */
   private onSeatPress(e: Event) {
-    const { session, task, seat } = (e.currentTarget as HTMLElement).dataset;
+    const { session, task, seat, reserve } = (e.currentTarget as HTMLElement)
+      .dataset;
     const open = this.openSeat;
     this.pressedOpenSeat =
       !!open &&
       open.sessionId === session &&
       open.task === task &&
-      open.seat === Number(seat);
+      open.seat === Number(seat) &&
+      open.reserve === (reserve === "true");
   }
 
   private onSeatClick(e: Event) {
-    const { session, task, seat } = (e.currentTarget as HTMLElement).dataset;
+    const { session, task, seat, reserve } = (e.currentTarget as HTMLElement)
+      .dataset;
     // Light dismiss already closed the picker on the press; reopening it on
     // the click would make the seat impossible to toggle.
     const wasOpen = this.pressedOpenSeat;
@@ -1230,6 +1409,7 @@ export class CupJurySeatTable extends LitElement {
       sessionId: session!,
       task: task as JudgeTask,
       seat: Number(seat),
+      reserve: reserve === "true",
     };
   }
 }

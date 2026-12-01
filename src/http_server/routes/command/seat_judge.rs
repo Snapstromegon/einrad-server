@@ -27,6 +27,9 @@ pub struct SeatJudgeBody {
     pub task: JudgeTask,
     /// The seat (T1.., P1.., A1..) within the Durchgang's needed count.
     pub seat: i64,
+    /// A reserve seat (Ersatz) instead of a regular one.
+    #[serde(default)]
+    pub reserve: bool,
 }
 
 /// Put a judge on a seat of a Durchgang (jury session): assigns the judge,
@@ -34,7 +37,8 @@ pub struct SeatJudgeBody {
 /// occupant of the seat swaps with the judge when they can take the judge's
 /// old seat, else is removed; a judge without a seat replaces the occupant.
 /// All in one transaction; the outcome says which happened. Seats beyond the
-/// Durchgang's needed count can't be chosen. Jury lead.
+/// Durchgang's needed (or, for reserve seats, reserve) count can't be chosen.
+/// Jury lead.
 #[utoipa::path(
     post,
     tags=["command", "jury"],
@@ -68,6 +72,7 @@ pub async fn seat_judge(
         body.session_id,
         body.task,
         body.seat,
+        body.reserve,
     )
     .await?;
     transaction.commit().await?;

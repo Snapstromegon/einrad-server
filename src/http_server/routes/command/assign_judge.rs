@@ -25,10 +25,15 @@ pub struct AssignJudgeBody {
     /// absent: the lowest free one.
     #[serde(default)]
     pub seat: Option<i64>,
+    /// A reserve seat (Ersatz) instead of a regular one; the number counts
+    /// the reserve seats of the task.
+    #[serde(default)]
+    pub reserve: bool,
 }
 
 /// Assign a judge a task and seat in a Durchgang (jury session) of the
-/// Juryplan. Without a seat the lowest free one is taken; a taken seat is a
+/// Juryplan, or with `reserve` a reserve seat (Ersatz). Without a seat the
+/// lowest free one is taken; a taken seat is a
 /// conflict (409), a seat beyond the Durchgang's needed count or no free seat
 /// is refused with a German message. Untrained people only count dismounts;
 /// one task per judge and Durchgang, but a judge may sit in several
@@ -66,6 +71,7 @@ pub async fn assign_judge(
         body.session_id,
         body.task,
         body.seat,
+        body.reserve,
     )
     .await?;
     transaction.commit().await?;

@@ -144,7 +144,8 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
         SELECT
             id as "id!: HeatId", name as "name!", code as "code!", description, threshold, skip,
             jury_registrable as "jury_registrable: bool", jury_deployments,
-            jury_needed_technical, jury_needed_performance, jury_needed_dismounts
+            jury_needed_technical, jury_needed_performance, jury_needed_dismounts,
+            jury_reserve_technical, jury_reserve_performance, jury_reserve_dismounts
         FROM heats
         ORDER BY
             (SELECT MIN("order") FROM categories WHERE heat_id = heats.id) IS NULL,
@@ -172,6 +173,9 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             needed_technical: row.jury_needed_technical,
             needed_performance: row.jury_needed_performance,
             needed_dismounts: row.jury_needed_dismounts,
+            reserve_technical: row.jury_reserve_technical,
+            reserve_performance: row.jury_reserve_performance,
+            reserve_dismounts: row.jury_reserve_dismounts,
         }
         .for_file(JuryUnitKind::Heat);
         heats.push(HeatConfig {
@@ -186,6 +190,9 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             jury_needed_technical: jury[2],
             jury_needed_performance: jury[3],
             jury_needed_dismounts: jury[4],
+            jury_reserve_technical: jury[5],
+            jury_reserve_performance: jury[6],
+            jury_reserve_dismounts: jury[7],
             jury_sessions: sessions
                 .remove(&JuryUnitId::from(row.id))
                 .unwrap_or_default(),
@@ -199,7 +206,8 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             is_single_male, einfahrzeit_seconds, act_duration_seconds,
             judge_duration_seconds,
             jury_registrable as "jury_registrable: bool", jury_deployments,
-            jury_needed_technical, jury_needed_performance, jury_needed_dismounts
+            jury_needed_technical, jury_needed_performance, jury_needed_dismounts,
+            jury_reserve_technical, jury_reserve_performance, jury_reserve_dismounts
         FROM finals ORDER BY "order", name
         "#
     )
@@ -223,6 +231,9 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             needed_technical: row.jury_needed_technical,
             needed_performance: row.jury_needed_performance,
             needed_dismounts: row.jury_needed_dismounts,
+            reserve_technical: row.jury_reserve_technical,
+            reserve_performance: row.jury_reserve_performance,
+            reserve_dismounts: row.jury_reserve_dismounts,
         }
         .for_file(JuryUnitKind::Final);
         final_configs.push(FinalConfig {
@@ -240,6 +251,9 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             jury_needed_technical: jury[2],
             jury_needed_performance: jury[3],
             jury_needed_dismounts: jury[4],
+            jury_reserve_technical: jury[5],
+            jury_reserve_performance: jury[6],
+            jury_reserve_dismounts: jury[7],
             jury_sessions: sessions
                 .remove(&JuryUnitId::from(row.id))
                 .unwrap_or_default(),
