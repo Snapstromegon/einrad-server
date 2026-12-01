@@ -24,6 +24,23 @@ import {
 
 type PublicJuryPlan = schemas.PublicJuryPlan;
 
+/**
+ * @page rules only work in the document's own styles (not inside a shadow
+ * root) and the global print style sets A4 portrait, so the view adds these
+ * while it is on the page.
+ */
+const printPage = new CSSStyleSheet();
+printPage.replaceSync(`@media print {
+  @page {
+    size: A4 landscape;
+    margin: 15mm;
+    @bottom-right {
+      content: "Seite " counter(page) " von " counter(pages);
+      font-size: 8pt;
+    }
+  }
+}`);
+
 @customElement("cup-view-juryplan")
 export default class CupViewJuryplan extends LitElement {
   @consume({ context: systemStatusContext, subscribe: true })
@@ -144,15 +161,6 @@ export default class CupViewJuryplan extends LitElement {
       .error {
         color: var(--color-error-strong);
       }
-      @page {
-        size: A4 landscape;
-        margin: 15mm;
-        @bottom-right {
-          content: "Seite " counter(page) " von " counter(pages);
-          font-size: 8pt;
-          color: var(--color-text);
-        }
-      }
       @media print {
         :host {
           background: var(--color-surface);
@@ -224,7 +232,7 @@ export default class CupViewJuryplan extends LitElement {
           width: 30mm;
         }
         .matrix .col-task {
-          width: 22mm;
+          width: 26mm;
         }
         .matrix .col-reserve {
           width: 30mm;
@@ -305,6 +313,18 @@ export default class CupViewJuryplan extends LitElement {
       }
     `,
   ];
+
+  override connectedCallback() {
+    super.connectedCallback?.();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, printPage];
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback?.();
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      (sheet) => sheet !== printPage,
+    );
+  }
 
   plan = new Task(this, {
     args: () => [],
