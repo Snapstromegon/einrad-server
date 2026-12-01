@@ -651,14 +651,14 @@ without waiting for the tests:
   reconcile (see [Removing previews](#removing-previews)).
 - **Skipped:** PRs from forks and events dependabot triggers, as neither gets
   the secrets. Labelling a dependabot PR `preview` deploys it.
-- **Clean preview:** the label `preview-clean` forces a preview like
-  `preview` does (also for drafts), at the same URL and in the same
-  environment, but without demo data, to try the real first-run experience
-  (see [Clean previews](#clean-previews)). The mode follows the label on every
-  run: while it is set, every deploy starts clean, and removing it deploys the
-  demo-data preview again. A PR with both labels is clean. Removing
-  `preview-clean` from a draft without the label `preview` deploys nothing;
-  its preview goes with the next nightly reconcile.
+- **Clean preview:** the label `preview-clean` doesn't force a preview, it
+  switches the mode of one the PR gets anyway (same URL, same environment): while
+  it is set, the preview has no demo data, to try the real first-run
+  experience (see [Clean previews](#clean-previews)). The mode follows the
+  labels on every run: while it is set, every deploy starts clean, and removing
+  it deploys the demo-data preview again. Adding or removing it redeploys only
+  a PR that has a preview by the rules above; a clean preview of a draft
+  needs both labels, `preview` and `preview-clean`.
 - **Updates:** a new push cancels the running build or deploy of the PR and
   starts over.
 - **In the PR:** a GitHub deployment in the one shared environment `preview`
@@ -716,7 +716,7 @@ Port base, directory and cache are in
 
 #### Clean previews
 
-With the label `preview-clean` (or `-e clean=true` by hand) the playbook
+With the label `preview-clean` on a PR that has a preview (or `-e clean=true` by hand) the playbook
 deploys the instance from nothing, to test the first-run setup and the
 migrations against an empty database:
 
@@ -786,8 +786,8 @@ and the old `preview-pr-<n>`) inactive and deletes them with
 - **Reconcile:** every night at 03:17 UTC and by hand (Actions → PR preview
   teardown → Run workflow), it removes every preview but those of the open
   PRs into `main` that should have one: from a branch of this repository,
-  not a draft or labelled `preview` or `preview-clean` (dependabot's
-  included, as the list only keeps previews). Leftovers of a skipped or failed teardown and previews of
+  not a draft or labelled `preview` (dependabot's included, as the list
+  only keeps previews). `preview-clean` changes the mode, not this. Leftovers of a skipped or failed teardown and previews of
   PRs turned back into drafts go. It also marks every deployment of a
   removed preview inactive that isn't yet (and deletes them), e.g. when a cancelled deploy
   marked it failed after the teardown, but not those of PRs that got a

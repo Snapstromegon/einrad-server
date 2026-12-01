@@ -4,21 +4,22 @@ name: PR preview
 # with deploy/preview-pr.yml from the PR's own checkout, without waiting for
 # the tests. The PR shows it as a GitHub deployment in the shared environment `preview`.
 #
-# Runs for PRs that aren't drafts or carry the label `preview` or
-# `preview-clean`. With `preview-clean` the preview is clean: no demo data,
+# Runs for PRs that aren't drafts or carry the label `preview`. The label
+# `preview-clean` doesn't force a preview, it only switches the mode of one
+# that exists anyway: while it is set, the preview is clean (no demo data,
 # wiped on every run, in first-run setup behind the setup token from the secret
-# PREVIEW_SETUP_TOKEN (see deploy/preview-pr.yml). The mode follows the label
-# on every run, so removing it deploys the demo-data preview again. A PR
-# with both labels is clean. Skipped:
+# PREVIEW_SETUP_TOKEN, see deploy/preview-pr.yml); otherwise it has demo data.
+# The mode follows the labels on every run, so removing the label deploys the
+# demo-data preview again. A draft needs both labels for a clean preview.
+# Skipped:
 # - forks, which get no secrets;
 # - events dependabot triggers, which get no secrets either (a person labelling
 #   its PR `preview` deploys it);
 # - adding or removing any other label, which changes nothing, and removing
 #   `preview` (the preview stays until the next change or the nightly
 #   reconcile);
-# - removing `preview-clean` from a draft that doesn't carry `preview`: it has
-#   no preview any more, so nothing deploys and the nightly reconcile removes
-#   the clean one.
+# - adding or removing `preview-clean` on a PR that has no preview (a draft
+#   without `preview`).
 on:
   pull_request:
     branches: [ main ]
@@ -34,7 +35,7 @@ concurrency:
     && github.actor != 'dependabot[bot]'
     && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == 'preview-clean')
     && (github.event.action != 'unlabeled' || github.event.label.name == 'preview-clean')
-    && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'preview') || contains(github.event.pull_request.labels.*.name, 'preview-clean'))
+    && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'preview'))
     && format('preview-pr-{0}', github.event.pull_request.number)
     || format('preview-pr-skipped-{0}', github.run_id) }}
   cancel-in-progress: true
@@ -59,7 +60,7 @@ jobs:
       && github.actor != 'dependabot[bot]'
       && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == 'preview-clean')
       && (github.event.action != 'unlabeled' || github.event.label.name == 'preview-clean')
-      && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'preview') || contains(github.event.pull_request.labels.*.name, 'preview-clean'))
+      && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'preview'))
     runs-on: ubuntu-latest
     permissions:
       deployments: write

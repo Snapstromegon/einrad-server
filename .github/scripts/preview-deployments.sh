@@ -4,7 +4,7 @@
 #   .github/scripts/preview-deployments.sh open-previews
 #     Prints the open PRs into main that should have a preview as a JSON list,
 #     e.g. [12,14]: from a branch of this repository, not a draft or labelled
-#     `preview` or `preview-clean`. Also dependabot's: the list only keeps previews, and one of
+#     `preview`. Also dependabot's: the list only keeps previews, and one of
 #     its PRs has a preview only if a person triggered one.
 #
 #   .github/scripts/preview-deployments.sh deactivate --pr <n>
@@ -38,8 +38,7 @@ open_previews() {
   gh pr list --repo "$GITHUB_REPOSITORY" --base "$BASE" --state open --limit 1000 \
     --json number,isDraft,isCrossRepository,labels \
     | jq -c '[.[] | select((.isCrossRepository | not)
-                            and ((.isDraft | not)
-                                 or any(.labels[]; .name == "preview" or .name == "preview-clean")))
+                            and ((.isDraft | not) or any(.labels[]; .name == "preview")))
               | .number] | sort'
 }
 

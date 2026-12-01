@@ -25,7 +25,8 @@ cat > "$tmp/graphql.json" <<'JSON'
 ],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}
 JSON
 # 14: plain; 20: draft; 21: draft labelled preview; 22: draft labelled
-# preview-clean; 23: draft with another label; 24: a fork's; 25: both labels.
+# preview-clean only (no preview: the label only switches the mode); 23: draft
+# with another label; 24: a fork's; 25: draft with both labels.
 cat > "$tmp/prs.json" <<'JSON'
 [{"number":14,"isDraft":false,"isCrossRepository":false,"labels":[]},
  {"number":20,"isDraft":true,"isCrossRepository":false,"labels":[]},
@@ -100,9 +101,9 @@ FAKE_FAIL_DELETE=repos/o/r/deployments/1 run deactivate --pr 12
 grep -q "Could not delete deployment 1" "$tmp/out.log" && echo "ok   delete failure is a warning" \
   || { echo "FAIL delete failure not reported"; fails=1; }
 
-# Not 20 (draft), 23 (draft, other label), 24 (fork); drafts labelled preview,
-# preview-clean or both count.
-[ "$("$script" open-previews)" = "[14,21,22,25]" ] && echo "ok   open-previews" || { echo "FAIL open-previews"; fails=1; }
+# Not 20 (draft), 22 (draft, only preview-clean), 23 (draft, other label), 24
+# (fork); drafts labelled preview (with or without preview-clean) count.
+[ "$("$script" open-previews)" = "[14,21,25]" ] && echo "ok   open-previews" || { echo "FAIL open-previews"; fails=1; }
 "$script" deactivate --pr 0 2> /dev/null && { echo "FAIL --pr 0 accepted"; fails=1; } || echo "ok   rejects --pr 0"
 
 exit "$fails"
