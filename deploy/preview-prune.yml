@@ -169,6 +169,21 @@
         state: absent
       loop: "{{ prune_prs }}"
 
+    # The drop-in of a clean preview (preview-pr.yml).
+    - name: Remove the drop-in directories
+      become: true
+      ansible.builtin.file:
+        path: /etc/systemd/system/einrad-server@pr-{{ item }}.service.d
+        state: absent
+      loop: "{{ prune_prs }}"
+      register: prune_drop_ins
+
+    - name: Reload systemd
+      become: true
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: prune_drop_ins is changed
+
 - name: Remove the preview sites on caddy
   hosts: proxy
   become: true

@@ -651,10 +651,18 @@ without waiting for the tests:
   reconcile (see [Removing previews](#removing-previews)).
 - **Skipped:** PRs from forks and events dependabot triggers, as neither gets
   the secrets. Labelling a dependabot PR `preview` deploys it.
+- **Clean preview:** the label `preview-clean` doesn't force a preview, it
+  switches the mode of one the PR gets anyway (same URL, same environment): while
+  it is set, the preview has no demo data, to try the real first-run
+  experience (see [Clean previews](#clean-previews)). The mode follows the
+  labels on every run: while it is set, every deploy starts clean, and removing
+  it deploys the demo-data preview again. Adding or removing it redeploys only
+  a PR that has a preview by the rules above; a clean preview of a draft
+  needs both labels, `preview` and `preview-clean`.
 - **Updates:** a new push cancels the running build or deploy of the PR and
   starts over.
 - **In the PR:** a GitHub deployment in the one shared environment `preview`
-  (with "Preview of PR #<n>" as its description and the PR in its payload)
+  (with "Preview of PR #<n>", or "Clean preview of PR #<n>", as its description and the PR in its payload)
   shows the preview as in progress, then links to it ("View deployment"), or shows it failed (also
   when the build failed or a newer push cancelled it), with the run as its
   log. There are no comments. Closing the PR removes the preview and marks
@@ -706,6 +714,37 @@ previews run one after another, so no song is downloaded twice at once.
 Port base, directory and cache are in
 [`group_vars/preview.yml`](deploy/group_vars/preview.yml).
 
+#### Clean previews
+
+With the label `preview-clean` on a PR that has a preview (or `-e clean=true` by hand) the playbook
+deploys the instance from nothing, to test the first-run setup and the
+migrations against an empty database:
+
+- **Every run wipes:** it stops the instance and deletes its database, `data/`
+  (songs, photos, uploads), `secrets.env` and what a first-run setup wrote
+  (`config.toml`, `competition.toml`, the setup token file, `.env`). There is
+  no `seed_demo`, no `demo-data.toml`, no song cache and no ffmpeg or curl
+  install.
+- **Config:** the env file holds only `SMTP_*` (Mailpit), `HTTP_ADDRESS`,
+  `BASE_URL`, `DATABASE_URL` and `SETUP_TOKEN`. There is no `secrets.env` (the
+  wizard generates the JWT secret into the database), no `RELOAD_DB_TOKEN` and
+  no metrics. As the unit template wants `secrets.env`, a clean instance gets a
+  systemd drop-in (`einrad-server@pr-<n>.service.d/clean.conf`) that loads the
+  env file alone; a demo deploy and the removal of the preview delete it.
+- **Setup token:** `SETUP_TOKEN` is the repository secret `PREVIEW_SETUP_TOKEN`
+  of the environment `home` (a maintainer creates it once, a long random
+  value); testers who know it open the setup wizard at the preview's URL with
+  it (`/setup?token=<token>`, or paste it). It reaches the playbook through
+  the environment variable of the same name (not `-e`), is written only to the
+  env file (mode 0600) and never printed: the tasks that handle it have
+  `no_log`, and a deploy that wants it but doesn't have it fails early naming
+  the secret (early in the deploy job, before anything on the VM is touched). Going back to the demo
+  preview removes the token from the env file.
+- **Not behind Authelia:** like every preview, the site is served by caddy
+  without Authelia, so for now the token is the only protection of the clean
+  instance's wizard: whoever knows it can create its admin. Anything the
+  testers enter there lands on a public URL, so use no real data.
+
 [`deploy/preview-prune.yml`](deploy/preview-prune.yml) removes previews,
 either the one of a PR or every preview but those of a list (e.g. the open
 PRs):
@@ -747,8 +786,8 @@ and the old `preview-pr-<n>`) inactive and deletes them with
 - **Reconcile:** every night at 03:17 UTC and by hand (Actions → PR preview
   teardown → Run workflow), it removes every preview but those of the open
   PRs into `main` that should have one: from a branch of this repository,
-  not a draft or labelled `preview` (dependabot's included, as the list only
-  keeps previews). Leftovers of a skipped or failed teardown and previews of
+  not a draft or labelled `preview` (dependabot's included, as the list
+  only keeps previews). `preview-clean` changes the mode, not this. Leftovers of a skipped or failed teardown and previews of
   PRs turned back into drafts go. It also marks every deployment of a
   removed preview inactive that isn't yet (and deletes them), e.g. when a cancelled deploy
   marked it failed after the teardown, but not those of PRs that got a

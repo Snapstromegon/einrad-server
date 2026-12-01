@@ -19,10 +19,23 @@ cat > "$tmp/graphql.json" <<'JSON'
  {"databaseId":5,"environment":"preview-pr-12","state":"ACTIVE","description":"Preview of PR #12","payload":"{}"},
  {"databaseId":6,"environment":"preview-pr-16","state":"IN_PROGRESS","description":null,"payload":null},
  {"databaseId":7,"environment":"2027","state":"ACTIVE","description":"Preview of PR #12","payload":"{\"pr\":12}"},
- {"databaseId":8,"environment":"preview-pr-17","state":"DESTROYED","description":null,"payload":"{}"}
+ {"databaseId":8,"environment":"preview-pr-17","state":"DESTROYED","description":null,"payload":"{}"},
+ {"databaseId":9,"environment":"preview","state":"SUCCESS","description":"Clean preview of PR #18","payload":"{}"},
+ {"databaseId":10,"environment":"preview","state":"SUCCESS","description":"Clean preview of PR #19","payload":"{\"pr\":19}"}
 ],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}
 JSON
-echo '[{"number":14,"isDraft":false,"isCrossRepository":false,"labels":[]}]' > "$tmp/prs.json"
+# 14: plain; 20: draft; 21: draft labelled preview; 22: draft labelled
+# preview-clean only (no preview: the label only switches the mode); 23: draft
+# with another label; 24: a fork's; 25: draft with both labels.
+cat > "$tmp/prs.json" <<'JSON'
+[{"number":14,"isDraft":false,"isCrossRepository":false,"labels":[]},
+ {"number":20,"isDraft":true,"isCrossRepository":false,"labels":[]},
+ {"number":21,"isDraft":true,"isCrossRepository":false,"labels":[{"name":"preview"}]},
+ {"number":22,"isDraft":true,"isCrossRepository":false,"labels":[{"name":"preview-clean"}]},
+ {"number":23,"isDraft":true,"isCrossRepository":false,"labels":[{"name":"bug"}]},
+ {"number":24,"isDraft":false,"isCrossRepository":true,"labels":[{"name":"preview-clean"}]},
+ {"number":25,"isDraft":true,"isCrossRepository":false,"labels":[{"name":"preview"},{"name":"preview-clean"}]}]
+JSON
 
 cat > "$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -63,20 +76,34 @@ DELETE repos/o/r/deployments/2"
 run deactivate --pr 15
 check "--pr 15 (inactive)" "DELETE repos/o/r/deployments/3"
 
+# PR 18: a clean preview, found by its description; PR 19 by its payload.
+run deactivate --pr 18
+check "--pr 18 (clean description)" "POST repos/o/r/deployments/9/statuses state=inactive
+DELETE repos/o/r/deployments/9"
+run deactivate --pr 19
+check "--pr 19 (clean payload)" "POST repos/o/r/deployments/10/statuses state=inactive
+DELETE repos/o/r/deployments/10"
+
 # --keep [12]: everything but PR 12; PR 14 is open now (prs.json), so it stays
-# too. Left: 3 (15, inactive), 6 (16), 8 (17, destroyed).
+# too. Left: 3 (15, inactive), 6 (16), 8 (17, destroyed), 9 (18), 10 (19).
 run deactivate --keep '[12]'
 check "--keep [12]" "DELETE repos/o/r/deployments/3
 POST repos/o/r/deployments/6/statuses state=inactive
 DELETE repos/o/r/deployments/6
-DELETE repos/o/r/deployments/8"
+DELETE repos/o/r/deployments/8
+POST repos/o/r/deployments/9/statuses state=inactive
+DELETE repos/o/r/deployments/9
+POST repos/o/r/deployments/10/statuses state=inactive
+DELETE repos/o/r/deployments/10"
 
 # A failing delete doesn't fail the script.
 FAKE_FAIL_DELETE=repos/o/r/deployments/1 run deactivate --pr 12
 grep -q "Could not delete deployment 1" "$tmp/out.log" && echo "ok   delete failure is a warning" \
   || { echo "FAIL delete failure not reported"; fails=1; }
 
-[ "$("$script" open-previews)" = "[14]" ] && echo "ok   open-previews" || { echo "FAIL open-previews"; fails=1; }
+# Not 20 (draft), 22 (draft, only preview-clean), 23 (draft, other label), 24
+# (fork); drafts labelled preview (with or without preview-clean) count.
+[ "$("$script" open-previews)" = "[14,21,25]" ] && echo "ok   open-previews" || { echo "FAIL open-previews"; fails=1; }
 "$script" deactivate --pr 0 2> /dev/null && { echo "FAIL --pr 0 accepted"; fails=1; } || echo "ok   rejects --pr 0"
 
 exit "$fails"

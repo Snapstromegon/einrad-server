@@ -4,15 +4,26 @@ name: PR preview
 # with deploy/preview-pr.yml from the PR's own checkout, without waiting for
 # the tests. The PR shows it as a GitHub deployment in the shared environment `preview`.
 #
-# Runs for PRs that aren't drafts or carry the label `preview`. Skipped:
+# Runs for PRs that aren't drafts or carry the label `preview`. The label
+# `preview-clean` doesn't force a preview, it only switches the mode of one
+# that exists anyway: while it is set, the preview is clean (no demo data,
+# wiped on every run, in first-run setup behind the setup token from the secret
+# PREVIEW_SETUP_TOKEN, see deploy/preview-pr.yml); otherwise it has demo data.
+# The mode follows the labels on every run, so removing the label deploys the
+# demo-data preview again. A draft needs both labels for a clean preview.
+# Skipped:
 # - forks, which get no secrets;
 # - events dependabot triggers, which get no secrets either (a person labelling
 #   its PR `preview` deploys it);
-# - adding any other label, which changes nothing.
+# - adding or removing any other label, which changes nothing, and removing
+#   `preview` (the preview stays until the next change or the nightly
+#   reconcile);
+# - adding or removing `preview-clean` on a PR that has no preview (a draft
+#   without `preview`).
 on:
   pull_request:
     branches: [ main ]
-    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled, unlabeled ]
 
 # A new push cancels the running deploy of the PR. A run that skips (e.g.
 # another label, or dependabot rebasing a PR labelled preview) gets a group of
@@ -22,7 +33,8 @@ concurrency:
   group: >-
     ${{ github.event.pull_request.head.repo.full_name == github.repository
     && github.actor != 'dependabot[bot]'
-    && (github.event.action != 'labeled' || github.event.label.name == 'preview')
+    && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == 'preview-clean')
+    && (github.event.action != 'unlabeled' || github.event.label.name == 'preview-clean')
     && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'preview'))
     && format('preview-pr-{0}', github.event.pull_request.number)
     || format('preview-pr-skipped-{0}', github.run_id) }}
@@ -32,6 +44,9 @@ permissions: {}
 
 env:
   PR: ${{ github.event.pull_request.number }}
+  # Whether the PR carries the label preview-clean now (the event's labels are
+  # the current ones, also after removing it).
+  CLEAN: ${{ contains(github.event.pull_request.labels.*.name, 'preview-clean') }}
   ENVIRONMENT_URL: https://pr-${{ github.event.pull_request.number }}.einrad-server.home.hoeser.dev
   LOG_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
@@ -43,7 +58,8 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository
       && github.actor != 'dependabot[bot]'
-      && (github.event.action != 'labeled' || github.event.label.name == 'preview')
+      && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == 'preview-clean')
+      && (github.event.action != 'unlabeled' || github.event.label.name == 'preview-clean')
       && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'preview'))
     runs-on: ubuntu-latest
     permissions:
@@ -59,10 +75,10 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        deployment=$(jq -n --arg ref "$SHA" --arg pr "$PR" '{
+        deployment=$(jq -n --arg ref "$SHA" --arg pr "$PR" --arg clean "$CLEAN" '{
             ref: $ref,
             environment: "preview",
-            description: "Preview of PR #\($pr)",
+            description: (if $clean == "true" then "Clean preview of PR #\($pr)" else "Preview of PR #\($pr)" end),
             payload: {pr: ($pr | tonumber)},
             auto_merge: false,
             required_contexts: [],
@@ -103,6 +119,18 @@ jobs:
     - name: Make binaries executable
       run: chmod +x target/preview/einrad-server target/preview/seed_demo
 
+    # The secret only exists to the deploy of a clean preview; it is never
+    # printed, the message names it.
+    - name: Check the setup token of a clean preview
+      if: env.CLEAN == 'true'
+      env:
+        PREVIEW_SETUP_TOKEN: ${{ secrets.PREVIEW_SETUP_TOKEN }}
+      run: |
+        if [ -z "${PREVIEW_SETUP_TOKEN//[[:space:]]/}" ]; then
+          echo "::error::PR is labelled preview-clean, but the secret PREVIEW_SETUP_TOKEN of the environment home is empty or missing. A maintainer has to create it (a long random value)."
+          exit 1
+        fi
+
     - name: Install Ansible
       run: |
         pipx install ansible-core
@@ -117,11 +145,15 @@ jobs:
         jumphost-port: ${{ secrets.HOME_JUMPHOST_PORT }}
 
     # No -v: the jumphost's name stays out of the log. cup_binary is relative
-    # to the repository.
+    # to the repository. The setup token of a clean preview goes in through
+    # the environment (the playbook reads it with lookup('env')), not -e, which
+    # the process list and the log would show; GitHub masks it in the log, too.
     - name: Deploy
+      env:
+        PREVIEW_SETUP_TOKEN: ${{ env.CLEAN == 'true' && secrets.PREVIEW_SETUP_TOKEN || '' }}
       run: >-
         ansible-playbook -i deploy/inventory.yml deploy/preview-pr.yml
-        -e "pr=$PR" -e cup_binary=target/preview/einrad-server
+        -e "pr=$PR" -e "clean=$CLEAN" -e cup_binary=target/preview/einrad-server
 
   # Also when the build or deploy failed or a newer push cancelled them.
   finish:

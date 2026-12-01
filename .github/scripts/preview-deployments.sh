@@ -44,7 +44,8 @@ open_previews() {
 
 # One line per deployment: <id> <PR> <state>. A deployment belongs to a PR if
 # it is in the shared environment `preview` (the PR number is in its payload
-# {"pr": <n>}, or in its description "Preview of PR #<n>") or in one of the
+# {"pr": <n>}, or in its description "Preview of PR #<n>" or "Clean preview of
+# PR #<n>") or in one of the
 # old per-PR environments `preview-pr-<n>` of earlier runs.
 preview_deployments() {
   # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
@@ -61,7 +62,7 @@ preview_deployments() {
              | (if .environment == "preview" then
                   ((.payload // "" | try fromjson catch null | objects | .pr | numbers | tostring
                     | select(test("^[1-9][0-9]*$")))
-                   // (.description // "" | capture("^Preview of PR #(?<pr>[1-9][0-9]*)$")? | .pr))
+                   // (.description // "" | capture("^(Clean p|P)review of PR #(?<pr>[1-9][0-9]*)$")? | .pr))
                 else (.environment | capture("^preview-pr-(?<pr>[1-9][0-9]*)$")? | .pr) end) as $pr
              | select($pr) | "\(.databaseId) \($pr) \(.state)"'
 }
