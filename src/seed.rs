@@ -304,9 +304,16 @@ pub fn resolve_heats(
             JuryUnitKind::Heat,
             config.jury_registrable,
             config.jury_deployments,
-            config.jury_needed_technical,
-            config.jury_needed_performance,
-            config.jury_needed_dismounts,
+            [
+                config.jury_needed_technical,
+                config.jury_needed_performance,
+                config.jury_needed_dismounts,
+            ],
+            [
+                config.jury_reserve_technical,
+                config.jury_reserve_performance,
+                config.jury_reserve_dismounts,
+            ],
         )
         .map_err(|e| format!("Heat {code}: {e}."))?;
         jury_sessions::check_file_sessions(
@@ -450,9 +457,16 @@ pub fn resolve_finals(
                     JuryUnitKind::Final,
                     config.jury_registrable,
                     config.jury_deployments,
-                    config.jury_needed_technical,
-                    config.jury_needed_performance,
-                    config.jury_needed_dismounts,
+                    [
+                        config.jury_needed_technical,
+                        config.jury_needed_performance,
+                        config.jury_needed_dismounts,
+                    ],
+                    [
+                        config.jury_reserve_technical,
+                        config.jury_reserve_performance,
+                        config.jury_reserve_dismounts,
+                    ],
                 )
                 .map_err(|e| format!("Final {code}: {e}."))?,
                 sessions: config.jury_sessions.clone(),
@@ -1159,6 +1173,7 @@ impl Snapshot {
                 r#"SELECT json_array(name, code, description, threshold, skip,
                     jury_registrable, jury_deployments, jury_needed_technical,
                     jury_needed_performance, jury_needed_dismounts,
+                    jury_reserve_technical, jury_reserve_performance, jury_reserve_dismounts,
                     (SELECT json_group_array(name)
                         FROM (SELECT name FROM categories WHERE heat_id = heats.id ORDER BY name)))
                 FROM heats ORDER BY code"#,
@@ -1169,6 +1184,7 @@ impl Snapshot {
                     einfahrzeit_seconds, act_duration_seconds, judge_duration_seconds,
                     jury_registrable, jury_deployments, jury_needed_technical,
                     jury_needed_performance, jury_needed_dismounts,
+                    jury_reserve_technical, jury_reserve_performance, jury_reserve_dismounts,
                     (SELECT json_group_array(json_array(heat, number))
                         FROM (SELECT heats.code AS heat, number FROM final_slots
                             JOIN heats ON heats.id = final_slots.heat_id
@@ -1415,8 +1431,9 @@ async fn write(
             r#"
             INSERT INTO heats (
                 id, name, code, description, threshold, skip, jury_registrable, jury_deployments,
-                jury_needed_technical, jury_needed_performance, jury_needed_dismounts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                jury_needed_technical, jury_needed_performance, jury_needed_dismounts,
+                jury_reserve_technical, jury_reserve_performance, jury_reserve_dismounts
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             heat_id,
             heat.name,
@@ -1429,6 +1446,9 @@ async fn write(
             heat.jury.needed_technical,
             heat.jury.needed_performance,
             heat.jury.needed_dismounts,
+            heat.jury.reserve_technical,
+            heat.jury.reserve_performance,
+            heat.jury.reserve_dismounts,
         )
         .execute(&mut *conn)
         .await
@@ -1472,8 +1492,9 @@ async fn write(
                     id, name, code, description, act_type, is_single_male, "order",
                     einfahrzeit_seconds, act_duration_seconds, judge_duration_seconds,
                     jury_registrable, jury_deployments, jury_needed_technical,
-                    jury_needed_performance, jury_needed_dismounts
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    jury_needed_performance, jury_needed_dismounts,
+                    jury_reserve_technical, jury_reserve_performance, jury_reserve_dismounts
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
                 final_id,
                 item.name,
@@ -1490,6 +1511,9 @@ async fn write(
                 item.jury.needed_technical,
                 item.jury.needed_performance,
                 item.jury.needed_dismounts,
+                item.jury.reserve_technical,
+                item.jury.reserve_performance,
+                item.jury.reserve_dismounts,
             )
             .execute(&mut *conn)
             .await
@@ -2770,6 +2794,9 @@ mod tests {
             jury_needed_technical: None,
             jury_needed_performance: None,
             jury_needed_dismounts: None,
+            jury_reserve_technical: None,
+            jury_reserve_performance: None,
+            jury_reserve_dismounts: None,
             jury_sessions: vec![],
         };
         let warnings = category_heat_warnings(

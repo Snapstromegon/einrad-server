@@ -388,3 +388,59 @@ async fn export_then_import_keeps_the_split() {
     // And the file exports the same again.
     assert_eq!(export(&fresh, &fresh_admin).await, file);
 }
+
+#[tokio::test]
+async fn export_then_import_keeps_the_reserve_counts() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+
+    // The default (1 reserve per task) stays out of the file.
+    let file = export(&app, &admin).await;
+    assert!(!file.contains("reserve"), "{file}");
+
+    let e_ew = unit_named(&app, &admin, "E EW").await;
+    let response = app
+        .post(
+            "/api/command/edit_jury_unit",
+            json!({
+                "kind": e_ew["kind"], "id": e_ew["id"], "registrable": true,
+                "deployments": e_ew["deployments"], "needed_technical": e_ew["needed_technical"],
+                "needed_performance": e_ew["needed_performance"],
+                "needed_dismounts": e_ew["needed_dismounts"],
+                "reserve_technical": 2, "reserve_performance": 0,
+            }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let e_ew = unit_named(&app, &admin, "E EW").await;
+    override_needed(
+        &app,
+        &admin,
+        &e_ew["sessions"][0],
+        json!({ "reserve_dismounts": 3 }),
+    )
+    .await;
+
+    let file = export(&app, &admin).await;
+    let parsed = CompetitionFile::parse(&file).unwrap();
+    let heat = parsed.heats.iter().find(|h| h.name == "E EW").unwrap();
+    assert_eq!(heat.jury_reserve_technical, Some(2));
+    assert_eq!(heat.jury_reserve_performance, Some(0));
+    assert_eq!(heat.jury_reserve_dismounts, None);
+    assert_eq!(heat.jury_sessions[0].reserve_dismounts, Some(3));
+
+    let fresh = TestApp::without_competition(common::in_memory_migrated().await).await;
+    let fresh_admin = fresh.create_admin().await;
+    assert_eq!(
+        import(&fresh, &fresh_admin, &file).await["outcome"],
+        "created"
+    );
+    let imported = unit_named(&fresh, &fresh_admin, "E EW").await;
+    assert_eq!(imported["reserve_technical"], 2);
+    assert_eq!(imported["reserve_performance"], 0);
+    assert_eq!(imported["reserve_dismounts"], 1);
+    assert_eq!(imported["sessions"][0]["reserve_dismounts"], 3);
+    assert_eq!(imported["sessions"][0]["override_reserve_dismounts"], 3);
+    assert_eq!(export(&fresh, &fresh_admin).await, file);
+}

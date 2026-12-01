@@ -30,6 +30,9 @@ pub struct PublicJurySession {
     pub needed_technical: i64,
     pub needed_performance: i64,
     pub needed_dismounts: i64,
+    pub reserve_technical: i64,
+    pub reserve_performance: i64,
+    pub reserve_dismounts: i64,
 }
 
 /// The public, complete Juryplan.
@@ -54,7 +57,7 @@ pub async fn juryplan(
     let published_at = jury::plan_published_at(&mut conn).await?;
     let judges = jury::list_judges(&mut conn, None).await?;
     drop(conn);
-    let assignments = jury::plan_assignments(&db, None).await?;
+    let assignments = jury::plan_assignments(&db, None, false).await?;
     let blocks = jury::predicted_blocks(&db).await;
     let units = jury::list_units_in(&db, &blocks).await?;
     let sessions = units
@@ -82,6 +85,9 @@ pub async fn juryplan(
                     needed_technical: session.needed_technical,
                     needed_performance: session.needed_performance,
                     needed_dismounts: session.needed_dismounts,
+                    reserve_technical: session.reserve_technical,
+                    reserve_performance: session.reserve_performance,
+                    reserve_dismounts: session.reserve_dismounts,
                 }
             })
         })
