@@ -8,6 +8,7 @@ import {
   mergeRows,
   mergeSummary,
   needBody,
+  reserveBody,
   planWarnings,
   rideWarningLines,
   sessionLabel,
@@ -236,13 +237,36 @@ describe("jury sessions: splitting", () => {
       needed_technical: null,
       needed_performance: null,
       needed_dismounts: null,
+      reserve_technical: null,
+      reserve_performance: null,
+      reserve_dismounts: null,
     });
     assert.deepEqual(needBody(s, "performance", "3"), {
       id: "s1",
       needed_technical: 2,
       needed_performance: 3,
       needed_dismounts: null,
+      reserve_technical: null,
+      reserve_performance: null,
+      reserve_dismounts: null,
     });
+  });
+
+  test("reserveBody sets one reserve override and keeps all others", () => {
+    const s = session("s1", ["A"], {
+      override_technical: 2,
+      override_reserve_technical: 3,
+    });
+    assert.deepEqual(reserveBody(s, "dismounts", "0"), {
+      id: "s1",
+      needed_technical: 2,
+      needed_performance: null,
+      needed_dismounts: null,
+      reserve_technical: 3,
+      reserve_performance: null,
+      reserve_dismounts: 0,
+    });
+    assert.equal(reserveBody(s, "technical", " ").reserve_technical, null);
   });
 });
 

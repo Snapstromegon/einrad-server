@@ -28,6 +28,8 @@ import {
   mergeSummary,
   type MergeRow,
   needBody,
+  reserveBody,
+  reserveFor,
   type KeepState,
   type SessionSplitBody,
   neededFor,
@@ -46,8 +48,10 @@ import { finalInfos, planBlocks, rideIndex } from "../../jury-blocks";
 import { seatOutcomeMessage } from "../../jury-seats";
 import { adminStyles } from "../../styles/admin";
 import type {
+  SeatAbsentDetail,
   SeatAssignDetail,
   SeatClearDetail,
+  SeatSubstituteDetail,
 } from "../elements/cup-jury-seat-table";
 import "../elements/cup-jury-seat-table";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -64,7 +68,10 @@ type NumberField =
   | "deployments"
   | "needed_technical"
   | "needed_performance"
-  | "needed_dismounts";
+  | "needed_dismounts"
+  | "reserve_technical"
+  | "reserve_performance"
+  | "reserve_dismounts";
 
 const fieldsOf = (unit: JuryUnit): JuryUnitFields => ({
   kind: unit.kind,
@@ -74,6 +81,9 @@ const fieldsOf = (unit: JuryUnit): JuryUnitFields => ({
   needed_technical: unit.needed_technical,
   needed_performance: unit.needed_performance,
   needed_dismounts: unit.needed_dismounts,
+  reserve_technical: unit.reserve_technical,
+  reserve_performance: unit.reserve_performance,
+  reserve_dismounts: unit.reserve_dismounts,
 });
 
 /**
@@ -536,6 +546,8 @@ export default class CupViewAdminJudges extends LitElement {
         ?saving=${this.saving}
         @seat-assign=${this.onSeatAssign}
         @seat-clear=${this.onSeatClear}
+        @seat-absent=${this.onSeatAbsent}
+        @seat-substitute=${this.onSeatSubstitute}
       ></cup-jury-seat-table>
     </section>`;
   }
@@ -573,8 +585,33 @@ export default class CupViewAdminJudges extends LitElement {
           />
         </label>`,
     );
+    const reserveOverrides = {
+      technical: session.override_reserve_technical,
+      performance: session.override_reserve_performance,
+      dismounts: session.override_reserve_dismounts,
+    };
+    const reserveInputs = TASKS.map(
+      (
+        task,
+      ) => html`<label title="${taskNames[task]}: Ersatz, leer = ${reserveFor(unit, task)} wie im Vorlauf/Finale"
+          >${taskLabels[task]}
+          <input
+            type="number"
+            min="0"
+            inputmode="numeric"
+            aria-label="${label}: ${taskNames[task]} Ersatz"
+            placeholder=${reserveFor(unit, task)}
+            .value=${reserveOverrides[task] == null ? "" : String(reserveOverrides[task])}
+            data-session=${session.id}
+            data-task=${task}
+            ?disabled=${this.saving}
+            @change=${this.onReserveChange}
+          />
+        </label>`,
+    );
     return html`<div class="need no-print">
       <small class="muted">${label || "Durchgang"}</small> ${inputs}
+      <small class="muted">Ersatz</small> ${reserveInputs}
     </div>`;
   }
 
@@ -1059,7 +1096,9 @@ export default class CupViewAdminJudges extends LitElement {
         Finale an und werden ihnen zugeteilt; Reihenfolge und Tag folgen dem
         Zeitplan. Ein Vorlauf zählt üblicherweise 2 Juryeinsätze, ein Finale 1.
         T, P und A sind die benötigten JurorInnen für Technik, Performance und
-        Abstiege. Entfällt ein Vorlauf, nimmt er keine Anmeldungen mehr an; die
+        Abstiege. „Ersatz“ sind die geplanten Ersatz-JurorInnen je Aufgabe (0:
+        keine); sie sitzen auf Ersatzplätzen und springen ein, wenn jemand
+        fehlt. Entfällt ein Vorlauf, nimmt er keine Anmeldungen mehr an; die
         schon gemeldeten zählen weiter.
       </p>
       <table class="dense fit cards">
@@ -1074,6 +1113,9 @@ export default class CupViewAdminJudges extends LitElement {
             <th class="num" title="Benötigte JurorInnen Technik">T</th>
             <th class="num" title="Benötigte JurorInnen Performance">P</th>
             <th class="num" title="Benötigte AbstiegszählerInnen">A</th>
+            <th class="num" title="Ersatz-JurorInnen Technik">Ersatz T</th>
+            <th class="num" title="Ersatz-JurorInnen Performance">Ersatz P</th>
+            <th class="num" title="Ersatz-AbstiegszählerInnen">Ersatz A</th>
             <th></th>
           </tr>
         </thead>
@@ -1090,7 +1132,7 @@ export default class CupViewAdminJudges extends LitElement {
             units.length
               ? nothing
               : html`<tr>
-                  <td colspan="8" class="empty">
+                  <td colspan="11" class="empty">
                     Noch keine Vorlaufklassen oder Finals.
                   </td>
                 </tr>`
@@ -1132,6 +1174,9 @@ export default class CupViewAdminJudges extends LitElement {
       <td class="num" data-label="Technik">${unit.needed_technical}</td>
       <td class="num" data-label="Performance">${unit.needed_performance}</td>
       <td class="num" data-label="Abstiege">${unit.needed_dismounts}</td>
+      <td class="num" data-label="Ersatz Technik">${unit.reserve_technical}</td>
+      <td class="num" data-label="Ersatz Performance">${unit.reserve_performance}</td>
+      <td class="num" data-label="Ersatz Abstiege">${unit.reserve_dismounts}</td>
       <td class="nowrap actions">
         <button
           class="icon-btn"
@@ -1182,6 +1227,9 @@ export default class CupViewAdminJudges extends LitElement {
       ${number("needed_technical", "Benötigte JurorInnen Technik", "Technik")}
       ${number("needed_performance", "Benötigte JurorInnen Performance", "Performance")}
       ${number("needed_dismounts", "Benötigte AbstiegszählerInnen", "Abstiege")}
+      ${number("reserve_technical", "Ersatz-JurorInnen Technik", "Ersatz Technik")}
+      ${number("reserve_performance", "Ersatz-JurorInnen Performance", "Ersatz Performance")}
+      ${number("reserve_dismounts", "Ersatz-AbstiegszählerInnen", "Ersatz Abstiege")}
       <td class="nowrap actions">
         <button
           class="icon-btn primary"
@@ -1214,15 +1262,26 @@ export default class CupViewAdminJudges extends LitElement {
   }
 
   private async onSeatAssign(e: CustomEvent<SeatAssignDetail>) {
-    const { judgeId, sessionId, task, seat } = e.detail;
-    const body = { judge_id: judgeId, session_id: sessionId, task, seat };
+    const { judgeId, sessionId, task, seat, reserve } = e.detail;
+    const body = {
+      judge_id: judgeId,
+      session_id: sessionId,
+      task,
+      seat,
+      reserve,
+    };
     // Who sat there as far as this view knew; the server decides the outcome.
     const nameOf = (id: string | undefined) => {
       const judge = this.judges.value?.[0].find((j) => j.id === id);
       return judge ? `${judge.firstname} ${judge.lastname}` : null;
     };
     const occupant = this.judges.value?.[2].assignments.find(
-      (a) => a.session_id === sessionId && a.task === task && a.seat === seat,
+      (a) =>
+        a.session_id === sessionId &&
+        a.task === task &&
+        a.seat === seat &&
+        a.reserve === reserve &&
+        !a.absent,
     );
     const result = await this.change(
       () => unwrap(client.seatJudge({ body })),
@@ -1249,6 +1308,29 @@ export default class CupViewAdminJudges extends LitElement {
     await this.change(
       () => unwrap(client.unassignJudge({ body })),
       "Entfernen",
+    );
+  }
+
+  private async onSeatAbsent(e: CustomEvent<SeatAbsentDetail>) {
+    const body = {
+      assignment_id: e.detail.assignmentId,
+      absent: e.detail.absent,
+    };
+    await this.change(
+      () => unwrap(client.setAssignmentAbsent({ body })),
+      e.detail.absent ? "Als fehlend markieren" : "Fehlt nicht mehr",
+    );
+  }
+
+  private async onSeatSubstitute(e: CustomEvent<SeatSubstituteDetail>) {
+    const body = {
+      session_id: e.detail.sessionId,
+      task: e.detail.task,
+      seat: e.detail.seat,
+    };
+    await this.change(
+      () => unwrap(client.substituteReserve({ body })),
+      "Ersatz einsetzen",
     );
   }
 
@@ -1378,6 +1460,25 @@ export default class CupViewAdminJudges extends LitElement {
     await this.change(
       () => unwrap(client.editJurySession({ body })),
       "Benötigte JurorInnen speichern",
+    );
+  }
+
+  private async onReserveChange(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const session = this.units.value
+      ?.flatMap(sessionsOf)
+      .find((s) => s.id === input.dataset.session);
+    if (!session) {
+      return;
+    }
+    const body = reserveBody(
+      session,
+      input.dataset.task as JudgeTask,
+      input.value,
+    );
+    await this.change(
+      () => unwrap(client.editJurySession({ body })),
+      "Ersatz speichern",
     );
   }
 

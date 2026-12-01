@@ -98,6 +98,49 @@ describe("public jury plan", () => {
     );
   });
 
+  test("lists reserves after the regular seats, numbered apart", () => {
+    const sections = publicJuryPlanSections(
+      [
+        entry("p1"),
+        entry("r1", {
+          judge_name: "Max Müller",
+          assignment: { seat: 1, seat_label: "Ersatz P1", reserve: true },
+        }),
+      ],
+      [
+        {
+          unit_id: "unit-1",
+          session_id: "session-1",
+          unit_name: "Einzel weiblich U13",
+          session_label: "",
+          needed_technical: 0,
+          needed_performance: 1,
+          needed_dismounts: 0,
+          reserve_technical: 1,
+          reserve_performance: 1,
+          reserve_dismounts: 0,
+        },
+      ],
+    );
+    const performance = sections[0].tasks.find(
+      (task) => task.key === "performance",
+    );
+    assert.deepEqual(
+      performance.seats.map((seat) => [seat.label, seat.judgeName]),
+      [
+        ["P1", "Anna Muster"],
+        ["Ersatz P1", "Max Müller"],
+      ],
+    );
+    const technical = sections[0].tasks.find(
+      (task) => task.key === "technical",
+    );
+    assert.deepEqual(
+      technical.seats.map((seat) => [seat.label, seat.judgeName]),
+      [["Ersatz T1", null]],
+    );
+  });
+
   test("keeps categories/sessions separate and sorts their sections", () => {
     const sections = publicJuryPlanSections([
       entry("late", {

@@ -262,7 +262,7 @@ export default class CupViewJuryplan extends LitElement {
                                       (seat) => html`<div class="seat">
                                         <span class="seat-label">${seat.label}</span>
                                         <span class="judge-name"
-                                          >${seat.judgeName ?? "frei"}</span
+                                          >${seat.judgeName ?? (seat.reserve ? "–" : "frei")}</span
                                         >
                                       </div>`,
                                     )}

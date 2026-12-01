@@ -158,6 +158,29 @@ export const neededFor = (
       ? category.needed_performance
       : category.needed_dismounts;
 
+/**
+ * Reserve judges a Durchgang plans per task (its effective count, ADR 0029);
+ * 0 for an object without the field.
+ */
+export const reserveFor = (
+  category: {
+    reserve_technical?: number;
+    reserve_performance?: number;
+    reserve_dismounts?: number;
+  },
+  task: Task,
+) =>
+  (task === "technical"
+    ? category.reserve_technical
+    : task === "performance"
+      ? category.reserve_performance
+      : category.reserve_dismounts) ?? 0;
+
+/** Rows of the plan that sit on a seat now: an absent judge is history only. */
+export const present = <A extends { absent?: boolean }>(
+  assignments: A[],
+): A[] => assignments.filter((a) => !a.absent);
+
 /** At most this many 15-year-old judges per jury unit (Jury-Konzept 4). */
 export const MAX_FIFTEEN = 3;
 
@@ -176,7 +199,11 @@ export const planWarnings = (
   judges: { id: string; birthdate: string }[],
   competition: Pick<Competition, "start_date"> | null | undefined,
 ) => {
-  const own = assignments.filter((a) => a.session_id === session.id);
+  // The regular seats decide; reserves only get a note (reserveNotes), and an
+  // empty regular seat stays a warning after an absence.
+  const own = present(assignments).filter(
+    (a) => a.session_id === session.id && !a.reserve,
+  );
   const label = sessionLabel(unit, session);
   const prefix = label ? `${label}: ` : "";
   const warnings: string[] = [];
@@ -201,6 +228,35 @@ export const planWarnings = (
 };
 
 /**
+ * The informational notes of a Durchgang: an empty reserve seat is no
+ * warning, it says "Ersatz T unbesetzt" (one line per task).
+ */
+export const reserveNotes = (
+  unit: { sessions?: unknown[] },
+  session: Parameters<typeof reserveFor>[0] & {
+    id: string;
+    categories: { name: string }[];
+  },
+  assignments: schemas.JuryPlan["assignments"],
+) => {
+  const label = sessionLabel(unit, session);
+  const prefix = label ? `${label}: ` : "";
+  const notes: string[] = [];
+  for (const task of TASKS) {
+    const seated = present(assignments).filter(
+      (a) => a.session_id === session.id && a.task === task && a.reserve,
+    ).length;
+    const free = Math.max(0, reserveFor(session, task) - seated);
+    if (free > 0) {
+      notes.push(
+        `${prefix}Ersatz ${taskLabels[task]} unbesetzt${free > 1 ? ` (${free} Plätze)` : ""}`,
+      );
+    }
+  }
+  return notes;
+};
+
+/**
  * One line per judge assigned in this Durchgang who rides in or next to its
  * block ("Max Müller fährt in EMU23 (10:15)"), with the level for colouring
  * (red "same", amber "adjacent"). Warnings only; they never block.
@@ -208,7 +264,7 @@ export const planWarnings = (
 export const rideWarningLines = (
   unit: { sessions?: unknown[] },
   session: { id: string; categories: { name: string }[] },
-  assignments: { judge_id: string; session_id: string }[],
+  assignments: { judge_id: string; session_id: string; absent?: boolean }[],
   judges: { id: string; firstname?: string; lastname?: string }[],
   rides: Map<string, RideConflict>,
 ): { text: string; level: RideLevel }[] => {
@@ -217,7 +273,8 @@ export const rideWarningLines = (
   const byId = new Map(judges.map((j) => [j.id, j]));
   const seen = new Set<string>();
   const lines: { text: string; level: RideLevel }[] = [];
-  for (const a of assignments) {
+  // An absent judge produces no ride warning.
+  for (const a of present(assignments)) {
     const conflict = rides.get(a.judge_id);
     const judge = byId.get(a.judge_id);
     if (a.session_id !== session.id || seen.has(a.judge_id)) {
@@ -241,11 +298,11 @@ export const rideWarningLines = (
  */
 export const assignedDeployments = (
   units: { id: string; deployments: number }[],
-  assignments: { judge_id: string; unit_id: string }[],
+  assignments: { judge_id: string; unit_id: string; absent?: boolean }[],
 ) => {
   const deployments = new Map(units.map((u) => [u.id, u.deployments]));
   const unitsByJudge = new Map<string, Set<string>>();
-  for (const { judge_id, unit_id } of assignments) {
+  for (const { judge_id, unit_id } of present(assignments)) {
     const ids = unitsByJudge.get(judge_id) ?? new Set<string>();
     ids.add(unit_id);
     unitsByJudge.set(judge_id, ids);
@@ -279,7 +336,7 @@ export const loadLabel = (l: { assigned: number; max: number }) =>
 
 /** One line per judge assigned over their max. Einsätze, by name. */
 export const overMaxWarnings = (
-  assignments: { judge_id: string; unit_id: string }[],
+  assignments: { judge_id: string; unit_id: string; absent?: boolean }[],
   judges: {
     id: string;
     firstname: string;
@@ -456,7 +513,10 @@ export const showsNeeded = (unit: { sessions?: JurySession[] }) =>
     (s) =>
       s.override_technical != null ||
       s.override_performance != null ||
-      s.override_dismounts != null,
+      s.override_dismounts != null ||
+      s.override_reserve_technical != null ||
+      s.override_reserve_performance != null ||
+      s.override_reserve_dismounts != null,
   );
 
 /**
@@ -520,24 +580,48 @@ export const splitBody = (
   return { kind: unit.kind, id: unit.id, sessions: result };
 };
 
+/** The request keeping every override of a Durchgang as it is. */
+const sessionOverrides = (
+  session: JurySession,
+): schemas.EditJurySessionBody => ({
+  id: session.id,
+  needed_technical: session.override_technical ?? null,
+  needed_performance: session.override_performance ?? null,
+  needed_dismounts: session.override_dismounts ?? null,
+  reserve_technical: session.override_reserve_technical ?? null,
+  reserve_performance: session.override_reserve_performance ?? null,
+  reserve_dismounts: session.override_reserve_dismounts ?? null,
+});
+
+const overrideValue = (value: string) =>
+  value.trim() === "" ? null : Math.trunc(Number(value));
+
 /**
  * The request that sets a Durchgang's needed count for one task: an empty
- * input clears the override (the unit's count applies), the other tasks keep
- * theirs.
+ * input clears the override (the unit's count applies), the other tasks and
+ * the reserve counts keep theirs.
  */
 export const needBody = (
   session: JurySession,
   task: Task,
   value: string,
 ): schemas.EditJurySessionBody => {
-  const body = {
-    id: session.id,
-    needed_technical: session.override_technical ?? null,
-    needed_performance: session.override_performance ?? null,
-    needed_dismounts: session.override_dismounts ?? null,
-  };
-  body[`needed_${task}`] =
-    value.trim() === "" ? null : Math.trunc(Number(value));
+  const body = sessionOverrides(session);
+  body[`needed_${task}`] = overrideValue(value);
+  return body;
+};
+
+/**
+ * The request that sets a Durchgang's reserve count for one task (ADR 0029),
+ * like [`needBody`] for the needed counts.
+ */
+export const reserveBody = (
+  session: JurySession,
+  task: Task,
+  value: string,
+): schemas.EditJurySessionBody => {
+  const body = sessionOverrides(session);
+  body[`reserve_${task}`] = overrideValue(value);
   return body;
 };
 
@@ -570,6 +654,7 @@ export const mergeRows = (
     judge_id: string;
     session_id: string;
     task: Task;
+    absent?: boolean;
   }[],
   judges: {
     id: string;
@@ -578,6 +663,8 @@ export const mergeRows = (
     club_name: string;
   }[],
 ): MergeRow[] => {
+  // The history of absences goes with the removed Durchgang, it isn't kept.
+  assignments = present(assignments);
   const kept = new Set(body.sessions.map((s) => s.id).filter(Boolean));
   const byId = new Map(judges.map((j) => [j.id, j]));
   const rows: MergeRow[] = [];
