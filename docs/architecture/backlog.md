@@ -30,7 +30,7 @@ Ordered by priority within each tier. Each item is sized for one issue / one PR.
 
 Decided in ADR 0025. One PR per module, smallest first. Each PR moves the module's SQL getters and setters back into the handlers that call them, keeps or extracts the pure rules (no SQL, no `HttpError`, unit-tested), and deletes what's left.
 
-- [ ] `fee_waivers.rs` (1 caller) · [ ] `fees.rs` (2) · [ ] `people.rs` (2) · [ ] `bookings.rs` (7) · [ ] `rider_registration.rs` (8) · [ ] `jury_sessions.rs` (8) · [ ] `finals.rs` (9) · [ ] `heats.rs` (10) · [ ] `timeplan.rs` (13, keep the pure prediction) · [ ] `jury.rs` (26) · [ ] `groups.rs` (27, after the access-check move)
+- [x] `fee_waivers.rs` (1 caller) · [ ] `fees.rs` (2) · [ ] `people.rs` (2) · [ ] `bookings.rs` (7) · [ ] `rider_registration.rs` (8) · [ ] `jury_sessions.rs` (8) · [ ] `finals.rs` (9) · [ ] `heats.rs` (10) · [ ] `timeplan.rs` (13, keep the pure prediction) · [ ] `jury.rs` (26) · [ ] `groups.rs` (27, after the access-check move)
 
 ## P4 · API shape (breaking, batch into one release)
 
