@@ -35,6 +35,8 @@ const TOKEN_HEADER: &str = "x-setup-token";
 /// The token, the sessions it opened and where the token file goes.
 pub struct Access {
     token: String,
+    /// The token comes from `SETUP_TOKEN`: it is never logged or written.
+    fixed: bool,
     base_url: Option<Url>,
     token_file: PathBuf,
     sessions: Mutex<HashMap<String, Instant>>,
@@ -52,8 +54,22 @@ impl Access {
     /// goes next to `config_path`.
     #[must_use]
     pub fn new(base_url: Option<Url>, config_path: &Path) -> Arc<Self> {
+        Self::with_fixed_token(base_url, config_path, None)
+    }
+
+    /// Like [`Access::new`], but `fixed` (the `SETUP_TOKEN` setting) is the
+    /// token if it isn't blank. A fixed token is never logged and never
+    /// written to the token file, which only says where the token comes from.
+    #[must_use]
+    pub fn with_fixed_token(
+        base_url: Option<Url>,
+        config_path: &Path,
+        fixed: Option<String>,
+    ) -> Arc<Self> {
+        let fixed = fixed.filter(|t| !t.trim().is_empty());
         Arc::new(Self {
-            token: random_secret(),
+            fixed: fixed.is_some(),
+            token: fixed.unwrap_or_else(random_secret),
             base_url,
             token_file: config_dir(Some(config_path)).join(TOKEN_FILE_NAME),
             sessions: Mutex::new(HashMap::new()),
@@ -71,9 +87,13 @@ impl Access {
     }
 
     /// What the file and the log show: the clickable setup URL if a base_url
-    /// is configured, otherwise only the bare token.
+    /// is configured, otherwise only the bare token. For a fixed token only
+    /// a note on where it comes from, never the token.
     #[must_use]
     pub fn token_line(&self) -> String {
+        if self.fixed {
+            return "The setup token is the value of SETUP_TOKEN.".to_string();
+        }
         match &self.base_url {
             Some(base) => format!(
                 "{}/setup?token={}",
@@ -105,6 +125,17 @@ impl Access {
     /// Logs the token and writes the token file; if that fails, the token is
     /// only in the log.
     pub fn announce(&self) {
+        if self.fixed {
+            // Only the note, in the log and in the file.
+            if let Err(e) = self.write_token_file() {
+                warn!(
+                    "Couldn't write the setup token file {}: {e}",
+                    self.token_file.display()
+                );
+            }
+            info!("{}", self.token_line());
+            return;
+        }
         match self.write_token_file() {
             Ok(()) => info!(
                 "Setup token: {} (also in {})",

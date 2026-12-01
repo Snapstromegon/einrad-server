@@ -128,6 +128,16 @@ relative path is relative to the directory the server runs in, like the `.env`.
 If the `.env` can't be written, the wizard shows the line to add by hand.
 A configured database skips the step. The deploy sets `DATABASE_URL` itself.
 
+First-run setup is unlocked by a setup token, which is random and logged on
+every start by default (and written to `einrad-server-setup-token.txt`). For a
+scripted first run, or a public instance whose log must not hold it, set
+`--setup-token` / `SETUP_TOKEN` (CLI or environment only, not in the config
+file, which could end up in backups): that value is then the token, for the
+database step and the setup alike. It is never logged and never written to the
+token file, which only says that the token comes from `SETUP_TOKEN`. A blank
+value counts as unset; there is no minimum length, so choose a long random one.
+Prefer the environment variable: a command line flag is visible in the process list.
+
 The SMTP settings are required: the server doesn't start normally without them
 and names what is missing. There are no built-in secrets. The `jwt_secret`
 (`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database

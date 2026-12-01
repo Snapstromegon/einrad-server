@@ -65,6 +65,10 @@ pub struct CliArgs {
     pub data: Option<PathBuf>,
     #[clap(long, env = "JWT_SECRET")]
     pub jwt_secret: Option<String>,
+    /// A fixed first-run setup token instead of a generated one (ADR 0011).
+    /// Never logged or written to the token file; not a config file setting.
+    #[clap(long, env = "SETUP_TOKEN")]
+    pub setup_token: Option<String>,
     /// JSON object with `name`, `email` and `password`.
     #[clap(long, env = "ADMIN")]
     pub admin: Option<AdminConfig>,
@@ -96,6 +100,7 @@ impl std::fmt::Debug for CliArgs {
             .field("db", &self.db)
             .field("data", &self.data)
             .field("jwt_secret", &Redacted(&self.jwt_secret))
+            .field("setup_token", &Redacted(&self.setup_token))
             .field("admin", &self.admin)
             .field("insecure_cookies", &self.insecure_cookies)
             .field("reload_db_token", &Redacted(&self.reload_db_token))
@@ -1196,7 +1201,7 @@ impl std::fmt::Debug for Settings {
 /// What the server needs before it knows whether the system config is
 /// complete: where to listen, which database to open and the configured
 /// base URL. First-run setup runs on these (see `crate::setup`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Bootstrap {
     /// The base URL from CLI, environment or file; `None` if none is set,
     /// unlike [`Settings::base_url`], which falls back to the local default.
@@ -1207,6 +1212,22 @@ pub struct Bootstrap {
     /// asks for the path (ADR 0028).
     pub database_url: Option<String>,
     pub data_path: PathBuf,
+    /// The fixed setup token from `SETUP_TOKEN`; `None` if unset or blank,
+    /// then a random one is generated. CLI and environment only.
+    pub setup_token: Option<String>,
+}
+
+// No derive: the setup token must never be printed.
+impl std::fmt::Debug for Bootstrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Bootstrap")
+            .field("configured_base_url", &self.configured_base_url)
+            .field("http_address", &self.http_address)
+            .field("database_url", &self.database_url)
+            .field("data_path", &self.data_path)
+            .field("setup_token", &Redacted(&self.setup_token))
+            .finish()
+    }
 }
 
 impl Bootstrap {
@@ -1231,6 +1252,7 @@ impl Bootstrap {
                 .clone()
                 .or_else(|| file.server.data_path.clone())
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_PATH)),
+            setup_token: non_blank(cli.setup_token.clone()),
         }
     }
 }

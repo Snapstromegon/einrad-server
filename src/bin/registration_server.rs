@@ -57,11 +57,12 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
             .as_deref()
             .unwrap_or(std::path::Path::new(DEFAULT_CONFIG_PATH)),
     ));
-    let access = Access::new(
+    let access = Access::with_fixed_token(
         bootstrap.configured_base_url.clone(),
         cli.config
             .as_deref()
             .unwrap_or(std::path::Path::new(DEFAULT_CONFIG_PATH)),
+        bootstrap.setup_token.clone(),
     );
 
     // Step 1 (ADR 0028): without a configured database the setup asks for its
