@@ -333,8 +333,16 @@ The set of a jury unit's categories that one jury judges; a unit has one by defa
 _Avoid_: Jury unit (the whole heat or final), Jury category (gone)
 
 **Seat** (Platz):
-A numbered place of a task in a Durchgang (T1.., P1.., A1..) at the physical jury table; every assignment occupies exactly one, and a seat can be empty. It is stored as the local number; in a Double jury the displayed number adds the Seat offset (T6). (ADR 0020, ADR 0027)
+A numbered place of a task in a Durchgang (T1.., P1.., A1..) at the physical jury table; every assignment occupies exactly one, and a seat can be empty. It is stored as the local number; in a Double jury the displayed number adds the Seat offset (T6). A **Reserve seat** is a seat of its own kind. (ADR 0020, ADR 0027, ADR 0029)
 _Avoid_: Slot, Position
+
+**Reserve seat** (Ersatzplatz):
+A place for a reserve judge, numbered apart from the regular seats of its task (Ersatz T1); the Jury lead plans a number of them per task and Durchgang (1 by default, 0 for none). A reserve is pulled onto a regular seat when its judge is **Absent**; an empty reserve seat is only a note, never a warning. (ADR 0029)
+_Avoid_: Substitute seat, Spare
+
+**Absent** (fehlt):
+An assignment the Jury lead marks as missing on the day: it stays as history but frees its seat and its judge, and is left out of the published plan and the warnings. An empty regular seat after an absence stays a warning. (ADR 0029)
+_Avoid_: No-show, Cancelled
 
 **Double jury** (Doppeljury):
 Two or more whole Jury sessions of the same planned day that the Jury lead links because their juries share one table and one set of seat numbers; a session is in at most one, and a judge sits in one session of it. It carries no timing. (ADR 0027)
