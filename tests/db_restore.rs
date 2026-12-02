@@ -410,7 +410,14 @@ async fn missing_songs_are_reported_and_missing_normalized_files_requeued() {
     let lost = app.add_single_act(&cookie, club, "Erika").await;
     let kept = app.add_single_act(&cookie, club, "Anna").await;
     set_song(&app, lost, &format!("{lost}.mp3"), "Verloren.mp3", None).await;
-    std::fs::write(app.data_path().join(format!("{kept}.mp3")), b"song").unwrap();
+    std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
+    std::fs::write(
+        app.data_path()
+            .join("songs/uploaded")
+            .join(format!("{kept}.mp3")),
+        b"song",
+    )
+    .unwrap();
     set_song(
         &app,
         kept,

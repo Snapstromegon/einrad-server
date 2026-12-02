@@ -18,7 +18,6 @@ use axum::{
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use tracing::instrument;
-use uuid::Uuid;
 
 use crate::http_server::{ClientError, HttpServerOptions, extractor::auth::Auth};
 
@@ -35,20 +34,7 @@ pub struct GetSongQuery {
 #[allow(dead_code)]
 pub struct SongBytes(Vec<u8>);
 
-/// A hyphenated UUID, the form the file names use.
-fn is_uuid(part: &str) -> bool {
-    part.len() == 36 && Uuid::parse_str(part).is_ok()
-}
-
-/// Whether `name` is a song file name (see the module docs).
-fn is_song_file_name(name: &str) -> bool {
-    let parts: Vec<&str> = name.split('.').collect();
-    match parts.as_slice() {
-        [act, "mp3" | "wav"] => is_uuid(act),
-        [act, version, "normalized", "mp3"] => is_uuid(act) && is_uuid(version),
-        _ => false,
-    }
-}
+use crate::song_files::is_song_file_name;
 
 /// Download a song file. Logged in users.
 ///
@@ -75,7 +61,8 @@ pub async fn get_song(
     if !is_song_file_name(&query.file) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let path: PathBuf = options.data_path.join(&query.file);
+    let path: PathBuf =
+        crate::song_files::dir_for(&options.data_path, &query.file).join(&query.file);
     match ServeFile::new(path).oneshot(request).await {
         Ok(response) => response.map(Body::new),
         Err(never) => match never {},

@@ -114,7 +114,7 @@ pub async fn get_act_song_download(
     if song_file.contains(['/', '\\']) || song_file.starts_with('.') {
         return Err(HttpError::NotFound);
     }
-    let path = options.data_path.join(&song_file);
+    let path = crate::song_files::uploaded_dir(&options.data_path).join(&song_file);
     if !path.is_file() {
         return Err(HttpError::NotFound);
     }
