@@ -35,6 +35,7 @@ pub mod rider_registration;
 pub mod roles;
 pub mod seed;
 pub mod setup;
+pub mod song_files;
 pub mod startup;
 pub mod system_settings;
 pub mod system_status;

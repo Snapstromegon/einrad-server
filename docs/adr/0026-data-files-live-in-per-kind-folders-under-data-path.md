@@ -10,6 +10,6 @@ Files under `data_path` are sorted into one folder per kind: `songs/uploaded`, `
 
 **Startup creates `photos/original` and `photos/resized` if missing**, so an existing data folder needs no manual step.
 
-**Songs move later.** Songs still sit directly in `data_path` and move into `songs/uploaded` and `songs/normalized` in a separate issue, with a migration of the stored names. This ADR only fixes the target layout.
+**Songs moved in #449.** At startup the server creates the song folders and moves songs that still sit flat in `data_path` into them: files the database references or that match the song naming patterns, idempotent, never overwriting. Other files stay and are logged. The stored names did not change.
 
 **No storage interface per kind is built yet.** A trait per kind would be speculative while there is only the local disk. The bare-name rule is what keeps that door open; the interface is added when a second engine is actually needed.

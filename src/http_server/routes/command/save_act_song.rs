@@ -152,7 +152,7 @@ pub async fn save_act_song(
 
     let save_file_name = format!("{}.mp3", query.act_id);
 
-    let path = http_options.data_path.join(&save_file_name);
+    let path = crate::song_files::uploaded_dir(&http_options.data_path).join(&save_file_name);
     // A body over the request limit fails here, as 413.
     let data = entry
         .bytes()
@@ -200,7 +200,10 @@ pub async fn save_act_song(
     .execute(&db)
     .await?;
     if let Some(previous) = previous_normalized {
-        normalize::remove_file(&http_options.data_path.join(previous)).await;
+        normalize::remove_file(
+            &crate::song_files::normalized_dir(&http_options.data_path).join(previous),
+        )
+        .await;
     }
     normalize::spawn(
         reloadable_db,

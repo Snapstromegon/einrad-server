@@ -212,7 +212,11 @@ pub async fn missing_songs(
     };
     Ok(rows
         .into_iter()
-        .filter(|(.., song_file)| !data_path.join(song_file).is_file())
+        .filter(|(.., song_file)| {
+            !crate::song_files::uploaded_dir(data_path)
+                .join(song_file)
+                .is_file()
+        })
         .map(
             |(act_id, name, club, song_file_name, song_file)| MissingSong {
                 act_id,

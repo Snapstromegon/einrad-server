@@ -865,10 +865,11 @@ impl DemoData {
                         None => (tone_wav(220.0 + 55.0 * (index % 8) as f64, 5), "wav".into()),
                     };
                     let file = format!("{act_id}.{extension}");
-                    std::fs::create_dir_all(data_path).map_err(|e| {
-                        format!("Couldn't create data path {}: {e}", data_path.display())
+                    let dir = crate::song_files::uploaded_dir(data_path);
+                    std::fs::create_dir_all(&dir).map_err(|e| {
+                        format!("Couldn't create song folder {}: {e}", dir.display())
                     })?;
-                    std::fs::write(data_path.join(&file), content)
+                    std::fs::write(dir.join(&file), content)
                         .map_err(|e| format!("Couldn't write song {file}: {e}"))?;
                     let name = song.clone().unwrap_or_else(|| {
                         source
@@ -1208,7 +1209,10 @@ mod tests {
                 .unwrap();
         assert!(!songs.is_empty());
         for song in songs {
-            assert!(data_path.join(&song).exists(), "{song}");
+            assert!(
+                data_path.join("songs/uploaded").join(&song).exists(),
+                "{song}"
+            );
         }
         std::fs::remove_dir_all(data_path).unwrap();
     }
@@ -1561,7 +1565,10 @@ mod tests {
                 .await
                 .unwrap();
         assert!(file.ends_with(".mp3"), "{file}");
-        assert_eq!(std::fs::read(data_path.join(file)).unwrap(), b"cached song");
+        assert_eq!(
+            std::fs::read(data_path.join("songs/uploaded").join(file)).unwrap(),
+            b"cached song"
+        );
         std::fs::remove_dir_all(data_path).unwrap();
         std::fs::remove_dir_all(cache).unwrap();
     }
