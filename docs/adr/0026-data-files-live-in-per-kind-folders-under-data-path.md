@@ -4,6 +4,8 @@ Files under `data_path` are sorted into one folder per kind: `songs/uploaded`, `
 
 **The database stores bare file names; the folder follows from the kind.** A song's original is a name in `songs/uploaded`, its normalized copy a name in `songs/normalized`. Because no path is stored, a folder, or later a storage engine per kind (S3, files embedded in the database), can change without a database migration.
 
+**`video_forms`** holds the application form PDFs an admin uploads for the video qualification (ADR 0030); startup creates it.
+
 **The subfolders are fixed, not configurable.** Only `data_path` is a setting. An operator who wants a kind on another disk mounts or symlinks that folder.
 
 **`photos/resized` is a cache.** It can always be rebuilt from `photos/original` and may be deleted at any time. The same holds for `songs/normalized`, which is rebuilt from `songs/uploaded`. Backups therefore need to cover only `songs/uploaded` and `photos/original` and can skip the caches.
