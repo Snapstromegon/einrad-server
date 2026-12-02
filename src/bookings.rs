@@ -277,56 +277,6 @@ impl BookingLogEntry {
     }
 }
 
-/// The payment log, newest first.
-pub async fn log<'e, E>(db: E) -> Result<Vec<BookingLogEntry>, sqlx::Error>
-where
-    E: sqlx::Executor<'e, Database = Sqlite>,
-{
-    let rows = sqlx::query!(
-        r#"
-        SELECT
-            booking_id as "booking_id: BookingId",
-            at as "at: OffsetDateTime",
-            user_id as "user_id: UserId",
-            user_name,
-            roles,
-            action as "action: BookingAction",
-            before,
-            after,
-            waiver
-        FROM booking_log
-        ORDER BY id DESC
-        "#
-    )
-    .fetch_all(db)
-    .await?;
-    let decode = |e: serde_json::Error| sqlx::Error::Decode(e.into());
-    let booking = |json: Option<String>| {
-        json.map(|json| serde_json::from_str::<Booking>(&json))
-            .transpose()
-            .map_err(decode)
-    };
-    rows.into_iter()
-        .map(|row| {
-            Ok(BookingLogEntry {
-                booking_id: row.booking_id,
-                at: row.at,
-                user_id: row.user_id,
-                user_name: row.user_name,
-                roles: serde_json::from_str(&row.roles).map_err(decode)?,
-                action: row.action,
-                before: booking(row.before)?,
-                after: booking(row.after)?,
-                waiver: row
-                    .waiver
-                    .map(|json| serde_json::from_str::<FeeWaiver>(&json))
-                    .transpose()
-                    .map_err(decode)?,
-            })
-        })
-        .collect()
-}
-
 /// What every club has paid: the sum of its payments. Clubs without payments
 /// are missing.
 pub async fn paid_by_club<'e, E>(db: E) -> sqlx::Result<HashMap<ClubId, f64>>
@@ -358,25 +308,6 @@ pub struct Payment {
     #[serde(with = "iso_date")]
     pub date: Date,
     pub note: String,
-}
-
-/// The payments of `club_id`, oldest first.
-pub async fn payments_of_club<'e, E>(db: E, club_id: ClubId) -> sqlx::Result<Vec<Payment>>
-where
-    E: sqlx::Executor<'e, Database = Sqlite>,
-{
-    sqlx::query_as!(
-        Payment,
-        r#"
-        SELECT id as "id!: BookingId", amount, date as "date: Date", note
-        FROM bookings
-        WHERE club_id = ?
-        ORDER BY date, rowid
-        "#,
-        club_id
-    )
-    .fetch_all(db)
-    .await
 }
 
 #[cfg(test)]
