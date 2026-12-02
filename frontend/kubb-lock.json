@@ -1,0 +1,669 @@
+{
+  "lockfileVersion": 1,
+  "inputs": {
+    "src/ts/gen": {
+      "hash": "a56c2cb05515a3f12e78d5a551b0caecd624e1c68e27abe68c10806fb3a9bf3f",
+      "sources": [
+        "../openapi.json"
+      ]
+    }
+  },
+  "files": {
+    "src/ts/gen/.kubb/auth.ts": {
+      "source": "5a9f613ef5bbef0606396a92a0b95daf125e7f5330a01d3652c9cb2b5dd8a1c9",
+      "output": "5c6028d46a485a3879bfb45bb16a3b9ff98b2a7f59e3fa1917542562a0425b34"
+    },
+    "src/ts/gen/.kubb/client.ts": {
+      "source": "a48d2214ef8327e01efbb51205a40cdf161c14a6ae78eaa23e2d544fc04e67df",
+      "output": "35b92cb9dd36a62a508479b72da73b6dcf71583696486fa804c01f3b77bd5e25"
+    },
+    "src/ts/gen/.kubb/config.ts": {
+      "source": "14ce1bb74912ec8363ecd2c8c53c91751b59f5408c107e8ad4d3998ec58a5a22",
+      "output": "1aea82dfbc631b2026f0d025f1600ce574b34196d9c6a5e6847dc545385a21d7"
+    },
+    "src/ts/gen/.kubb/core.ts": {
+      "source": "068d1e0bd459d94fd52e96a8d9306169ccbd6b5f89ed696af8ea070a0d4610e0",
+      "output": "e605c7af250c03c13c57adf52b601acf96de72463b33d7f8fca0c88902af638d"
+    },
+    "src/ts/gen/.kubb/mediaTypes.ts": {
+      "source": "ed4fdd9e186fd29aec0cc3593907b3078ee272ab2e2359fa541353df5b200fb8",
+      "output": "9f8a79be36149d25306b1826e4d63a286120cd01738df97c9de6a7126e45be1c"
+    },
+    "src/ts/gen/.kubb/retry.ts": {
+      "source": "be0328b82225593af47ba7bced5f6689b346cdbd3201187c830df6749fafeee0",
+      "output": "d254e8dd621ac53233cb1c41fa0c1b17cc7276e8756437a4d313cc123ba0f2b4"
+    },
+    "src/ts/gen/.kubb/serializers.ts": {
+      "source": "cadd8471b1434c93978ae30987f3115be4d78b7d33a031cea9a71305b0baf2dd",
+      "output": "5efa7d998d67f19662c72c12fdeff527231133f0cbebdea8050df3de7f1c245e"
+    },
+    "src/ts/gen/.kubb/serializers/path.ts": {
+      "source": "a4b22f7235c3d86fe456a1c22b9c1bb498a550ee365c7485e4ee5edb950b0a86",
+      "output": "ce589bf98bc43a94632bea3f2f43e8db650ffcda2e6e2fa33d6a1415d677a020"
+    },
+    "src/ts/gen/.kubb/serializers/query.ts": {
+      "source": "51854b1abd847bd77f1554ff7015ee6b636ffe03bb0f3629cb715b9caa500d27",
+      "output": "ca92fba814bc63ce7331c5a3cfba01cd987b46c22f70c849d60a710a7d8f859a"
+    },
+    "src/ts/gen/.kubb/standardSchema.ts": {
+      "source": "54dc00c98eff1279aae087236d94e8389737176a3b655d0548ca58f90b20ddda",
+      "output": "ad30140d6ca9f564ef43d83ab2a03b797e3b1b173c403b62bd31a0b180123f95"
+    },
+    "src/ts/gen/.kubb/types.ts": {
+      "source": "891dfeeb58f7be2e71ba890e2fade7cb229a883f655dbede0025312bdd881ba9",
+      "output": "d9307fe692e55bedc7961c48638c99e27f97e72e74e7e40519d0d4cec261c17d"
+    },
+    "src/ts/gen/clients/addCategory.ts": {
+      "source": "cc93a05d6bb68920d169c4612e4e4f3a42100830231a3f05f6587c8a105cff9c",
+      "output": "fbd5bee447c904c58cc1e9e34c58d399526bee5718abe75c3c6817e012d905b7"
+    },
+    "src/ts/gen/clients/addClubJudge.ts": {
+      "source": "2f4cf6e2d4821d1141fdb445f5d0de2187d95c4a86a37ce0514bf260c2f802a8",
+      "output": "cc79cbf57a207580789b07274e7cb8246dfdfe1893422acad2da5a638116631e"
+    },
+    "src/ts/gen/clients/addFinal.ts": {
+      "source": "2997c5c885f0166dfa5376b240800de03aab6f73dbcb9def082ed0c236b885a7",
+      "output": "16af497f5e8d960e0f7252cf617de601c3122e10db9d71a823446a4489ee99d8"
+    },
+    "src/ts/gen/clients/addHeat.ts": {
+      "source": "47498b8813dd1d17c4a86321727cc156ebfcbbfb2154ad8325015368726b0d95",
+      "output": "230b69ce2479353c88b09b775c1bc0b20dad2d347afde59bfc22608ab87a5d30"
+    },
+    "src/ts/gen/clients/addRider.ts": {
+      "source": "2f4b31824decc6d1776255781610f66e84c6598cffe062ffd0ff21c94036d663",
+      "output": "dbc724173a0f467ca1044ffd32609edbc186ac36a9e0cf3e0076b2135dbfa1df"
+    },
+    "src/ts/gen/clients/addSponsor.ts": {
+      "source": "c905f33ad894d5595a54746840b4dc279f79a6906c4dbf3c3abde2336b2a0c2a",
+      "output": "6d4e0630a226474f49f4fd4540450d284878026f66e0d646a6230fff18d8cb59"
+    },
+    "src/ts/gen/clients/addTimeplanEntry.ts": {
+      "source": "09b51e1a38585de0367b79636f72a6ba474c266c99cb998d07edb37d474aa90e",
+      "output": "c3a6843a9bbbc21bb2ead1c1a81bb99039ba7bd524b83e6d4e50473963488e0d"
+    },
+    "src/ts/gen/clients/assignJudge.ts": {
+      "source": "0c74f5dfc5a92620e5ace581c7796ea15efd85885abd40c8b934e03ebb3cc940",
+      "output": "091788539cc11fef97cda112ee081bccfc142e957ffd838bfadb8085fa75e89a"
+    },
+    "src/ts/gen/clients/checkDbBackup.ts": {
+      "source": "f09001ee3d6c8b43e35a20ce0633fb3667f2e2780ded47317916c50179bff414",
+      "output": "e24925172afceba316c1290a22709702651488407507909c4d78af9fd9f9c024"
+    },
+    "src/ts/gen/clients/clearActSong.ts": {
+      "source": "dde1b0084d779a44c422a79a07ca223ccfb1c9ca7cef0888ddc25cd6e3211bba",
+      "output": "dac78a6d5d3240160defc8233851f98ea43aa1b754ef7f3849f7e8ac295a70a6"
+    },
+    "src/ts/gen/clients/createBooking.ts": {
+      "source": "bec7984ae7d7499315466defca876501b39a426b237acc26e47729fd656b7f9b",
+      "output": "75368e9c10cdf8c04519151a58744ffa705edfbcdc7d0fe26c5eca991dd94659"
+    },
+    "src/ts/gen/clients/createClub.ts": {
+      "source": "71d6bef8b12afe2dc229106b1b58756b92f5496e6a910c10f6d47ddbd15cc33b",
+      "output": "a13c73897dc2ed6e25a023efc8da1f17b61d1336b2ad80a2c397822f62060ab5"
+    },
+    "src/ts/gen/clients/createClubGroup.ts": {
+      "source": "dfcd91636a64417010f8e39ef5dc9c735518cde7c2d5c96b1b0685157931adeb",
+      "output": "7d9035752f029013042b611d300fe2708081bdc3bd92b14bae6f75efa6dac7e1"
+    },
+    "src/ts/gen/clients/createCompetition.ts": {
+      "source": "287ceca9e1dd3a28e16c38160027d8f22ac49c5db6b34f99d0b652220b8e670b",
+      "output": "34783cef5dfc2de8bfeef8e60ec1780f57e6bc01adaa3a341af53f8fac47d5e3"
+    },
+    "src/ts/gen/clients/createDbBackup.ts": {
+      "source": "83dd68094fc2c9f0f1b416ff0b0cf068839bf10d63ba8d46dbe3c9ca461514b9",
+      "output": "dfdb03898cb1037d4176ce7ed21feb0e7d8aea6cc83eb08191dd8b63cabed067"
+    },
+    "src/ts/gen/clients/deleteBooking.ts": {
+      "source": "a23ded3d82214f0f53ef5cdfd87cf9d234b254067b1633a429cf941340ce6d48",
+      "output": "2257bc3e04f1c925abb657468d079343714f8700479114e6e53a9425f91a8c86"
+    },
+    "src/ts/gen/clients/deleteCategory.ts": {
+      "source": "ee405b2e643162cbbfdb57dac06ed88ac386939f8c685ef4f7e382c4d9632077",
+      "output": "b5fcfa395836ec1f4b608355f5aa3134a820927a00d043e2e4f5b90ee58c87e5"
+    },
+    "src/ts/gen/clients/deleteClubGroup.ts": {
+      "source": "51efb94921318276b99be866a623c709b3895dfbc5042b7448dc180b23ed4ac0",
+      "output": "ca901e814f138d495d80c46ff5ee47dd7cc58384c6f83f01dbc4c057a286206f"
+    },
+    "src/ts/gen/clients/deleteClubJudge.ts": {
+      "source": "8fa172911127c7552df6a1d1879a4272e8f47e0cf45085862442866ce364c08d",
+      "output": "17e0df3aa808dab6865f537c2d53b5b6cdad221b8101f3032e3ce2e985efaba3"
+    },
+    "src/ts/gen/clients/deleteDbBackups.ts": {
+      "source": "720fa4909337d69cac147db8fc8b9b62fb2c921141506a65746fd4b1d41efea3",
+      "output": "93f43ae8225b0aeba63ffba566a33bbfb482ebc2073c827cbebadcbefe572900"
+    },
+    "src/ts/gen/clients/deleteFinal.ts": {
+      "source": "d2ee6641b6c193ccd37e8900cb452746cfdd11c14012b5b3a6f54eeb62702583",
+      "output": "0f3ef0019ed72c8573675418e91136fbea5fee1575cdb624b62d59c99c7a2259"
+    },
+    "src/ts/gen/clients/deleteHeat.ts": {
+      "source": "50d056a71f8f0664c18ede11a750d43a4c40e321150e610e0653418caf011c98",
+      "output": "fb466b83564aed5caca67225d25a49bb83bf7c97035e23375115d0ce183ba00d"
+    },
+    "src/ts/gen/clients/deleteNextcloudProfile.ts": {
+      "source": "25ecfd1cba3b34583570c48c31cd82e2f3c4d0a43f9ec3ce45c2fe9bdf7c6768",
+      "output": "8b24e6581d7789bd27b8c91a621921cfdfb5b93c6d172bb44d9117d57c3bdcb0"
+    },
+    "src/ts/gen/clients/deleteRider.ts": {
+      "source": "03841afffb74eeaaec055c6bf43cbb6707a2f520cf9671ff7e847a5f09e55a8b",
+      "output": "4889d5f64e1d417b0bb7441043c2f24d33fb288781e86550feca6c3aadbcdeaa"
+    },
+    "src/ts/gen/clients/deleteTimeplanEntry.ts": {
+      "source": "9328d06ada9a5c628d8457f4cae0ccd3a54ac80288ef97a7b6f81bd3f2cd6b2c",
+      "output": "c2c122ecd0d10b92413823cce1b36012533a02540e6955315a4e344b290f270b"
+    },
+    "src/ts/gen/clients/deleteVideoShareRoot.ts": {
+      "source": "8eb8ece797cdb2291534ae748db1e9a590bfb89c6d0cac2f09e1aed4b5693ff9",
+      "output": "360ce064c6c2f77dee900ff6b1f4848d39b4ce207d3c9c04fa95dadd8d6cac83"
+    },
+    "src/ts/gen/clients/dissolvePair.ts": {
+      "source": "8a111bc344d08afa92ffd9db21b2baed7c260d6a4cf947223d24437953649816",
+      "output": "c6086f9d2c2acea3eb5893cce3a585e15e4c3d83ab091b67357034eacd23d05d"
+    },
+    "src/ts/gen/clients/editBooking.ts": {
+      "source": "67591ee0deca7e1fdcdb2c9e1a6eadfa7c48e94491ef312dbda484b9fcf65dcc",
+      "output": "dc3652de709ffb6e6fa814e4c1bf8ba015c2d0e33b8db565944c633238b58eee"
+    },
+    "src/ts/gen/clients/editCategory.ts": {
+      "source": "b60d56baf93372e2baa14e22a64b841f3ec9918735f3277e31b27e6a1a940738",
+      "output": "f60a7cd3a2e5a3026190629a7d1a907afecff77ea6834bbc917af3982330bbf6"
+    },
+    "src/ts/gen/clients/editClubAct.ts": {
+      "source": "a4cfc15f48ccb4df87daf7259818157478b840103d09df23796b98978aadffca",
+      "output": "6672d1c84b4b0149b8c38a1cd31c53483997eeeb7816b1ed90cf74fabbd02134"
+    },
+    "src/ts/gen/clients/editClubJudge.ts": {
+      "source": "26ea4b4577a14be7f0f78ba710d5b17505f0c2af512bd0cceec546ece399ef53",
+      "output": "06118c54e37e97a9446d021837c195d33a92e09abc5634c875d4ceb479afdda0"
+    },
+    "src/ts/gen/clients/editCompetition.ts": {
+      "source": "06a5c69199c4e1adf5622953b262a6e583af9e40a6c2167e84502dff05e15877",
+      "output": "00f568a6146854d262a057daf7e21d1bfbe6e7b81bf802755a20d6fdf6669f3a"
+    },
+    "src/ts/gen/clients/editFinal.ts": {
+      "source": "446042fd671ae6bf6f4ca1f19285fc55e5349d7bf1f8a433063c02f4d425d53f",
+      "output": "7bebf8586dc206d7c83313baf41d25852b05f7d082ec053b7ba5284e84a4e4e4"
+    },
+    "src/ts/gen/clients/editHeat.ts": {
+      "source": "5e970aa0121f4591f16757c7ea11fbc0d27c4fc4c54591bebf493f616f3cea70",
+      "output": "716fe83431ed18a2b53c75ebede0b0155d3ed7947da1767e0d568dea6a48ca31"
+    },
+    "src/ts/gen/clients/editJurySession.ts": {
+      "source": "fc3fec7062417c5e90a903312608ad832c979b1d131b5a63d3e63e0d30306f06",
+      "output": "920a5d3c72a42b5d2b1ac40bd20db3ae1f7eed2038254c3c4014b53dc00684f4"
+    },
+    "src/ts/gen/clients/editJuryUnit.ts": {
+      "source": "d2b10893404f8afbfdee59ac6a4920f72efa2929e49c9867d87e35702da63ab5",
+      "output": "34bc416bf9c483f044b86fda3ea49cf61d7be33d3468cd5d3ff1d87c653620df"
+    },
+    "src/ts/gen/clients/editRider.ts": {
+      "source": "07562df969f8106baa9ef328c976fac376c42c9acb35e89188f292a71b68a984",
+      "output": "d7a412ff621792058e64637de632073650a345d4d6a94e0b870702dcad67b9a3"
+    },
+    "src/ts/gen/clients/editTimeplanEntry.ts": {
+      "source": "71fed3cd156258330d5478488a37966eced8f704ec200405836b0fbf8d59a34c",
+      "output": "35e2e7cd9393a4006f52a8905a033afee5fdf0d4f5be64e90576d7bc2a67913c"
+    },
+    "src/ts/gen/clients/editVideoQualificationSettings.ts": {
+      "source": "79203f22e5041e49953cddd23c49953917b4bce1f7cb9e5d87338133d1b284ac",
+      "output": "f2ffa8381b9d0186901ab84754b059f0331ee57bd67a0f320a795a1c08b2441d"
+    },
+    "src/ts/gen/clients/exportCompetition.ts": {
+      "source": "963211ea47f9b8dc03265938ae828396834d20b64d0f9e1c1d371836be33e8d3",
+      "output": "8089fe5e32f2fc1ce48c278adba31732776cd8704abf3e398993957e677ab52e"
+    },
+    "src/ts/gen/clients/getAct.ts": {
+      "source": "e6e213a16be3b60e9c25fcccb8e84b667cab8f23dea21a7a901945d901731c94",
+      "output": "7eb81602aab8824cb7414845d1473106319fbc59c5b3ba008198362142a42571"
+    },
+    "src/ts/gen/clients/getActSongDownload.ts": {
+      "source": "1b22e5fbc8ae4331ceba4582c67d4478439943e7196923809685a729eabd7ee4",
+      "output": "7271d8e04fb6f54bf6367bdbca7fc2462c844dde860d07eb0d1807902ee0197b"
+    },
+    "src/ts/gen/clients/getClub.ts": {
+      "source": "a48d8621d95f243899ee922d79aaa85465b449064399fe886b1d0f2e8d434eb5",
+      "output": "0b7b2835e46afb89e9171abadb4c80e8115c7053c54c74e696f8ec293980769b"
+    },
+    "src/ts/gen/clients/getClubMailOptions.ts": {
+      "source": "fb396bad150d211c165b1576b7dc9df3ce3dc9a88993f7e48f227ff3ecdc8090",
+      "output": "88a25cb467f85a86616dbf65a2f4123dca4f23a11067261069e3c1e808550074"
+    },
+    "src/ts/gen/clients/getCompetitionImages.ts": {
+      "source": "f8663641152f58d8214f7840d9db73b8344a6be59ceacaf574912384ce791987",
+      "output": "e2a57cb82a4e5340b7a938cf277bcb8b28908f27d21e0fad36ce054d3a667d5b"
+    },
+    "src/ts/gen/clients/getCompetitionSettings.ts": {
+      "source": "7a44d14710f0392a5b989b636b79fa61f5f345040c26ec3668ba00a3a962f0a0",
+      "output": "d2ff77af58806a56a3fc0d4af04b2fdc8a9e44f88b02c6a7241328ae2e170147"
+    },
+    "src/ts/gen/clients/getPhotos.ts": {
+      "source": "e2162d65eff7c3a021f69ba2db9cf76b3530e741b8811f4e1bee383dba298052",
+      "output": "41053301e4e9ac34936e4bd1427f26025718f6c5a2264ba7642db83e612fb243"
+    },
+    "src/ts/gen/clients/getPlayback.ts": {
+      "source": "f877d7ed63f1c3d0f1b5f58e6ecec50b3f03de995fc1bac136aee50ea7fadb82",
+      "output": "238c4a5db0e94a5facec6d332c49bd337ea8e645280049ffb6754800625490b0"
+    },
+    "src/ts/gen/clients/getRiderDeleteImpact.ts": {
+      "source": "6cb90b9ebc95dee9269392d3d233c3d646837582f3c2f25194cf185e0d8e438a",
+      "output": "5665e0c11c69bdc6dacd4b17b0669f1a9390210fdc1ded94a4320566b60c1271"
+    },
+    "src/ts/gen/clients/getSong.ts": {
+      "source": "9931a904b15c0bb76220df54e52f9669897aa5d96d82210e60292b4bf6cd7353",
+      "output": "655abd8537332a610f489e6459a6e7aada9743fa3013f83ba0cdefb202d8b4de"
+    },
+    "src/ts/gen/clients/getStartlistCsv.ts": {
+      "source": "13056f2e50341cc9689f6b68c48dcfc45ff2a35d6a98c3582d7e8a619a236dd0",
+      "output": "44f0a36de5361ab2cac1e2510685689fb46b7b7f641d19c28516e43d4992353e"
+    },
+    "src/ts/gen/clients/getStructure.ts": {
+      "source": "10208708423cb212f99091a33451f4a94d56afd02189abe2b969e1f050637ca3",
+      "output": "1a08a3dd099426ca8474eb13e53fb73034a23ec93958f739d589ca6b8dc22046"
+    },
+    "src/ts/gen/clients/getSystemStatus.ts": {
+      "source": "5406285f4b10f8eb9421458fd69d5513e01f27a475df3535a24b520b4e975666",
+      "output": "6cbf36bc66b7596335b072dc66655485e0a07e79f1e8d12b0b274c4c0158b001"
+    },
+    "src/ts/gen/clients/getVideoQualificationSettings.ts": {
+      "source": "570133ad8143014a974be15c18778b07f00d4751e42c96fc5f350e700c057086",
+      "output": "9092f4b320f4a3084c60991913c897f528116e73a52ee2923b4acc911e7bfe82"
+    },
+    "src/ts/gen/clients/importCompetition.ts": {
+      "source": "d8ece7ab5c0340e40db0e4532b861a51f9fbfa0b44a73666b6fab5d898ee951f",
+      "output": "f9920de7443ab917ea0cbfe89d180b144be341dfd9a9f99555a0ce64d89f4d55"
+    },
+    "src/ts/gen/clients/index.ts": {
+      "source": "ba1955ac246ad8b79ec2a055dd710128dbdab3a7ba8e8798b3fc1abdab2712a2",
+      "output": "7dd9a35e888ff2deab8c8628c3d87cab4e334a777e9480177609d3eedb23ac16"
+    },
+    "src/ts/gen/clients/juryplan.ts": {
+      "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
+      "output": "e6f0049bc3b5167a155f1fca59d91ec490318582e0c936074c781b228480deb2"
+    },
+    "src/ts/gen/clients/leavePair.ts": {
+      "source": "149cb630827942677bdab504736cc1080005199fca5bce037df80ab3ed4d6c98",
+      "output": "7bd815957e81fd81cc973825e21f7502a90b008b6165f4de950b44072894d1a9"
+    },
+    "src/ts/gen/clients/linkPair.ts": {
+      "source": "e851625c78853b579e1ffd631252eb6a5d9546ee182dea1f0b8d4f19c2f89fb2",
+      "output": "47f878069cfa9fe8076e66b2afb4b0c6f91b58724887837851c19365d59bfcc1"
+    },
+    "src/ts/gen/clients/listActs.ts": {
+      "source": "ec3dad7b63163faca8a6200ca2f8fd97e6f48e12d145d77a1fc3ed85969f6f49",
+      "output": "a1f07c37707607569ade28f2bf4540ee779fbc3ae5efd2228c22f78946583416"
+    },
+    "src/ts/gen/clients/listBookingLog.ts": {
+      "source": "d727f7811bc8db4a8156fac4b2004a4dfac9b0310f3c5bae818100a2df5e4876",
+      "output": "705ce3568e32d37019586beadc78491757c38397727cbb32b556482d27031973"
+    },
+    "src/ts/gen/clients/listBookings.ts": {
+      "source": "61a26eabb9662437237fffc9e6abe2f03f7595b7d4b06ef9bbc9913d5ac31ca4",
+      "output": "e61733e714e24cb364e2b1174fb9c30af4868f6b2ad49502d542e860962ff3f8"
+    },
+    "src/ts/gen/clients/listCategories.ts": {
+      "source": "537b2771bc3738077f32861c852e5721d070146b614dad25c757289b81d8c7f8",
+      "output": "6e926c5ae89e3d4e6fc9ea9a229b28319b23dcdb1a7fc3722511b10696aff8a3"
+    },
+    "src/ts/gen/clients/listCheckIns.ts": {
+      "source": "1f061dc7ea9fb7dce37fe49fd6a4e3167f86f7b837e276097bcd482e33b541ab",
+      "output": "bafea326311da4295a2a7e40432f763965b31e6b169a767fb42b44e65166327d"
+    },
+    "src/ts/gen/clients/listClubActs.ts": {
+      "source": "da4e861d443fa26f6fd51618cc91cc4021e3a7ea4b719f97dcfc720495293fa0",
+      "output": "227d45ce412e0e635ac18a9900513a7b27fec59f0bfe4b29db182fbb852f479f"
+    },
+    "src/ts/gen/clients/listClubGroups.ts": {
+      "source": "6a0267c086f035448206ae860df35f02273640f94d372208386e4ad823345b35",
+      "output": "652d3be749d6e543212717e9a04f35506c9ef416d8fdab7c309493928c6e8ddc"
+    },
+    "src/ts/gen/clients/listClubJudges.ts": {
+      "source": "51dfe577dfa3dfc9385d24ff485263a393e972880344c4ee9ebed01d3950af23",
+      "output": "07569fa58dba04e0fefd13e76da44995d6310e274c66b66d44a287fcc28b7b19"
+    },
+    "src/ts/gen/clients/listClubMails.ts": {
+      "source": "ad4ba33a87768c1a0205c4bf8a23374ad306db75d1ffb705167d75b2cb6ac757",
+      "output": "0b4869a9a6d9d57965ff883db9fdfa947679986b6a3d2804eade45e48f363dac"
+    },
+    "src/ts/gen/clients/listClubPairRequests.ts": {
+      "source": "1aaf7373cc3ae66642763001386053ec2935747ebd89bd62cc7064cf1d673dcd",
+      "output": "bb6a461e5ce2880976113f8c1df33d8722a2f3a397d6abe96703e0b2db2f3387"
+    },
+    "src/ts/gen/clients/listClubRideConflicts.ts": {
+      "source": "ecbd108764fb1c7215a50a5700abcd5dbaa19f252a4ddfffeb24ab0983e05689",
+      "output": "498fbbceed820c644339bb42b97e3d4e02cbca24cb8bded022bc5f5f78f26629"
+    },
+    "src/ts/gen/clients/listClubRiders.ts": {
+      "source": "a46a63de19dbac3fc123cfdbe390da25878d116806279b02cbd0a4137692a4e1",
+      "output": "9a1d95e5e87e129ba81bbc68bd70ec4ebde585f46f0db77f83d3afb5f857824a"
+    },
+    "src/ts/gen/clients/listClubs.ts": {
+      "source": "43443c6a19c40ace21e67db7a1c74041289fe9c0c68b3f586eaea249e6e1ee3c",
+      "output": "54530c101db40e4d3a6ef866bc16d731f6d9a3ff1f5382e3c82b7cb36fee5813"
+    },
+    "src/ts/gen/clients/listDbBackups.ts": {
+      "source": "557c3bc06421675c926087b830aa7177dda426a90cd892f0e81877752c73a113",
+      "output": "70c4d50f5b428b71542f2c7cd5dea2af705dc796cac4acdfb01ae9d30d067571"
+    },
+    "src/ts/gen/clients/listFinals.ts": {
+      "source": "278d6ff9fb3b1f0a6e703e2ba9e0fb2830fe701e70a7d207727a182e7574e69e",
+      "output": "d1e9eb13c6a344305d5286ce042757e623a3f2dcd3cccf1be1c8c6d0f8d6e119"
+    },
+    "src/ts/gen/clients/listGroups.ts": {
+      "source": "bc6bc97240597968405641abb1c28bd442fe28b5246eb6a4a97f77fc06e80181",
+      "output": "2bd85919fe2a26dc7f13eaad245ad04c381e361169a47436b21f09e07e8683f1"
+    },
+    "src/ts/gen/clients/listHeats.ts": {
+      "source": "1d296230fac84befd72baacc9c5fa5ceb3bf03dfdcfd47364d9e7eb3a3027b9e",
+      "output": "1dd257ebc9131225e66c4a6b9ad7633162bbe0f7f5753298973c464cfc6419d2"
+    },
+    "src/ts/gen/clients/listJudges.ts": {
+      "source": "ad94001ccc446b3edba88c6abcdbbb7e1014c1afcb24831e51ceccea46986744",
+      "output": "f762b299c1304b00ea59ba103951f2dda42476ea4c965d3b697ba5e7bbd6f2d8"
+    },
+    "src/ts/gen/clients/listJuryPlan.ts": {
+      "source": "b74f990082986b7697205ca70373b3c7708c8449a54b143b6d99d16ed75ea19a",
+      "output": "5fccaebe4a85cf2d2aeaa753a6ee31b30c527ecbfca64f14b2afb230dcc7c0b3"
+    },
+    "src/ts/gen/clients/listJuryUnits.ts": {
+      "source": "f50e07a24005436ac608596d758875e4e3485ce7f42d93da337b3d5e45a32d60",
+      "output": "6fed269e5eff9935404fcbdd76394a9d36ac7f04da8298f17dded9a2455056f0"
+    },
+    "src/ts/gen/clients/listMissingSongs.ts": {
+      "source": "382afd3553c493084c6f929077aba8ad0dca28bbd44ec6c7062fa7fa5ae35113",
+      "output": "f2c5b53531f5b2f59d49220546bd8abe9499253766e6d1c9c8b3afc723addbf9"
+    },
+    "src/ts/gen/clients/listPairRequests.ts": {
+      "source": "4dae9a129d56d759c7a583e3301796c77a368b19a20f0b88bc993f5263fbdd7c",
+      "output": "73df83eb64258c0c3afd5e3d31b62537bfdd9ff240e9cecabda71812c1a45556"
+    },
+    "src/ts/gen/clients/listRiders.ts": {
+      "source": "909737bc201f8f36e1afe92e3e922504a5882e4eb18eb01936f5db37a4223f31",
+      "output": "025ec8f178a832f8ba0cc000fd23b45b01ea61381c1d369a37a8b199b45d5494"
+    },
+    "src/ts/gen/clients/listSponsors.ts": {
+      "source": "1c60123b3c88d2ed5101f3c28649aa1987dff6749c307cf74bb6c7b7f0d2969d",
+      "output": "1e2a452bf6c3bad9b5f1a71781292d9e48a09ac012d2cfc7a0e359b204babbaf"
+    },
+    "src/ts/gen/clients/listTimeplan.ts": {
+      "source": "512437a9e5f30bbdb793e023046fb189b5af092627d0b7332e6e0afdc4ab960e",
+      "output": "4414739ad0422d9ef82af4aa68186d96bed6d310e666b9c0455efa0975283ec7"
+    },
+    "src/ts/gen/clients/listUsers.ts": {
+      "source": "1d20b846ccebc35debe05ca6b7a30d592dee04f1fadbc20398610031be661cb6",
+      "output": "552fe7f3fc749cd6dfc84593dd48c2ca957aa6069b040ba7cf69106c8c1eef1e"
+    },
+    "src/ts/gen/clients/login.ts": {
+      "source": "fcec65d5d17f28296007912c407fc17d21c7fe2e42cedf0fabfa83d17abe6b03",
+      "output": "de04aaf16fd317921273c774f21048aa9032d0a21e429d59b9068bd64600b206"
+    },
+    "src/ts/gen/clients/logout.ts": {
+      "source": "ee124f0c4a21f47e00cd90e664515b19a4b5a706801b07e245d9f8c689e36ef3",
+      "output": "4de98da84d20f38db17a9b6159fea614235cae028e6d01991bb5ca4f27f789b0"
+    },
+    "src/ts/gen/clients/moveCategoryDown.ts": {
+      "source": "42953a83a64b8576e434cc170ec30303c3c653d056880df58a362895fad79569",
+      "output": "af46a1d426e78fc8d4352f5ef415c2227d211a06ae13da5d6c89f47b120afc57"
+    },
+    "src/ts/gen/clients/moveCategoryUp.ts": {
+      "source": "30b97493191fc81499ca03adfef62a859e3a0bc168ba434a9d167c069e3b411f",
+      "output": "ef384e3c0bbb81ece0dd51892f37f294f11a79dedeec4e068db3990650c4fd3c"
+    },
+    "src/ts/gen/clients/moveJudgeRegistrations.ts": {
+      "source": "e9b1ca48e08aefdde1bacfdcfc2e111d389c415116d1cb6e756b50ed01a20ed0",
+      "output": "572e8b88abe5be50a7b789d16a2c2efef7a9fb34251d09361e3968ce1865a675"
+    },
+    "src/ts/gen/clients/moveTimeplanDown.ts": {
+      "source": "21aa0827ebc06b20e19b5fa8f7cf9068b1644a30e3482c9f3768a37396d21e21",
+      "output": "15c04e20af2396a84f1f037fd1727f7d8a6590a59805f4aa918b7d66e3f5f707"
+    },
+    "src/ts/gen/clients/moveTimeplanUp.ts": {
+      "source": "d85429610408f694f05bef8544326455b080f809457bc7e079fac0973d96637c",
+      "output": "6936a3bc593f229ad9942760c69af122a6bc31d180bc6f6baa8948c750e54d47"
+    },
+    "src/ts/gen/clients/predictTimeplan.ts": {
+      "source": "5d80ad09dd982c78b20c1212e79b166092699ad234b94f18c7a66e6f23fa1efd",
+      "output": "62d59e47c913ef71136e8c7f22c09ce5ed2ba204d5bd15d8b98b1bdf7732a48f"
+    },
+    "src/ts/gen/clients/previewClubMail.ts": {
+      "source": "153badc8cdbb4d98d2fc1d3bcd0a3b6161da71e60126a9358f6a1ac95c173202",
+      "output": "77a429527088abac3511e0602f440f5ec9d8c72472045cce329ef2d934af7570"
+    },
+    "src/ts/gen/clients/previewCompetitionImport.ts": {
+      "source": "f7239cb029c5a8c52ed3c7c1aed403da5009f256f8fcc6f7655123336d884c2e",
+      "output": "b575b358fba31effb3b4fed761496728cd1986726ec51de0878472bf4df97897"
+    },
+    "src/ts/gen/clients/refreshImages.ts": {
+      "source": "d0bc91b71d4269564d8bc89bb6add9617992afe1fac846effcffa73e24b8d39d",
+      "output": "982e3ea89178562cdee2859ca5696582572d064c80e46b6eb8686c0bf3eee5d6"
+    },
+    "src/ts/gen/clients/register.ts": {
+      "source": "c5203d13804fe586cf4bc28856b6b2a57ac8f6e08517b68d6e3067266359b871",
+      "output": "081b2bd8341f2ad6425bdd697d12ee72fa9e3f7bb787dbfa24b183dc6759b485"
+    },
+    "src/ts/gen/clients/reloadDb.ts": {
+      "source": "8a3c4f8a78030e0b8e1652a63d0c44d830fffe7229db3756735e06755b7e699c",
+      "output": "23115f958b32a228d06e4ef3376ccf1e7f2fe0c2c232a6227370318014f02dd6"
+    },
+    "src/ts/gen/clients/removeBreakImage.ts": {
+      "source": "d9c691bfa28ec2f429af782925b8b532bc36446e77e3a2459e59b8cbb4632bdf",
+      "output": "50e3e7e4b85f1a48103e4845cec546b2db7882365036f9432980dc47dd74859a"
+    },
+    "src/ts/gen/clients/removeCompetitionLogo.ts": {
+      "source": "1167ee913fcc1a99d52d83e327f6e783c478bc71dc938648cf5e17b66f2cfe74",
+      "output": "42e80e57fa5cc517d39173523ecb9710da2ecf94fe9f2fe353a82c77e7b3fd9d"
+    },
+    "src/ts/gen/clients/removeSponsor.ts": {
+      "source": "3ce1539d455270f01c665ab4e646f22495d202c68acca4741d4ef0271f83590d",
+      "output": "35330d8367bee3f32781cda0cde356d108334974437f55a8586c968ba2f83c98"
+    },
+    "src/ts/gen/clients/renameClub.ts": {
+      "source": "2d489282de8469127890b0ff738206209a890c5fa9096b9d4cf90dffe24e406f",
+      "output": "59ed2aff30daf1fdce723f80580e79923d07a39b12a2d6284243ef2969a9aff8"
+    },
+    "src/ts/gen/clients/renameClubGroup.ts": {
+      "source": "a4df104b52eb25ae4e7a5de3d7226bab516f74e9706494a4ed8552f501726fef",
+      "output": "e68b2d877dd3b35aa23208da58a96dfff8312ee3404c33f7c4e8acd386d702f9"
+    },
+    "src/ts/gen/clients/reorderSponsors.ts": {
+      "source": "bb479c7a8adb5c3641182c313fd0f5df4a418a2b4cc041f19b7015473d2ae63e",
+      "output": "52e0677e57df4f45ae717249c2ff58569a78088a707ac44b488a493c6f67c346"
+    },
+    "src/ts/gen/clients/replaceActRider.ts": {
+      "source": "30f43315de12776b3fec9ae5aabf83ae5629891a7be28d85e310252d6eeb4407",
+      "output": "e9020215552ac67f05189dad905068a3539b9c3482be4fbda18cf9408f27b744"
+    },
+    "src/ts/gen/clients/requestPair.ts": {
+      "source": "2e5b26d64f735a951dfd3078aa1f04263433d51488b526adc3b1cd3f5ed37fc5",
+      "output": "d64f340c840d60838b0ed6a014141103a97809906986f50406909409a2e467f3"
+    },
+    "src/ts/gen/clients/requestPasswordReset.ts": {
+      "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
+      "output": "647cfa6de2cc231ee0c22a117cb97d8c3d9e037477b49e092dcd046f97cd8e38"
+    },
+    "src/ts/gen/clients/resendMailValidation.ts": {
+      "source": "b8b8093d38cb5cc8cbfc7cb3c3d649b09464356c783ff336179e148eba7cc7f8",
+      "output": "b1a1c93a3a972c87948cc398c08da2ec2db0ecd77577e6ae73071b262da02277"
+    },
+    "src/ts/gen/clients/resetBlockOrder.ts": {
+      "source": "a7dcf1f498c4b58a9bea4d704e25b8b9da6cf2a61c6d0c3da4fe5cfa3005d825",
+      "output": "a60360c8526151630bf41e4c33c29964860f3891e3e0e4f293f9eeed577febc0"
+    },
+    "src/ts/gen/clients/resetPassword.ts": {
+      "source": "f18d6fdea48b8f184a1f81635bee43154ce7aee377b70f1041e8c8def797b229",
+      "output": "330a2f34b3fde91ab4d5adffefcec843c8fdb1cd7a4fb24a9f41e22b65ad915c"
+    },
+    "src/ts/gen/clients/resolveUnmappedRegistration.ts": {
+      "source": "ebd385ed2bdf058f1420feb017353246a8c9b4071db605df5e6496057213cac8",
+      "output": "b3814dbaf9f228abb0e12eb3d575cfaf2453b3370255e853b2a5f49dafe7345c"
+    },
+    "src/ts/gen/clients/restoreDbBackup.ts": {
+      "source": "7769382cb888f92009aa9c7043ed7a56aec340d8c9932bcdbbeca8477cc0a06a",
+      "output": "32be618fdd420a124bb9c19ac7d42f370dd602137f1e0b3e1756193f7ab7e54a"
+    },
+    "src/ts/gen/clients/saveActSong.ts": {
+      "source": "f73a287987c76904eb65aab60966bc7fa4386ada4256469c9dd0c2754ceda294",
+      "output": "f5b26892d490b17debe75b1bf9927e73ce068684dc90f2e5e9dc1d673438a77a"
+    },
+    "src/ts/gen/clients/saveNextcloudProfile.ts": {
+      "source": "8f442ba4b33345942f3a9894a329ec5613a6cbf1cd0b330d0337dc3e4bbb6325",
+      "output": "24e7d8f1ace7ad30169df1e8276fb0a7b79aba4352dd9ea202cded0f1a846324"
+    },
+    "src/ts/gen/clients/saveVideoShareRoot.ts": {
+      "source": "6c3e2d6a9fbdf51fcfb9bb2659dd3fed320490e808ce067dd263bf010653abd8",
+      "output": "caf6c2cfbb993bf867e54eac7976bbc99e3e299f7f68feeeaf1c61150fa8c262"
+    },
+    "src/ts/gen/clients/seatJudge.ts": {
+      "source": "effc87dfc30358bffe5719130bbacbabf68623935ea49d722998ec012104a5d2",
+      "output": "d31ce0527de1aabbb36144ba964e46fc98a438e42e966f998a364eadc3964e7e"
+    },
+    "src/ts/gen/clients/sendClubMail.ts": {
+      "source": "e39b11110c931a0aaaaa59befa9a6074d32d7322871799c7cf1f6714604c384b",
+      "output": "6c3df20f72e17ae42941b707207489617014b50f556081d46aba889e863451de"
+    },
+    "src/ts/gen/clients/setActMusicStarted.ts": {
+      "source": "347beea256829d5f70afaa710d9c4ac61beac9170cf6d691e56c62a30348faf8",
+      "output": "d713cd0382adf27dc5dbfe415f19614648b7806a26f1c7207560579eae810c51"
+    },
+    "src/ts/gen/clients/setActOrder.ts": {
+      "source": "d82734ee0a1a3a9c72af19dd5350f5683c53e6fad4d86b84942ce57f8c4b3fcb",
+      "output": "6a62672afe54ddc5699551788ae41199c0511e5c166deb5e71afc31adc271cd4"
+    },
+    "src/ts/gen/clients/setActWithdrawn.ts": {
+      "source": "20cdc9ecb5d46a5772b8ebd9340621a468a2e47b6b9640dc4feae24df1d5a882",
+      "output": "3fa86f3889f30cb22f379e1de4c6f9d3f53b349027968df21aab96ca0bca718d"
+    },
+    "src/ts/gen/clients/setAssignmentAbsent.ts": {
+      "source": "61dbcf9f4178d43de7b7d6537809388e480e15b5e2069594b9af1239ace25e80",
+      "output": "b7791e8624968bcd38b1d1d555da736692fddf957f3f52fcb17c2fb877fc3970"
+    },
+    "src/ts/gen/clients/setBlockOrder.ts": {
+      "source": "a0a31a1a4f6c093bcc2c0c708072baa14c48d4b5de148f605371bfa856e93e71",
+      "output": "48a2eb932f6b88390a2f26f07797abafe314d2eabe5035e4991f8d67be64e0b0"
+    },
+    "src/ts/gen/clients/setBreakImage.ts": {
+      "source": "0917f01ab1c15bd9d9f06a0adf6064a161c90bad929686cac0ec9a37fdaf64cc",
+      "output": "1f38308f44b0fb02ab32d0a7d0d1e4a755b7525a7429bca2601e03b40705dcb5"
+    },
+    "src/ts/gen/clients/setCheckedIn.ts": {
+      "source": "0596a6ce9f6b9f267f84eb9f08effa69699e4e4880c5c9bd61a61a24924b3081",
+      "output": "44825fd37c88510c8cc1ac18ee7e1a5d51b9189977dffe2bd9c11f232d91a1a5"
+    },
+    "src/ts/gen/clients/setClubGroupMembers.ts": {
+      "source": "5a4b3fc5f06e745fa5c9f91e78a7c67d278183811133ca487c889b45fd6f1289",
+      "output": "cd81a70336166e7e2248dfe7eaffc1b5766d00c882d1f9199199548e2d8557e3"
+    },
+    "src/ts/gen/clients/setClubGroupType.ts": {
+      "source": "b036d907a21e04710da64d30f3f030edc88861539b7165238351f93ecb526556",
+      "output": "be38dcc5938f24bbc58f8c78dafafe82b41c9cd214afddd375c405c00de38bfe"
+    },
+    "src/ts/gen/clients/setClubResponsible.ts": {
+      "source": "5dddbc01b734271f6e890d8398a57f10e66c19062783671f2ac2bd8daf159666",
+      "output": "b87e4ab4447b02293ecbc3d4785121b5074cc0eb2ee7287381a951f56e2173f9"
+    },
+    "src/ts/gen/clients/setCompetitionLogo.ts": {
+      "source": "cb17b4010c42c1b22843c952095b365fdd45b9e79309bce724d478feb7084624",
+      "output": "ca389389131edb572f2bfece2a0c2ab50ba9caea43b05c0ce0e00a9a626f5ff7"
+    },
+    "src/ts/gen/clients/setFeeWaived.ts": {
+      "source": "56c9e8e05fcb8fe1c950ac31444ca6156c35c0c0bfe13f387c4e500972ada4e3",
+      "output": "50d4008014042a0203a865c856fe8509112134fde3d96458dbd25669f4fdcd79"
+    },
+    "src/ts/gen/clients/setFinalPlacement.ts": {
+      "source": "3165d2d50e7dc4b5b110404b6d07be02653995c0859431efa334c26923ddaa3e",
+      "output": "09b1fd2dbcb0efe565c27d3a2de8491842fa5ce4a33586a739d3a86544d92139"
+    },
+    "src/ts/gen/clients/setFinalPublished.ts": {
+      "source": "678d765941f0a7c1f8f617f8f1edff536276a7c8d9e25e246fd96661efb95a2a",
+      "output": "df5872b5392e7e55099a2d0f14f887bcda313710cb3abfa551dd984df6b0acc6"
+    },
+    "src/ts/gen/clients/setHeatSkip.ts": {
+      "source": "a09d0e69eb4c64b670fa448cc7f77f5c4bed47e31a15126f16d8a3b0f9b690dd",
+      "output": "f2878e525c96358c6ba95209ca96a4613e614afa71a148470430b1f59171f1be"
+    },
+    "src/ts/gen/clients/setImageSource.ts": {
+      "source": "eef97e0a7da613fa8463a840946cf286ca4a83003e7d806b1be62ba28291f66f",
+      "output": "5839b1e8bc92de66d5d61b1501d2e9884b5abeac016179184c3b553a95fec7e4"
+    },
+    "src/ts/gen/clients/setJuryDeploymentsOverride.ts": {
+      "source": "5afdaf0f66ab91801a7ed2773d87612295c0be52d1bdfaca4bec464aa5ce03df",
+      "output": "64bbdb3442e5b55bd1331113bb629b2c753a1c41d01001dc88e7638518670c08"
+    },
+    "src/ts/gen/clients/setJuryPlanPublished.ts": {
+      "source": "78969cf85809f1504258491b7bff7947178f1ae68a8cfc274fa9465482d2ad10",
+      "output": "4324cd06ce8a49e9c8489b1ead390ddc46f08b2ba331097776771b4243602b8c"
+    },
+    "src/ts/gen/clients/setJurySessions.ts": {
+      "source": "c8399e689fe4b6f54731427faa8a907871adce2ca6e3ea956ed29058fee52b22",
+      "output": "4ca68f31b8869ed6e0336d4743c735a50459da31369cce59e981b1a8ffdb790d"
+    },
+    "src/ts/gen/clients/setPhotoHidden.ts": {
+      "source": "d6d1d186742f7cdbe12ffb198d1dc8294c478a7a1daa8bdd572030d783a52418",
+      "output": "72274dbdddaea30eaf9d665180b810553d0ab5ab15c5321b985a290a5832f355"
+    },
+    "src/ts/gen/clients/setSingle.ts": {
+      "source": "d89e2b9643dc207533907b2c1e37be6f42a731f2b663e4f97f189f2e8824cd69",
+      "output": "2c2661c83cadd881bc6addb4f97859033d79ef399ab8981da8a16c39e3bf8349"
+    },
+    "src/ts/gen/clients/setSongChecked.ts": {
+      "source": "15422dc277cffb79c63d62e6185143e0ad8d6a4a4537663a65b6b86edb881bb5",
+      "output": "00d3166c6f1e3a570266b116afa2a4bd78b381e016dd9fe3b7f968dfb07c486f"
+    },
+    "src/ts/gen/clients/setStartlistPublished.ts": {
+      "source": "0b4f77a50f626eac063f8ac6f7fc95adc0ee19f190d7dad9217501d52874d924",
+      "output": "7a1236d5c2f50cb034aec21b133055e632dc801ff9f5d19f0551027b99b86f5d"
+    },
+    "src/ts/gen/clients/setUserRoles.ts": {
+      "source": "4af31bec6256621cb809f8a67cf70a74326b31234834ab27fc3335233a3b2456",
+      "output": "a177ea42af008309d8608284315154a983232b5dfb584371503665a59fa93acb"
+    },
+    "src/ts/gen/clients/setVideoFormPdf.ts": {
+      "source": "64cf3f0941a61b0be4886bf3a89c5ac787460360776899abf603665f7f60255f",
+      "output": "91c81369f757495b192328f3c5a17a07e41d106b02cb5d422577eb6d9b200556"
+    },
+    "src/ts/gen/clients/startlist.ts": {
+      "source": "0e5c2197d1d7952b00edabd3965829a72f97ea41c5eb30537d9e9bc3d2f53df2",
+      "output": "2442e6f3f446d604ef79b80aa2fe4ac21149e5b9a9530cfb4b475942085b680b"
+    },
+    "src/ts/gen/clients/substituteReserve.ts": {
+      "source": "df9b65693f91d13fe8ac9235c4f8ef6fec81e27bf7600412901a73471b960e67",
+      "output": "e14c50f3a238792e7cd2625de72a526bd11b87209c641d97739388441e8d5d23"
+    },
+    "src/ts/gen/clients/timeplanBackward.ts": {
+      "source": "8acd5b4d7b13534fe3bf466f1d70f21851079db14d578215dc7ef3ca6fe36510",
+      "output": "6c6902ba0fd2ac20b77f2ed1457e9d166d6426116a73e079662bf19d81cb6488"
+    },
+    "src/ts/gen/clients/timeplanForward.ts": {
+      "source": "bb6fa36713b538973040489df598654f09ed858ece1f085c59874dfb6d461dcd",
+      "output": "3af3b09de828c18feb35aa82d235435dc25215e2a3fefa2e06af49cd08b6d1c7"
+    },
+    "src/ts/gen/clients/unassignJudge.ts": {
+      "source": "ec7161d235ff12775901abd261230ac7697c1c9a30112b9224466e0d7ebb92d9",
+      "output": "dcec07a839319183b56c081935ee2e4893111c411f0c2e99c513209f5952c155"
+    },
+    "src/ts/gen/clients/updateSponsor.ts": {
+      "source": "3911d5173521fe4ebf2d3dd1d4a559e144b5a1351e96f80ed3b210377ddb9216",
+      "output": "db153404eb2393968cd522eaa545f910fa182a9f1803bd3b9f1522f29d0475f3"
+    },
+    "src/ts/gen/clients/uploadSponsorImage.ts": {
+      "source": "d094768b96e6a66138a94d742c35b5df385d32f34efa78dd83e68afa3b5e0915",
+      "output": "dbb2a85392550f6b95395a55a45570eb97d87cf3c844450940f8f9c99d4e5966"
+    },
+    "src/ts/gen/clients/verifyEmail.ts": {
+      "source": "04f6115ecb694112ddb07d52fd4f74dc20358b734e63b25888a4fd662822ec19",
+      "output": "b39f21cd2d27d784abb3eada523bf1eda0d1f1cafbec52f6aa2860d58e39e0a3"
+    },
+    "src/ts/gen/clients/whoami.ts": {
+      "source": "e8829b673166a59c5231271ef942ffa538734bcf9cc215cc7b110791b395b2e1",
+      "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
+    },
+    "src/ts/gen/index.ts": {
+      "source": "c6535c21d560f499abcb2c6d64c4590ea33dc5f80e8d99e045c9176021b4a520",
+      "output": "a510306e4cbc0f0d61499f38b1aa1004d34f1f291303597eaba4ad7027c41e7a"
+    },
+    "src/ts/gen/types.ts": {
+      "source": "c07b32faf2347a8568928791109bcfd8f0f05534a457d1864b83aec1d890b4a9",
+      "output": "ed10593d0b95f421ed06cd1f5f4e9d477a3f6148d9e53ed950cc8e9ead3518e6"
+    }
+  }
+}
