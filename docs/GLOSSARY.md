@@ -391,10 +391,29 @@ An award for each rider of the first three places of a final, and for each group
 A photo linked to one act, shown on the info board during the award ceremonies.
 _Avoid_: Act photo, Bild
 
+### Storage
+
+**Stored file**:
+A file the tool keeps for an entity (a song, an image, a video, a backup), together with what is known about it: name, size, when it was created and which storage class and backend hold it. Asking whether it exists never needs the backend (ADR 0030).
+_Avoid_: Blob, upload, asset
+
+**Storage class**:
+A kind of content with its own rules for where it may be kept: images, original songs, normalized songs, videos, database backups.
+_Avoid_: Bucket, file type
+
+**Storage backend**:
+A named place files can be kept, such as the server's disk, the database itself, a Nextcloud share or an S3 bucket; several of one kind can exist, and each stored file remembers its own.
+_Avoid_: Storage engine, driver, disk
+
+**Storage route**:
+The system-wide choice of which storage backend new files of a storage class go to; only combinations the class allows can be chosen (database backups: the server's disk only).
+_Avoid_: Mapping, storage config
+
 ## Relationships
 
 - Every entity has one **ID**, which never changes; its **Name** and **Code** can be edited without touching anything that refers to it.
 - A member of the **Organizer team** holds one or more **Roles**; the same user can also be a **Club contact**, and neither widens the other.
+- A **Stored file** belongs to one **Storage class** and sits on one **Storage backend**; the **Storage route** only decides where the next one goes, so changing it leaves existing files where they are.
 - A **Club** has **Riders**, registers **Acts** and **Judges**, and owes an **Amount due**.
 - A **Club mail** gives each selected **Club** its own mail, to its **Club contact** and **Club representative**; addresses the organizer types in get one each, with the data of the club they're assigned to.
 - An **Act** has one or more **Starts**, one per **Rider**; a group's **Replacement riders** have starts too.

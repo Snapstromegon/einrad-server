@@ -12,4 +12,4 @@ Files under `data_path` are sorted into one folder per kind: `songs/uploaded`, `
 
 **Songs moved in #449.** At startup the server creates the song folders and moves songs that still sit flat in `data_path` into them: files the database references or that match the song naming patterns, idempotent, never overwriting. Other files stay and are logged. The stored names did not change.
 
-**No storage interface per kind is built yet.** A trait per kind would be speculative while there is only the local disk. The bare-name rule is what keeps that door open; the interface is added when a second engine is actually needed.
+**Superseded in part by ADR 0030.** A storage trait with named backends and a database index now sits on top of these folders; the filesystem backend keeps the folder layout, while the bare-name columns give way to foreign keys to the index.
