@@ -144,6 +144,7 @@ fn ensure_data_folders(data_path: &std::path::Path) -> eyre::Result<()> {
         "photos/resized",
         "songs/uploaded",
         "songs/normalized",
+        "video_forms",
     ] {
         let path = data_path.join(folder);
         std::fs::create_dir_all(&path)
