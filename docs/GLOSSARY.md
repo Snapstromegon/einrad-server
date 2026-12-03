@@ -53,7 +53,7 @@ The part of the system config that lives in the database's single-row `system_se
 _Avoid_: Competition settings, config file
 
 **First-run setup** (Ersteinrichtung):
-The guided steps a server shows instead of refusing to start, when no database is configured, its system config is incomplete or there is no admin yet: it first asks for the database path and writes `DATABASE_URL` to `.env` if none is configured, then it saves the system config (and generates the JWT secret into the system settings) and creates the first admin, then hands over to setup mode (ADR 0011, ADR 0028).
+The guided steps a server shows instead of refusing to start, when no database is configured, its system config is incomplete or there is no System admin yet: it first asks for the database path and writes `DATABASE_URL` to `.env` if none is configured, then it saves the system config (and generates the JWT secret into the system settings) and creates the first System admin, then hands over to setup mode (ADR 0011, ADR 0028).
 _Avoid_: Onboarding, installer, setup mode (for this)
 
 **Setup token**:
@@ -61,7 +61,7 @@ The one-time secret that unlocks first-run setup, made new on every start and va
 _Avoid_: Setup password, invite code
 
 **Setup mode**:
-The server running without a competition, until an admin imports a competition file or creates a competition from scratch in the admin UI; everyone else sees "noch nicht eröffnet".
+The server running without a competition, until a System admin imports a competition file or creates a competition from scratch in the admin UI (only a System admin creates or imports the first one; a replace is the Organizer's); everyone else sees "noch nicht eröffnet".
 
 **Unmapped list**:
 The judge registrations whose jury unit has no namesake heat or final any more, shown in the admin judges view ("Jury") for the jury lead to register for a heat's Vorlauf or a final, or to drop. A competition replace puts the registrations it drops there, and the migration to jury units (ADR 0016) those it could not map.
@@ -85,7 +85,7 @@ The end of the judge registration; the Meldeschluss unless the competition sets 
 The last day clubs can upload their acts' music.
 
 **Organizer** (Veranstalter, Ausrichter):
-Whoever runs the competition, here the host club; acts in the tool through its organizer team.
+Whoever runs the competition, here the host club; acts in the tool through its organizer team and the **Organizer role**.
 _Avoid_: Admin (for the organizer itself), host
 
 **Jury lead** (Juryleitung):
@@ -99,15 +99,15 @@ A fixed set of things a user may do on the organizer side, granted to a user; a 
 _Avoid_: Permission (for the set), Recht
 
 **Organizer role** (Veranstalter):
-The role of the host club's team: everything about the competition, including granting roles, but nothing that is only for the system.
+The role of the host club's team (the role, not the host club itself, which is the **Organizer**): everything about the competition, including granting roles other than System admin, but nothing that is only for the system (creating or importing the first competition, backups, reloading the database, the system view).
 _Avoid_: Admin, Orga-Leitung
 
 **System admin** (Systemadmin):
-The role of whoever operates the server: everything, including what only the system admin may do. The `[admin]`/`ADMIN` seed and the first-run setup create one.
+The role of whoever operates the server: everything, including what only the system admin may do. The `[admin]`/`ADMIN` seed, the first-run setup and a database restore create one; only a System admin grants or takes the role, and the last one stays (ADR 0031).
 _Avoid_: Superuser, Admin
 
 **Support**:
-The role for people who help clubs: it acts for any club like the Organizer does (also after the Meldeschluss) and sees the clubs, contacts and riders with their birthdates, but has no access to payments, users, planning or backups.
+The role for people who help clubs: it acts for any club like the Organizer role does (also after the Meldeschluss) and sees the clubs, contacts and riders with their birthdates, but has no access to payments, users, planning or backups.
 _Avoid_: Helpdesk, Club admin
 
 **Organizer team** (Orga-Team):

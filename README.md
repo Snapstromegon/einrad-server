@@ -106,7 +106,7 @@ The system is designed to follow the German concept for joint competitions.
   background; the music players use it and can fall back to the original.
   Without ffmpeg the copies fail and the originals are played. Songs that have
   no copy yet are normalized when the server starts. A song ffmpeg can't read
-  at all is marked `invalid` (clubs and admins see a warning; the club has to
+  at all is marked `invalid` (clubs and the organizer team see a warning; the club has to
   upload another file), one that only fails to encode `failed` (the original
   plays). Uploads that are empty or don't start like an mp3 are refused
   right away.
@@ -144,7 +144,7 @@ and names what is missing. There are no built-in secrets. The `jwt_secret`
 (ADR 0028, a column of the single-row `system_settings` table): a configured value updates it, and without one the stored value is
 used. The first-run setup generates one if there is none. `reload_db_token`
 (`RELOAD_DB_TOKEN`) and `metrics_token` (`METRICS_TOKEN`) are optional: without them the token
-path of `reload_db` and `GET /metrics` are off (a logged-in admin can still
+path of `reload_db` and `GET /metrics` are off (a logged-in Systemadmin can still
 reload).
 
 The competition comes from a separate competition file, read from
@@ -193,18 +193,18 @@ the competition file only an import:
   There the jury lead registers each judge for a heat's Vorlauf or a final,
   or drops the registration. A file that doesn't change anything replaces
   nothing, so leaving the flag set doesn't drop the planning on every start.
-- "Wettkampf bearbeiten" in the admin UI ("Wettkampf", Admin only) changes the
+- "Wettkampf bearbeiten" in the admin UI ("Wettkampf", Organizer) changes the
   competition while the server runs, also while the registration is open:
   dates and deadlines, fees, payment details, jury rules, photos and
   features. It validates like the competition file and applies right away;
   the id never changes, the determining day not once categories exist.
-- The admin UI imports a competition file too ("Wettkampf", Admin only):
-  without a competition directly, over an existing one like
+- The admin UI imports a competition file too ("Wettkampf"):
+  without a competition directly (Systemadmin only), over an existing one (Organizer) like
   `--replace-competition`, after a preview of what it replaces and drops and a
   confirmation. Dropped judge registrations go on the unmapped list of the
   judges screen, the preview and the result count them. The new settings
   apply without a restart.
-- The export ("Wettkampf", Admin only) downloads the competition as a
+- The export ("Wettkampf", Organizer) downloads the competition as a
   competition file that the import and `--competition` take unchanged, e.g. to
   save a test instance's settings: the settings with the id, the features it
   sets, the photos with their password (share the file only in trusted
@@ -213,9 +213,9 @@ the competition file only an import:
   from the defaults) and the timeplan. Nothing clubs entered, no bookings, fee
   waivers, users, act order, progress, placements or jury plan.
 - **Setup mode:** without a competition in the database and without a
-  competition file, the server starts anyway if there is an admin (`[admin]`
-  / `ADMIN`, or one in the database). Admins see the import, everyone else a
-  "noch nicht eröffnet" page. Without an admin it refuses to start, as nobody
+  competition file, the server starts anyway if there is a Systemadmin (`[admin]`
+  / `ADMIN`, or one in the database). Systemadmins see the import, everyone else a
+  "noch nicht eröffnet" page. Without a Systemadmin it refuses to start, as nobody
   could import.
 
 Features that are still being refined are competition settings
@@ -240,7 +240,7 @@ The database migrations only create the schema and don't insert any data.
    competition, the categories, the finals and the timeplan.
 2. Start with a fresh database (archive the old `db.sqlite`).
 3. Start the server. It migrates the database and creates the competition from
-   the competition file. Or start it without one (setup mode, with an admin)
+   the competition file. Or start it without one (setup mode, with a Systemadmin)
    and import the file under "Wettkampf" in the admin UI.
 
 The migrations of the 2024–2026 seasons were squashed into one baseline
@@ -250,14 +250,14 @@ database created by those migrations can't be migrated with the baseline.
 ## Roles
 
 The organizer team works with roles ([ADR 0003](docs/adr/0003-fixed-roles-for-the-organizer-side.md)).
-A user can hold several; Organizers grant them in the users table of the admin
-overview (`/admin`). The first system admin comes from the `ADMIN` setting. Roles
+A user can hold several; Organizers grant them (not Systemadmin) in the users table of the admin
+overview (`/admin`). The first Systemadmin comes from the `ADMIN` setting or the first-run setup ([ADR 0031](docs/adr/0031-system-admin-on-top-of-the-fixed-organizer-roles.md)). Roles
 never open another club's registration: that stays with the club contact.
 
 | Role | Can |
 |---|---|
-| Veranstalter (`organizer`) | Everything about the competition, including granting roles |
-| Systemadmin (`system_admin`) | Everything, including what is only for the system |
+| Veranstalter (`organizer`) | Everything about the competition, including granting roles, but nothing only for the system |
+| Systemadmin (`system_admin`) | Everything, including what is only for the system: creating or importing the first competition, backups and reloading the database, the System view. Only a Systemadmin grants or takes this role; the last one stays |
 | Juryleitung | Jury units, judges, the jury plan, finals placements, the medals, the moderation screen |
 | Kasse | Payments, with the clubs, their contacts and riders |
 | Check-in | The check-in desk with birthdates and club balances, the medals |
@@ -328,7 +328,7 @@ Event day setup:
    `INSECURE_COOKIES=true`, otherwise the login cookie is `Secure` and the
    browsers drop it.
 4. After the event, upload the database with `make sync-up` and make the
-   online server load it: log in as an admin and call `POST /api/command/reload_db`,
+   online server load it: log in as a Systemadmin and call `POST /api/command/reload_db`,
    or, if `RELOAD_DB_TOKEN` is set, as any logged-in user with
    `POST /api/command/reload_db?token=<RELOAD_DB_TOKEN>`.
 
@@ -340,7 +340,7 @@ Event day setup:
   timeplan entry it shows the entry's name and the clock, with photos unless
   the entry turns them off ("Fotos" in the admin timeplan).
 - **Internal timeplan entries** ("intern" in the admin timeplan): custom
-  entries only the organizer team sees, e.g. a jury meeting. Admin,
+  entries only the organizer team sees, e.g. a jury meeting. Veranstalter, Systemadmin,
   Juryleitung, Moderation and Musiksteuerung see them, marked "intern";
   everyone else, and always the info board, the startlist and its CSV, get a
   „Pause“ of the same length instead.
@@ -354,7 +354,7 @@ Event day setup:
   Kür auf dem Info-Board") and can hide it from the info board until the
   server restarts or the source changes.
 - **Moderation screen** (`/admin-moderation`, Moderation, Musiksteuerung,
-  Juryleitung or Admin role): the clock, the delay
+  Juryleitung, Veranstalter or Systemadmin role): the clock, the delay
   as a big timer, the current act with its riders, description and progress
   (the act time from the music start, and the song's waveform while it plays),
   what comes next, and the timeplan. It has no controls.
@@ -743,7 +743,7 @@ migrations against an empty database:
   preview removes the token from the env file.
 - **Not behind Authelia:** like every preview, the site is served by caddy
   without Authelia, so for now the token is the only protection of the clean
-  instance's wizard: whoever knows it can create its admin. Anything the
+  instance's wizard: whoever knows it can create its Systemadmin. Anything the
   testers enter there lands on a public URL, so use no real data.
 
 [`deploy/preview-prune.yml`](deploy/preview-prune.yml) removes previews,
