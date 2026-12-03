@@ -29,6 +29,24 @@ pub enum Mode {
     OnWithoutRepMail,
 }
 
+impl Mode {
+    /// Whether clubs get a status, an optional PDF and a history (everything
+    /// above `link_to_form`).
+    pub fn tracks(self) -> bool {
+        matches!(self, Self::LinkTracking | Self::On | Self::OnWithoutRepMail)
+    }
+
+    /// Whether the event contacts get a mail per submission.
+    pub fn mails_event(self) -> bool {
+        self.tracks()
+    }
+
+    /// Whether the representatives get the application mail: only in `on`.
+    pub fn mails_representatives(self) -> bool {
+        self == Self::On
+    }
+}
+
 /// Where the application form shown to the clubs comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "snake_case")]

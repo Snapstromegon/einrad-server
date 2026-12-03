@@ -149,11 +149,17 @@ _Avoid_: Video application (for the setting)
 
 **Federation representative** (Verbandsvertreter/in):
 One of the people of a federation who decide on video qualifications, with a label such as the federation they belong to; clubs see their names and addresses, and the workflow mails them.
-_Avoid_: State representative, Landesvertreter, Representative (alone), Club representative
+_Avoid_: State representative, Landesvertreter, Representative (alone), Club representative. Not a club's representative (the person responsible for a club, see ADR 0007).
 
 **Representative group** (Vertretergruppe):
 A named set of **Federation representatives** kept by the system admins for all events, e.g. "Deutschland"; a person can be in several. An event's video qualification uses groups as they stand.
 _Avoid_: Vertreterliste
+**Video qualification application** (Antrag auf Videoqualifikation):
+A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in tracking modes an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Federation representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
+_Avoid_: Video qualification (for one act's application)
+
+**Share password**:
+The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share the event has no **Share root** for. Stored in clear text for now, write-only, mailed only to the event contacts and (mode `on`) the **Federation representatives**. (ADR 0031)
 
 **Rider** (FahrerIn):
 A person of a club who rides in acts.
