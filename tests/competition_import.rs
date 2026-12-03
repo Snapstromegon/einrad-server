@@ -60,7 +60,7 @@ async fn in_setup_mode_the_import_creates_the_competition() {
 }
 
 #[tokio::test]
-async fn only_admins_import() {
+async fn only_system_admins_import_in_setup_mode() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::without_competition(db).await;
     for roles in [&["jury_lead"][..], &["treasurer"], &[]] {
@@ -77,7 +77,31 @@ async fn only_admins_import() {
             StatusCode::FORBIDDEN
         );
     }
+    let organizer = app.create_organizer().await;
+    assert_eq!(
+        preview(&app, &organizer, COMPETITION).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        import(&app, &organizer, COMPETITION).await.status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(Competition::current(&app.db).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn an_organizer_replaces_an_existing_competition() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let organizer = app.create_organizer().await;
+    assert_eq!(
+        preview(&app, &organizer, COMPETITION).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        import(&app, &organizer, COMPETITION).await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]

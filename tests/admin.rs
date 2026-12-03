@@ -64,6 +64,17 @@ async fn list_users_is_admin_only() {
 }
 
 #[tokio::test]
+async fn an_organizer_cannot_reload_the_db_without_the_token() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let organizer = app.create_organizer().await;
+    let response = app
+        .post("/api/command/reload_db", json!(null), Some(&organizer))
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn admins_can_grant_and_revoke_admin() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;

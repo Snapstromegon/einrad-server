@@ -99,10 +99,10 @@ macro_rules! permissions {
 }
 
 permissions! {
-    /// See users and grant roles; reload the database.
+    /// See users and grant roles.
     ManageUsers,
     /// List, download, create, delete, check and restore database backups;
-    /// the songs a restore leaves missing.
+    /// the songs a restore leaves missing. System only.
     ManageBackups,
     /// Categories, the timeplan, finals and the order of acts; publishing
     /// the start list and the timeplan.
@@ -149,13 +149,14 @@ permissions! {
     ManageActPhotos,
     /// Hide photos from the info board, or show them again.
     HidePhotos,
-    /// The system itself, not the competition. Only the Systemadmin has it.
+    /// The system itself, not the competition: reload the database, create or
+    /// import the first competition. Only the Systemadmin has it.
     ManageSystem,
 }
 
 impl Permission {
     /// Permissions only the Systemadmin has.
-    pub const SYSTEM_ONLY: &[Permission] = &[Permission::ManageSystem];
+    pub const SYSTEM_ONLY: &[Permission] = &[Permission::ManageSystem, Permission::ManageBackups];
 }
 
 /// [`Permission::ALL`] without [`Permission::SYSTEM_ONLY`], spelled out as
@@ -392,7 +393,7 @@ mod tests {
         let organizer: Vec<_> = Permission::ALL
             .iter()
             .copied()
-            .filter(|p| *p != P::ManageSystem)
+            .filter(|p| !Permission::SYSTEM_ONLY.contains(p))
             .collect();
         assert_eq!(Role::Organizer.permissions(), organizer);
         for role in [Role::Support, Role::JuryLead, Role::Photographer] {
@@ -401,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn only_organizers_manage_users_backups_planning_and_the_competition() {
+    fn only_organizers_manage_users_planning_and_the_competition() {
         let roles = [
             Role::Organizer,
             Role::SystemAdmin,
@@ -415,12 +416,7 @@ mod tests {
             Role::Photographer,
         ];
         for role in roles {
-            let admin_only = [
-                P::ManageUsers,
-                P::ManageBackups,
-                P::PlanCompetition,
-                P::ManageCompetition,
-            ];
+            let admin_only = [P::ManageUsers, P::PlanCompetition, P::ManageCompetition];
             for permission in admin_only {
                 assert_eq!(
                     role.permissions().contains(&permission),
@@ -429,6 +425,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn backups_are_for_the_system_admin_only() {
+        assert!(Permission::SYSTEM_ONLY.contains(&P::ManageBackups));
+        assert!(!Role::Organizer.permissions().contains(&P::ManageBackups));
+        assert!(Role::SystemAdmin.permissions().contains(&P::ManageBackups));
     }
 
     #[test]

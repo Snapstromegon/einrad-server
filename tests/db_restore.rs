@@ -319,7 +319,7 @@ async fn the_player_state_is_reset_after_a_restore() {
 }
 
 #[tokio::test]
-async fn only_admins_can_restore_check_and_manage_missing_songs() {
+async fn only_system_admins_can_restore_check_and_manage_missing_songs() {
     let dir = TempDir::new();
     let app = app(&dir).await;
     let admin = app.create_admin().await;
@@ -328,9 +328,10 @@ async fn only_admins_can_restore_check_and_manage_missing_songs() {
         app.create_user_with_roles("Max Müller", &["treasurer"])
             .await,
     );
+    let organizer = app.create_organizer().await;
     let act = ActId::new();
 
-    for cookie in [Some(treasurer.as_str()), None] {
+    for cookie in [Some(treasurer.as_str()), Some(organizer.as_str()), None] {
         let expected = if cookie.is_some() {
             StatusCode::FORBIDDEN
         } else {
