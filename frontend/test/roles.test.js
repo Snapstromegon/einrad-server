@@ -4,33 +4,39 @@ import { adminPages, canOpen, roleLock, withRole } from "../src/ts/roles.ts";
 
 describe("withRole", () => {
   test("adds a role in the order of the role table", () => {
-    assert.deepEqual(withRole(["music_check", "admin"], "treasurer", true), [
-      "admin",
-      "treasurer",
-      "music_check",
-    ]);
+    assert.deepEqual(
+      withRole(["music_check", "system_admin"], "treasurer", true),
+      ["system_admin", "treasurer", "music_check"],
+    );
   });
 
   test("removes a role and ignores roles already set", () => {
-    assert.deepEqual(withRole(["admin", "treasurer"], "treasurer", false), [
-      "admin",
-    ]);
+    assert.deepEqual(
+      withRole(["system_admin", "treasurer"], "treasurer", false),
+      ["system_admin"],
+    );
     assert.deepEqual(withRole(["treasurer"], "treasurer", true), ["treasurer"]);
   });
 });
 
 describe("roleLock", () => {
-  const me = { id: "me", roles: ["admin"] };
-  const other = { id: "other", roles: ["admin"] };
+  const me = { id: "me", roles: ["system_admin"] };
+  const other = { id: "other", roles: ["system_admin"] };
 
-  test("admins can't drop their own Admin role", () => {
-    assert.match(roleLock(me, "admin", "me"), /eigene/);
+  test("users can't drop their only Veranstalter or Systemadmin role", () => {
+    assert.match(roleLock(me, "system_admin", "me"), /eigene/);
+    assert.match(
+      roleLock({ id: "me", roles: ["organizer"] }, "organizer", "me"),
+      /eigene/,
+    );
+    const both = { id: "me", roles: ["organizer", "system_admin"] };
+    assert.equal(roleLock(both, "organizer", "me"), null);
     assert.equal(roleLock(me, "treasurer", "me"), null);
   });
 
-  test("other admins' Admin role and granting Admin are never locked", () => {
-    assert.equal(roleLock(other, "admin", "me"), null);
-    assert.equal(roleLock({ id: "x", roles: [] }, "admin", "me"), null);
+  test("other users' roles and granting them are never locked", () => {
+    assert.equal(roleLock(other, "system_admin", "me"), null);
+    assert.equal(roleLock({ id: "me", roles: [] }, "system_admin", "me"), null);
   });
 });
 
@@ -160,8 +166,8 @@ describe("support", () => {
   });
 
   test("is granted in the order of the role table", () => {
-    assert.deepEqual(withRole(["admin", "support"], "treasurer", true), [
-      "admin",
+    assert.deepEqual(withRole(["system_admin", "support"], "treasurer", true), [
+      "system_admin",
       "support",
       "treasurer",
     ]);

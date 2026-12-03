@@ -7,7 +7,8 @@ export type Role = schemas.Role;
 
 /** Every role, in the order of the role table. */
 export const ROLES: readonly Role[] = [
-  "admin",
+  "organizer",
+  "system_admin",
   "support",
   "jury_lead",
   "treasurer",
@@ -19,7 +20,8 @@ export const ROLES: readonly Role[] = [
 ];
 
 export const roleNames: Record<Role, string> = {
-  admin: "Admin",
+  organizer: "Veranstalter",
+  system_admin: "Systemadmin",
   support: "Support",
   jury_lead: "Juryleitung",
   treasurer: "Kasse",
@@ -35,16 +37,22 @@ export const withRole = (roles: readonly Role[], role: Role, on: boolean) =>
   ROLES.filter((r) => (r === role ? on : roles.includes(r)));
 
 /**
- * Why `role` of `user` can't be revoked, or `null`: admins keep their own
- * Admin role, so there's always one left.
+ * Why `role` of `user` can't be revoked, or `null`: users keep their own
+ * Veranstalter or Systemadmin role unless they hold the other one, so there's
+ * always one left that manages users.
  */
 export const roleLock = (
   user: { id: string; roles: readonly Role[] },
   role: Role,
   currentUserId: string | undefined,
 ) =>
-  role === "admin" && user.roles.includes("admin") && user.id === currentUserId
-    ? "Die eigene Admin-Rolle kann man nicht abgeben."
+  (role === "organizer" || role === "system_admin") &&
+  user.id === currentUserId &&
+  user.roles.includes(role) &&
+  !user.roles.some(
+    (r) => r !== role && (r === "organizer" || r === "system_admin"),
+  )
+    ? "Die eigene Veranstalter- oder Systemadmin-Rolle kann man nicht abgeben."
     : null;
 
 export type Permission = schemas.Permission;

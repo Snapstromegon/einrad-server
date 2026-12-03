@@ -98,12 +98,16 @@ _Avoid_: Chief judge, Oberschiedsrichter
 A fixed set of things a user may do on the organizer side, granted to a user; a user can hold several.
 _Avoid_: Permission (for the set), Recht
 
-**Admin**:
-The role that may do everything, including granting roles.
-_Avoid_: Superuser, Orga-Leitung
+**Organizer role** (Veranstalter):
+The role of the host club's team: everything about the competition, including granting roles, but nothing that is only for the system.
+_Avoid_: Admin, Orga-Leitung
+
+**System admin** (Systemadmin):
+The role of whoever operates the server: everything, including what only the system admin may do. The `[admin]`/`ADMIN` seed and the first-run setup create one.
+_Avoid_: Superuser, Admin
 
 **Support**:
-The role for people who help clubs: it acts for any club like the Admin does (also after the Meldeschluss) and sees the clubs, contacts and riders with their birthdates, but has no access to payments, users, planning or backups.
+The role for people who help clubs: it acts for any club like the Organizer does (also after the Meldeschluss) and sees the clubs, contacts and riders with their birthdates, but has no access to payments, users, planning or backups.
 _Avoid_: Helpdesk, Club admin
 
 **Organizer team** (Orga-Team):
@@ -247,7 +251,7 @@ How far the live event runs behind or ahead of the timeplan.
 A rider confirming their presence at the event desk; advisory, it doesn't remove anyone.
 
 **Startlist** (Startliste):
-The order of acts with their expected start times. Until an Admin approves it (once per competition), only the organizer team sees it and the complete **Timeplan**; the Admin can revoke the approval at any time. Meanwhile the list of all acts is for logged-in users only (clubs keep registering), without the start order.
+The order of acts with their expected start times. Until an Organizer approves it (once per competition), only the organizer team sees it and the complete **Timeplan**; the Organizer can revoke the approval at any time. Meanwhile the list of all acts is for logged-in users only (clubs keep registering), without the start order.
 
 **Info board** (Info-Board):
 The public screen in the hall showing what's running now and next.
@@ -355,7 +359,7 @@ The number added to a session's local seat numbers of one task in a Double jury,
 A warning in the Jury plan that a linked judge rides in the block of a Durchgang (red) or in the block directly before or after it on the same day (amber); it never blocks the assignment.
 
 **Ride conflict** (Fahrkonflikt):
-A linked judge's rider has an act (also as Ersatzfahrer) in a category of a heat; nobody, Admin and Support included, can newly register that judge for the heat's Vorlauf. A conflict that arises later (new act, changed category, rider added as replacement) is kept, counted and flagged for the Jury lead and in the club's warnings. Distinct from the **Ride warning**, which is about blocks in the Jury plan and never blocks. Finals are not checked yet (#408).
+A linked judge's rider has an act (also as Ersatzfahrer) in a category of a heat; nobody, Organizer and Support included, can newly register that judge for the heat's Vorlauf. A conflict that arises later (new act, changed category, rider added as replacement) is kept, counted and flagged for the Jury lead and in the club's warnings. Distinct from the **Ride warning**, which is about blocks in the Jury plan and never blocks. Finals are not checked yet (#408).
 
 **Jury deployment** (Juryeinsatz):
 One unit of jury work; the Vorlauf of a heat counts 2 by default, a final 1, and the jury lead can change both per jury unit.

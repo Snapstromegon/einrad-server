@@ -39,7 +39,7 @@
 # string, e.g. `openssl rand -hex 32`.
 # jwt_secret = "…"                                   # JWT_SECRET
 
-# Only inserted if no admin exists yet.                # ADMIN (as JSON)
+# Creates a system admin; only inserted if none exists yet.                # ADMIN (as JSON)
 # [admin]
 # name = "Admin"
 # email = "admin@example.org"

@@ -250,13 +250,14 @@ database created by those migrations can't be migrated with the baseline.
 ## Roles
 
 The organizer team works with roles ([ADR 0003](docs/adr/0003-fixed-roles-for-the-organizer-side.md)).
-A user can hold several; Admins grant them in the users table of the admin
-overview (`/admin`). The first Admin comes from the `ADMIN` setting. Roles
+A user can hold several; Organizers grant them in the users table of the admin
+overview (`/admin`). The first system admin comes from the `ADMIN` setting. Roles
 never open another club's registration: that stays with the club contact.
 
 | Role | Can |
 |---|---|
-| Admin | Everything, including granting roles |
+| Veranstalter (`organizer`) | Everything about the competition, including granting roles |
+| Systemadmin (`system_admin`) | Everything, including what is only for the system |
 | Juryleitung | Jury units, judges, the jury plan, finals placements, the medals, the moderation screen |
 | Kasse | Payments, with the clubs, their contacts and riders |
 | Check-in | The check-in desk with birthdates and club balances, the medals |
@@ -292,7 +293,7 @@ The music control (Musiksteuerung role) can play the current act's song itself, 
 player on another device: the web player at `/player` (any browser, e.g. a
 laptop at the sound desk) or the server player, which plays on the server's own
 sound card. Players and the music control talk over a websocket
-(`/api/ws/player`); both need a login with the Musiksteuerung (or Admin) role.
+(`/api/ws/player`); both need a login with the Musiksteuerung (or Veranstalter) role.
 "Weiter" in the timeplan cues the
 next song on the active player but never starts it. The act timer starts with
 the act's music, not with "Weiter" (acts without music: with "Weiter"), and the
