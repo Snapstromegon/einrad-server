@@ -6,6 +6,8 @@ Files under `data_path` are sorted into one folder per kind: `songs/uploaded`, `
 
 **`video_forms`** holds the application form PDFs an admin uploads for the video qualification (ADR 0030); startup creates it.
 
+**`video_applications` and `video_downloads`** hold the completed application PDFs (ADR 0031) and the downloaded videos (ADR 0032), as bare file names in the database; both are served only by authenticated endpoints, and startup creates them. Neither is a cache: an admin deletes them on purpose.
+
 **The subfolders are fixed, not configurable.** Only `data_path` is a setting. An operator who wants a kind on another disk mounts or symlinks that folder.
 
 **`photos/resized` is a cache.** It can always be rebuilt from `photos/original` and may be deleted at any time. The same holds for `songs/normalized`, which is rebuilt from `songs/uploaded`. Backups therefore need to cover only `songs/uploaded` and `photos/original` and can skip the caches.
