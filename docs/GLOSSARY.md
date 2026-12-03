@@ -139,6 +139,16 @@ _Avoid_: Newsletter, Massenmail, Serienbrief
 The application of a club's act to qualify with a video instead of a competition result. Each competition has a **Video qualification mode**: `off` (default), `link_to_form`, `link_tracking`, `on` or `on_without_rep_mail`, each adding to the one before; changing it never deletes applications or media. Except in `off`, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, contacts, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder). The passwords are write-only. (ADR 0030)
 _Avoid_: Video application (for the setting)
 
+**Video qualification application** (Antrag auf Videoqualifikation):
+A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in tracking modes an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
+_Avoid_: Video qualification (for one act's application)
+
+**Representatives** (Vertreter, in video qualification):
+The freestyle representatives who decide the applications, reached through the settings' **representative recipients**. Not a club's representative (the person responsible for a club, see ADR 0007).
+
+**Share password**:
+The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share the event has no **Share root** for. Stored in clear text for now, write-only, mailed only to the event contacts and (mode `on`) the representatives. (ADR 0031)
+
 **Rider** (FahrerIn):
 A person of a club who rides in acts.
 _Avoid_: Starter, StarterIn, TeilnehmerIn, athlete

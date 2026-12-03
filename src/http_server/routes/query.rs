@@ -15,7 +15,11 @@ pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
 mod get_system_status;
+mod get_video_application;
+mod get_video_application_form;
+mod get_video_application_pdf;
 mod get_video_qualification_settings;
+mod get_video_url_hint;
 mod juryplan;
 mod list_acts;
 mod list_booking_log;
@@ -43,6 +47,7 @@ mod list_riders;
 mod list_sponsors;
 mod list_timeplan;
 mod list_users;
+mod list_video_applications;
 pub(crate) mod predict_timeplan;
 mod startlist;
 mod whoami;
@@ -58,6 +63,15 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(
             get_video_qualification_settings::get_video_qualification_settings
         ))
+        .routes(routes!(get_video_application::get_video_application))
+        .routes(routes!(
+            get_video_application_form::get_video_application_form
+        ))
+        .routes(routes!(
+            get_video_application_pdf::get_video_application_pdf
+        ))
+        .routes(routes!(get_video_url_hint::get_video_url_hint))
+        .routes(routes!(list_video_applications::list_video_applications))
         .routes(routes!(list_sponsors::list_sponsors))
         .routes(routes!(export_competition::export_competition))
         .routes(routes!(get_photos::get_photos))

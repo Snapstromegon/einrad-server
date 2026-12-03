@@ -1,0 +1,17 @@
+{% if is_update %}AKTUALISIERUNG: Neues Freigabe-Passwort zu einem Antrag auf Videoqualifikation
+
+Der Verein hat nur das Passwort der Videofreigabe nachgereicht. Video und Antrag sind unverändert.
+
+Ursprünglich eingereicht am: {{ submitted_at }}
+Bisheriger Stand: {{ status }}
+{% else %}Neuer Antrag auf Videoqualifikation ({{ event_name }}).
+
+Eingereicht am: {{ submitted_at }}
+{% endif %}
+Verein: {{ club }}
+Kür: {{ act }} ({{ act_type }})
+Video: {{ video_url }}
+{% if let Some(password) = share_password %}Passwort der Freigabe: {{ password }}
+{% endif %}{% if has_pdf %}Der ausgefüllte Antrag liegt als PDF bei.
+{% endif %}
+Dies ist eine automatische Mail von {{ event_name }}.

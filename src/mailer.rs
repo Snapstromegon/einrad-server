@@ -1,5 +1,6 @@
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::header::ContentType,
+    AsyncSmtpTransport, AsyncTransport, Tokio1Executor,
+    message::{Attachment, MultiPart, SinglePart, header::ContentType},
     transport::smtp::authentication::Credentials,
 };
 
@@ -80,21 +81,48 @@ impl Mailer {
 
     /// Sends one plain text mail to every address in `to`.
     pub async fn send(&self, mail: &TextMail<'_>) -> Result<(), MailError> {
+        self.deliver(mail, None).await
+    }
+
+    /// Like [`Mailer::send`], with a PDF attached as `file_name`.
+    pub async fn send_with_pdf(
+        &self,
+        mail: &TextMail<'_>,
+        file_name: &str,
+        pdf: Vec<u8>,
+    ) -> Result<(), MailError> {
+        self.deliver(mail, Some((file_name, pdf))).await
+    }
+
+    async fn deliver(
+        &self,
+        mail: &TextMail<'_>,
+        pdf: Option<(&str, Vec<u8>)>,
+    ) -> Result<(), MailError> {
         let from = self
             .from_address
             .parse()
             .map_err(|_| MailError::FromAddress(self.from_address.clone()))?;
-        let mut builder = lettre::Message::builder()
-            .from(from)
-            .subject(mail.subject)
-            .header(ContentType::TEXT_PLAIN);
+        let mut builder = lettre::Message::builder().from(from).subject(mail.subject);
         for to in mail.to {
             builder = builder.to(mailbox(to)?);
         }
         if let Some(reply_to) = mail.reply_to {
             builder = builder.reply_to(mailbox(reply_to)?);
         }
-        let email = builder.body(mail.body.to_string())?;
+        let email = match pdf {
+            None => builder
+                .header(ContentType::TEXT_PLAIN)
+                .body(mail.body.to_string())?,
+            Some((name, data)) => builder.multipart(
+                MultiPart::mixed()
+                    .singlepart(SinglePart::plain(mail.body.to_string()))
+                    .singlepart(Attachment::new(name.to_string()).body(
+                        data,
+                        ContentType::parse("application/pdf").expect("valid content type"),
+                    )),
+            )?,
+        };
 
         let result = self.transport.send(email).await;
         crate::metrics::metrics().mail_sent(result.is_ok());
