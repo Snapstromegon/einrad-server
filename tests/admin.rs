@@ -170,33 +170,6 @@ async fn a_lone_admin_keeps_admin_as_nobody_drops_their_own() {
 }
 
 #[tokio::test]
-async fn admin_cannot_demote_themselves_even_when_another_admin_exists() {
-    let db = common::in_memory_migrated().await;
-    let app = TestApp::new(db).await;
-    let admin_id = app.create_user("Admin", true).await;
-    app.create_user("Another admin", true).await;
-    let admin = app.cookie_for(admin_id);
-
-    let response = app
-        .post(
-            "/api/command/set_user_roles",
-            json!({ "user_id": admin_id, "roles": [] }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::FORBIDDEN);
-
-    let is_admin: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'system_admin')",
-    )
-    .bind(admin_id)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert!(is_admin);
-}
-
-#[tokio::test]
 async fn list_riders_is_admin_only() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;

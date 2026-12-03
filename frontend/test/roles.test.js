@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
-import { adminPages, canOpen, roleLock, withRole } from "../src/ts/roles.ts";
+import {
+  adminPages,
+  canOpen,
+  offeredRoles,
+  roleLock,
+  withRole,
+} from "../src/ts/roles.ts";
 
 describe("withRole", () => {
   test("adds a role in the order of the role table", () => {
@@ -19,24 +25,23 @@ describe("withRole", () => {
   });
 });
 
-describe("roleLock", () => {
-  const me = { id: "me", roles: ["system_admin"] };
-  const other = { id: "other", roles: ["system_admin"] };
+describe("offeredRoles", () => {
+  test("only a Systemadmin may grant the Systemadmin role", () => {
+    assert.ok(offeredRoles(true).includes("system_admin"));
+    assert.ok(!offeredRoles(false).includes("system_admin"));
+    assert.ok(offeredRoles(false).includes("organizer"));
+  });
+});
 
-  test("users can't drop their only Veranstalter or Systemadmin role", () => {
-    assert.match(roleLock(me, "system_admin", "me"), /eigene/);
-    assert.match(
-      roleLock({ id: "me", roles: ["organizer"] }, "organizer", "me"),
-      /eigene/,
-    );
-    const both = { id: "me", roles: ["organizer", "system_admin"] };
-    assert.equal(roleLock(both, "organizer", "me"), null);
-    assert.equal(roleLock(me, "treasurer", "me"), null);
+describe("roleLock", () => {
+  test("a Systemadmin's roles are read-only for everyone else", () => {
+    assert.match(roleLock({ roles: ["system_admin"] }, false), /Systemadmin/);
+    assert.equal(roleLock({ roles: ["system_admin"] }, true), null);
   });
 
-  test("other users' roles and granting them are never locked", () => {
-    assert.equal(roleLock(other, "system_admin", "me"), null);
-    assert.equal(roleLock({ id: "me", roles: [] }, "system_admin", "me"), null);
+  test("other users' roles are never locked", () => {
+    assert.equal(roleLock({ roles: ["organizer"] }, false), null);
+    assert.equal(roleLock({ roles: [] }, false), null);
   });
 });
 
