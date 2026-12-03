@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json, extract::Query};
 use serde::Deserialize;
 use tracing::instrument;
@@ -5,7 +7,7 @@ use utoipa::IntoParams;
 
 use crate::{
     groups::ensure_act_access,
-    http_server::{ClientError, HttpError, extractor::auth::Auth},
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Auth},
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
     video_applications::{VideoApplicationView, build_view},
@@ -33,9 +35,10 @@ pub struct GetVideoApplicationQuery {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn get_video_application(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     auth: Auth,
     Query(query): Query<GetVideoApplicationQuery>,
 ) -> Result<Json<VideoApplicationView>, HttpError> {
@@ -43,6 +46,12 @@ pub async fn get_video_application(
     let mut conn = db.acquire().await?;
     ensure_act_access(&mut conn, &auth, query.act_id).await?;
     Ok(Json(
-        build_view(&mut conn, query.act_id, time::OffsetDateTime::now_utc()).await?,
+        build_view(
+            &mut conn,
+            query.act_id,
+            time::OffsetDateTime::now_utc(),
+            options.video_downloads.settings.enabled,
+        )
+        .await?,
     ))
 }

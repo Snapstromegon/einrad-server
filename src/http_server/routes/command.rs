@@ -26,6 +26,7 @@ mod delete_heat;
 mod delete_nextcloud_profile;
 mod delete_rider;
 mod delete_timeplan_entry;
+mod delete_video_media;
 mod delete_video_share_root;
 mod dissolve_pair;
 mod edit_booking;
@@ -70,6 +71,7 @@ mod reset_block_order;
 mod reset_password;
 mod resolve_unmapped_registration;
 mod restore_db_backup;
+mod retry_video_download;
 mod save_act_song;
 mod save_nextcloud_profile;
 mod save_video_application;
@@ -198,6 +200,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_video_form_pdf::set_video_form_pdf))
         .routes(routes!(save_video_application::save_video_application))
         .routes(routes!(decide_video_application::decide_video_application))
+        .routes(routes!(retry_video_download::retry_video_download))
+        .routes(routes!(delete_video_media::delete_video_media))
         .routes(routes!(remove_competition_logo::remove_competition_logo))
         .routes(routes!(remove_break_image::remove_break_image))
         .routes(routes!(set_image_source::set_image_source))

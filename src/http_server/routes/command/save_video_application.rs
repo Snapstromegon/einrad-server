@@ -18,6 +18,7 @@ use crate::{
         classify_url, deadline_passed, is_pdf_name, load_act, load_settings,
         send_application_mails, send_receipt,
     },
+    video_download::remove_video_file,
     video_qualification::{ApplicationStatus, Change, Mode, classify_change, is_http_url},
 };
 
@@ -39,12 +40,15 @@ pub struct SaveVideoApplicationBody {
     pub file: Option<Vec<u8>>,
 }
 
+/// id, video URL (none after an admin deleted the media), share password,
+/// status, first submission, PDF file and downloaded video file.
 type Existing = (
     Uuid,
-    String,
+    Option<String>,
     Option<String>,
     ApplicationStatus,
     OffsetDateTime,
+    Option<String>,
     Option<String>,
 );
 
@@ -153,7 +157,7 @@ pub async fn save_video_application(
     let new_password = new_password.filter(|_| asks);
 
     let existing: Option<Existing> = sqlx::query_as(
-        "SELECT id, video_url, share_password, status, submitted_at, pdf_file
+        "SELECT id, video_url, share_password, status, submitted_at, pdf_file, video_file
         FROM video_applications WHERE act_id = ?",
     )
     .bind(act_id)
@@ -161,17 +165,32 @@ pub async fn save_video_application(
     .await?;
     let password_changed = new_password.is_some()
         && new_password.as_deref() != existing.as_ref().and_then(|e| e.2.as_deref());
-    let change = classify_change(
-        existing.as_ref().map(|e| e.1.as_str()),
-        &video_url,
-        pdf.is_some(),
-        password_changed,
-    );
+    // A new video after a deletion is a new submission.
+    let change = match &existing {
+        Some((_, None, ..)) => Change::Resubmit,
+        _ => classify_change(
+            existing.as_ref().and_then(|e| e.1.as_deref()),
+            &video_url,
+            pdf.is_some(),
+            password_changed,
+        ),
+    };
+    let url_changed = existing
+        .as_ref()
+        .is_some_and(|e| e.1.as_deref() != Some(video_url.as_str()));
     let event_name = Competition::event_name(&mut *tx).await?;
     if change == Change::Unchanged {
         drop(tx);
         let mut conn = db.acquire().await?;
-        return Ok(Json(build_view(&mut conn, act_id, now).await?));
+        return Ok(Json(
+            build_view(
+                &mut conn,
+                act_id,
+                now,
+                options.video_downloads.settings.enabled,
+            )
+            .await?,
+        ));
     }
 
     let mut new_file = None;
@@ -220,17 +239,28 @@ pub async fn save_video_application(
                 None,
             )
         }
-        Some((id, url, password, status, submitted_at, pdf_file)) => {
+        Some((id, url, password, status, submitted_at, pdf_file, _)) => {
             // A password belongs to its share: a new URL drops the old one.
-            let password = new_password
-                .clone()
-                .or_else(|| (*url == video_url).then(|| password.clone()).flatten());
+            let password = new_password.clone().or_else(|| {
+                (url.as_deref() == Some(video_url.as_str()))
+                    .then(|| password.clone())
+                    .flatten()
+            });
             let file = new_file.clone().or_else(|| pdf_file.clone());
             sqlx::query(
                 "UPDATE video_applications SET video_url = ?, share_password = ?, pdf_file = ?,
                     status = CASE WHEN ? THEN 'pending' ELSE status END,
                     public_note = CASE WHEN ? THEN '' ELSE public_note END,
-                    updated_at = ?
+                    updated_at = ?,
+                    -- A new URL drops the downloaded copy and queues a download.
+                    download_state = CASE WHEN ? THEN 'queued' ELSE download_state END,
+                    download_error = CASE WHEN ? THEN NULL ELSE download_error END,
+                    video_file = CASE WHEN ? THEN NULL ELSE video_file END,
+                    video_size = CASE WHEN ? THEN NULL ELSE video_size END,
+                    video_content_type = CASE WHEN ? THEN NULL ELSE video_content_type END,
+                    downloaded_at = CASE WHEN ? THEN NULL ELSE downloaded_at END,
+                    media_deleted_at = CASE WHEN ? THEN NULL ELSE media_deleted_at END,
+                    download_generation = download_generation + ?
                 WHERE id = ?",
             )
             .bind(&video_url)
@@ -239,6 +269,14 @@ pub async fn save_video_application(
             .bind(reset)
             .bind(reset)
             .bind(now)
+            .bind(url_changed)
+            .bind(url_changed)
+            .bind(url_changed)
+            .bind(url_changed)
+            .bind(url_changed)
+            .bind(url_changed)
+            .bind(url_changed)
+            .bind(i64::from(url_changed))
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -246,6 +284,18 @@ pub async fn save_video_application(
             (*id, *submitted_at, *status, password, file, replaced)
         }
     };
+    // A new password gives a download that wants or lacked one another try.
+    let retry_download = password_changed && !url_changed && existing.is_some();
+    if retry_download {
+        sqlx::query(
+            "UPDATE video_applications SET download_state = 'queued', download_error = NULL,
+                download_generation = download_generation + 1
+            WHERE act_id = ? AND download_state <> 'ready'",
+        )
+        .bind(act_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let kind = match change {
         Change::New => "submitted",
         Change::Resubmit => "resubmitted",
@@ -271,6 +321,10 @@ pub async fn save_video_application(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if url_changed && let Some(Some(old)) = existing.as_ref().map(|e| e.6.as_deref()) {
+        remove_video_file(&options.data_path, old).await;
+    }
+    options.video_downloads.trigger();
     if let Some(replaced) = replaced.filter(|name| is_pdf_name(name)) {
         // A failure only leaves an unused file.
         let _ =
@@ -311,5 +365,13 @@ pub async fn save_video_application(
         }
     }
     let mut conn = db.acquire().await?;
-    Ok(Json(build_view(&mut conn, act_id, now).await?))
+    Ok(Json(
+        build_view(
+            &mut conn,
+            act_id,
+            now,
+            options.video_downloads.settings.enabled,
+        )
+        .await?,
+    ))
 }

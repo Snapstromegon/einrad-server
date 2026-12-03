@@ -266,6 +266,18 @@ never open another club's registration: that stays with the club contact.
 
 Give player logins (web player, `cup-player`) only the Musiksteuerung role.
 
+## Video downloads
+
+Videos submitted for a video qualification are only copied to the server when
+the operator turns that on: `VIDEO_DOWNLOADS=true` (or `[server]
+video_downloads = true`). It is off by default; then nothing is fetched or
+stored and the submitted link is kept. Even when on, only competitions in the
+modes "on" and "on without rep mail" download. A video may be 1 GiB;
+`VIDEO_STORAGE_LIMIT_GIB` (default 20) caps all copies together. The copies live
+in `data_path/video_downloads` and are served only to the Musiksteuerung and
+admins. The server fetches only public internet addresses (loopback, private,
+link-local and metadata addresses are refused). See ADR 0032.
+
 ## Metrics
 
 With `METRICS_TOKEN` (or `[server] metrics_token`) set, `GET /metrics` serves
