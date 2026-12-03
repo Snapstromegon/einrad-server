@@ -35,7 +35,7 @@ pub enum Role {
     /// Systemadmin: the operator of the server; everything, including what
     /// is only for the system (see [`Permission::ManageSystem`]).
     SystemAdmin,
-    /// Helps clubs: acts for any club like the Admin, but sees nothing else.
+    /// Helps clubs: acts for any club like the Organizer, but sees nothing else.
     Support,
     /// Juryleitung: the jury and the results.
     JuryLead,
