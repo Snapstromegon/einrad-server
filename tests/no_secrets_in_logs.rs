@@ -68,3 +68,54 @@ async fn login_with_unknown_email_does_not_log_the_password() {
         "password leaked into logs: {logs}"
     );
 }
+
+#[tokio::test]
+async fn a_video_share_password_does_not_reach_the_logs() {
+    let captured = Captured::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(captured.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let settings = json!({
+        "mode": "link_to_form", "form_source": "bundled", "form_url": null,
+        "instructions": "", "public_event_contact": "", "public_representative_contact": "",
+        "event_recipients": [], "representative_recipients": [],
+        "eligible_act_types": ["single"], "deadline": null,
+    });
+    app.post(
+        "/api/command/edit_video_qualification_settings",
+        json!({ "settings": settings }),
+        Some(&admin),
+    )
+    .await;
+    let (club, club_id) = app.create_club_owner("Max Mueller", "RC Beispiel").await;
+    let act = app.add_single_act(&club, club_id, "Anna").await.to_string();
+    let url = "https://cloud.example.org/s/Token123";
+    let response = app
+        .post_file_with_fields(
+            "/api/command/save_video_application",
+            &[
+                ("act_id", &act),
+                ("video_url", url),
+                ("share_password", "geheim-video-pw"),
+            ],
+            "antrag.pdf",
+            b"",
+            Some(&club),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    app.get(
+        &format!("/api/query/get_video_url_hint?url={url}"),
+        Some(&club),
+    )
+    .await;
+    let logs = captured.text();
+    assert!(!logs.contains("geheim-video-pw"), "{logs}");
+    assert!(!logs.contains("Token123"), "{logs}");
+}

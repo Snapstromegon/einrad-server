@@ -15,6 +15,7 @@ mod create_club;
 mod create_club_group;
 mod create_competition;
 mod create_db_backup;
+mod decide_video_application;
 mod delete_booking;
 mod delete_category;
 mod delete_club_group;
@@ -71,6 +72,7 @@ mod resolve_unmapped_registration;
 mod restore_db_backup;
 mod save_act_song;
 mod save_nextcloud_profile;
+mod save_video_application;
 mod save_video_share_root;
 mod seat_judge;
 mod send_club_mail;
@@ -98,7 +100,7 @@ mod set_single;
 mod set_song_checked;
 mod set_startlist_published;
 mod set_user_roles;
-mod set_video_form_pdf;
+pub(crate) mod set_video_form_pdf;
 mod substitute_reserve;
 mod timeplan_backward;
 mod timeplan_forward;
@@ -194,6 +196,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(save_video_share_root::save_video_share_root))
         .routes(routes!(delete_video_share_root::delete_video_share_root))
         .routes(routes!(set_video_form_pdf::set_video_form_pdf))
+        .routes(routes!(save_video_application::save_video_application))
+        .routes(routes!(decide_video_application::decide_video_application))
         .routes(routes!(remove_competition_logo::remove_competition_logo))
         .routes(routes!(remove_break_image::remove_break_image))
         .routes(routes!(set_image_source::set_image_source))
