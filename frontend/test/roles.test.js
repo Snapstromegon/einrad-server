@@ -178,3 +178,12 @@ describe("support", () => {
     ]);
   });
 });
+
+describe("the system page", () => {
+  test("needs manage_system, which no organizer permission replaces", () => {
+    assert.equal(canOpen("/admin-system", ["manage_system"]), true);
+    assert.equal(canOpen("/admin-system", ["manage_backups"]), false);
+    assert.ok(adminPages(["manage_system"]).includes("/admin-system"));
+    assert.ok(!adminPages(["manage_users"]).includes("/admin-system"));
+  });
+});

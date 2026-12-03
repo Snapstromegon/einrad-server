@@ -119,6 +119,7 @@ const QUERIES: &[&str] = &[
     "get_act_song_download",
     "get_startlist_csv",
     "get_structure",
+    "get_system_settings",
     "get_system_status",
     "list_acts",
     "list_booking_log",

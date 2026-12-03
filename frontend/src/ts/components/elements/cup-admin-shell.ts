@@ -43,6 +43,7 @@ const adminLinks: NavLink[] = [
   { href: "/admin-judges", label: "Jury", jury: true },
   { href: "/admin-mails", label: "Rundmail" },
   { href: "/admin-backups", label: "Backups" },
+  { href: "/admin-system", label: "System" },
 ];
 
 /** Display screens, opened in a new tab. */
