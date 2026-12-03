@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
-    roles::{Role, permit},
+    roles::{Permission, Role, permissions_of, permit},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -22,7 +22,7 @@ pub struct SetUserRolesBody {
 
 /// Grant a user exactly these roles.
 ///
-/// Admin only. Admins can't drop their own Admin role, so there's always
+/// Admin only. Users can't drop their own user management, so there's always
 /// one left.
 #[utoipa::path(
     post,
@@ -43,8 +43,8 @@ pub async fn set_user_roles(
     auth: Granted<permit::ManageUsers>,
     Json(body): Json<SetUserRolesBody>,
 ) -> Result<Json<SetUserRolesResponse>, HttpError> {
-    let keeps_admin = body.roles.contains(&Role::Admin);
-    if auth.user_id == body.user_id && !keeps_admin {
+    let keeps_user_management = permissions_of(&body.roles).contains(&Permission::ManageUsers);
+    if auth.user_id == body.user_id && !keeps_user_management {
         return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
     }
     let db = db.get().await.clone();

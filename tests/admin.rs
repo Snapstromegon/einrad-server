@@ -73,7 +73,7 @@ async fn admins_can_grant_and_revoke_admin() {
     let promoted = app
         .post(
             "/api/command/set_user_roles",
-            json!({ "user_id": user_id, "roles": ["admin"] }),
+            json!({ "user_id": user_id, "roles": ["system_admin"] }),
             Some(&admin),
         )
         .await;
@@ -87,7 +87,7 @@ async fn admins_can_grant_and_revoke_admin() {
             .iter()
             .find(|user| user["id"] == user_id.to_string())
             .unwrap()["roles"],
-        json!(["admin"])
+        json!(["system_admin"])
     );
 
     let demoted = app
@@ -118,7 +118,7 @@ async fn setting_roles_is_admin_only_and_checks_the_user() {
     let admin = app.create_admin().await;
     let user_id = app.create_user("Alex", false).await;
     let user = app.cookie_for(user_id);
-    let body = json!({ "user_id": user_id, "roles": ["admin"] });
+    let body = json!({ "user_id": user_id, "roles": ["system_admin"] });
 
     assert_eq!(
         app.post("/api/command/set_user_roles", body.clone(), Some(&user))
@@ -136,7 +136,7 @@ async fn setting_roles_is_admin_only_and_checks_the_user() {
     let missing = app
         .post(
             "/api/command/set_user_roles",
-            json!({ "user_id": uuid::Uuid::now_v7(), "roles": ["admin"] }),
+            json!({ "user_id": uuid::Uuid::now_v7(), "roles": ["system_admin"] }),
             Some(&admin),
         )
         .await;
@@ -160,7 +160,7 @@ async fn a_lone_admin_keeps_admin_as_nobody_drops_their_own() {
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 
     let is_admin: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'admin')",
+        "SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'system_admin')",
     )
     .bind(admin_id)
     .fetch_one(&app.db)
@@ -187,7 +187,7 @@ async fn admin_cannot_demote_themselves_even_when_another_admin_exists() {
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 
     let is_admin: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'admin')",
+        "SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'system_admin')",
     )
     .bind(admin_id)
     .fetch_one(&app.db)

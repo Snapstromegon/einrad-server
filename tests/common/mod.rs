@@ -584,7 +584,7 @@ impl TestApp {
 
     /// Inserts a verified user directly into the database.
     pub async fn create_user(&self, name: &str, is_admin: bool) -> UserId {
-        let roles: &[&str] = if is_admin { &["admin"] } else { &[] };
+        let roles: &[&str] = if is_admin { &["system_admin"] } else { &[] };
         self.create_user_with_roles(name, roles).await
     }
 
@@ -619,6 +619,14 @@ impl TestApp {
 
     pub async fn create_admin(&self) -> String {
         let id = self.create_user("Admin", true).await;
+        self.cookie_for(id)
+    }
+
+    /// A user with the Organizer role (Veranstalter), as a cookie.
+    pub async fn create_organizer(&self) -> String {
+        let id = self
+            .create_user_with_roles("Organizer", &["organizer"])
+            .await;
         self.cookie_for(id)
     }
 

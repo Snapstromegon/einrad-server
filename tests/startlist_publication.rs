@@ -73,7 +73,7 @@ async fn the_public_gets_nothing_of_an_unpublished_startlist() {
 #[tokio::test]
 async fn the_organizer_team_sees_the_unpublished_startlist() {
     let app = unpublished_app().await;
-    for role in ["admin", "jury_lead", "music_control", "moderation"] {
+    for role in ["system_admin", "jury_lead", "music_control", "moderation"] {
         let cookie = cookie_with_roles(&app, role, &[role]).await;
         assert_eq!(
             statuses(&app, Some(&cookie)).await,

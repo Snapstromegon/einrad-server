@@ -48,7 +48,7 @@ async fn admins_from_before_roles_become_admins() {
         .get("/api/query/whoami", Some(&app.cookie_for(admin)))
         .await;
     assert_eq!(admin.status, StatusCode::OK, "{:?}", admin.body);
-    assert_eq!(strings(&admin.body["roles"]), ["admin"]);
+    assert_eq!(strings(&admin.body["roles"]), ["system_admin"]);
 
     let user = app
         .get("/api/query/whoami", Some(&app.cookie_for(user)))
@@ -99,7 +99,7 @@ async fn admins_hold_every_permission() {
         .get("/api/query/whoami", Some(&app.cookie_for(kim)))
         .await;
 
-    assert_eq!(strings(&response.body["roles"]), ["admin"]);
+    assert_eq!(strings(&response.body["roles"]), ["system_admin"]);
     let permissions = strings(&response.body["permissions"]);
     assert!(permissions.contains(&"manage_users"), "{permissions:?}");
     assert!(permissions.contains(&"manage_backups"), "{permissions:?}");
@@ -182,7 +182,7 @@ async fn admins_keep_their_admin_role_but_may_change_the_others() {
     let response = app
         .post(
             "/api/command/set_user_roles",
-            set(json!(["admin", "music_control"])),
+            set(json!(["system_admin", "music_control"])),
             Some(&admin),
         )
         .await;
@@ -197,7 +197,10 @@ async fn admins_keep_their_admin_role_but_may_change_the_others() {
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 
     let whoami = app.get("/api/query/whoami", Some(&admin)).await;
-    assert_eq!(strings(&whoami.body["roles"]), ["admin", "music_control"]);
+    assert_eq!(
+        strings(&whoami.body["roles"]),
+        ["music_control", "system_admin"]
+    );
 }
 
 #[tokio::test]
@@ -493,7 +496,7 @@ async fn support_gets_nothing_beyond_registrations() {
         status(&app, "/api/command/create_booking", payment, &support).await,
         StatusCode::FORBIDDEN
     );
-    let roles = json!({ "user_id": UserId::new(), "roles": ["admin"] });
+    let roles = json!({ "user_id": UserId::new(), "roles": ["system_admin"] });
     assert_eq!(
         status(&app, "/api/command/set_user_roles", roles, &support).await,
         StatusCode::FORBIDDEN
