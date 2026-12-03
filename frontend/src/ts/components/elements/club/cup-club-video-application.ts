@@ -1,0 +1,282 @@
+import { css, html, LitElement, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { failureText, unwrap } from "../../../api";
+import { client, type schemas } from "../../../apiClient";
+import { iconStyles, resetStyles } from "../../../styles/base";
+import { clubPortalStyles } from "../../../styles/club-portal";
+
+type View = schemas.VideoApplicationView;
+
+const STATUS: Record<string, string> = {
+  pending: "In Prüfung",
+  confirmed: "Bestätigt",
+  denied: "Abgelehnt",
+};
+
+const KIND: Record<string, string> = {
+  submitted: "Eingereicht",
+  resubmitted: "Erneut eingereicht",
+  password_updated: "Passwort nachgereicht",
+  decided: "Entscheidung",
+};
+
+const time = (iso: string) =>
+  new Date(iso).toLocaleString("de-DE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+/**
+ * The video qualification application of one act (#416): the form and
+ * instructions, the video URL with an optional share password (asked only for
+ * a Nextcloud share the event doesn't know), an optional completed PDF and,
+ * in the tracking modes, the status with the club's history. Shows nothing for
+ * an act that can't apply and has no application.
+ */
+@customElement("cup-club-video-application")
+export default class CupClubVideoApplication extends LitElement {
+  static override styles = [
+    resetStyles,
+    iconStyles,
+    clubPortalStyles,
+    css`
+      :host {
+        display: block;
+      }
+
+      label {
+        display: block;
+        margin: 0.5rem 0;
+      }
+
+      input[type="url"],
+      input[type="password"] {
+        width: 100%;
+        box-sizing: border-box;
+      }
+
+      ul {
+        margin: 0.25rem 0;
+        padding-left: 1.25rem;
+      }
+    `,
+  ];
+
+  @property({ attribute: "act-id" }) actId = "";
+
+  @state() private view: View | null = null;
+  @state() private asksForPassword = false;
+  @state() private busy = false;
+  @state() private error = "";
+  @state() private saved = false;
+  private hintTimer: number | undefined;
+
+  override connectedCallback() {
+    super.connectedCallback?.();
+    void this.load();
+  }
+
+  private async load() {
+    try {
+      this.view = await unwrap(
+        client.getVideoApplication({ query: { act_id: this.actId } }),
+      );
+      this.asksForPassword = this.view.application?.asks_for_password ?? false;
+    } catch (error) {
+      this.error = failureText("Videoqualifikation nicht geladen", error);
+    }
+  }
+
+  /** Asks the server whether the typed URL needs a password field. */
+  private urlInput = (event: Event) => {
+    const url = (event.target as HTMLInputElement).value.trim();
+    clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(async () => {
+      try {
+        const hint = await unwrap(client.getVideoUrlHint({ query: { url } }));
+        this.asksForPassword = hint.asks_for_password;
+      } catch {
+        this.asksForPassword = false;
+      }
+    }, 300);
+  };
+
+  private save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const data = new FormData();
+    data.append("act_id", this.actId);
+    const field = (name: string) =>
+      (form.elements.namedItem(name) as HTMLInputElement | null) ?? null;
+    data.append("video_url", field("video_url")?.value.trim() ?? "");
+    const password = field("share_password")?.value ?? "";
+    if (password) {
+      data.append("share_password", password);
+    }
+    const pdf = field("file")?.files?.[0];
+    if (pdf) {
+      data.append("file", pdf);
+    }
+    this.busy = true;
+    this.error = "";
+    this.saved = false;
+    try {
+      // The generated types don't describe the multipart body.
+      this.view = await unwrap(
+        client.saveVideoApplication({ body: data as never }),
+      );
+      this.asksForPassword = this.view.application?.asks_for_password ?? false;
+      this.saved = true;
+    } catch (error) {
+      this.error = failureText("Antrag nicht gespeichert", error);
+    } finally {
+      this.busy = false;
+    }
+  };
+
+  override render() {
+    const view = this.view;
+    if (!view) {
+      return this.error
+        ? html`<div class="error-banner" role="alert">${this.error}</div>`
+        : nothing;
+    }
+    const application = view.application;
+    if (view.mode === "off" && !application) {
+      return nothing;
+    }
+    if (!view.eligible && !application) {
+      return nothing;
+    }
+    return html`<div>
+      <h4>Videoqualifikation</h4>
+      ${
+        this.error
+          ? html`<div class="error-banner" role="alert">${this.error}</div>`
+          : nothing
+      }
+      ${
+        this.saved
+          ? html`<div class="ok-banner" role="status">Gespeichert.</div>`
+          : nothing
+      }
+      ${this.renderInfo(view)} ${this.renderStatus(view)}
+      ${view.can_edit ? this.renderForm(view) : this.renderClosed(view)}
+    </div>`;
+  }
+
+  private renderInfo(view: View) {
+    return html`${
+      view.instructions
+        ? html`<p style="white-space: pre-line">${view.instructions}</p>`
+        : nothing
+    }
+    ${
+      view.form
+        ? html`<p>
+            <a
+              href=${view.form.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              >Antragsformular öffnen</a
+            >
+          </p>`
+        : nothing
+    }
+    ${
+      view.deadline
+        ? html`<p class="hint">Frist: ${time(view.deadline)}</p>`
+        : nothing
+    }
+    ${
+      view.public_event_contact
+        ? html`<p class="hint">Ansprechperson: ${view.public_event_contact}</p>`
+        : nothing
+    }`;
+  }
+
+  private renderStatus(view: View) {
+    const application = view.application;
+    if (!application?.status) {
+      return nothing;
+    }
+    const history = application.history.map(
+      (entry) =>
+        html`<li>${time(entry.at)}: ${KIND[entry.kind] ?? entry.kind}</li>`,
+    );
+    return html`<p>
+        Status: <b>${STATUS[application.status] ?? application.status}</b>
+        ${application.public_note ? html`– ${application.public_note}` : nothing}
+      </p>
+      ${history.length ? html`<ul class="hint">${history}</ul>` : nothing}`;
+  }
+
+  private renderClosed(view: View) {
+    return view.application
+      ? html`<p class="hint">
+          Video: ${view.application.video_url}. Änderungen sind nicht mehr
+          möglich.
+        </p>`
+      : nothing;
+  }
+
+  private renderForm(view: View) {
+    const application = view.application;
+    const tracks = view.mode !== "link_to_form";
+    return html`<form @submit=${this.save}>
+      <label
+        >Video-URL
+        <input
+          type="url"
+          name="video_url"
+          required
+          .value=${application?.video_url ?? ""}
+          @input=${this.urlInput}
+      /></label>
+      ${
+        this.asksForPassword
+          ? html`<label
+              >Passwort der Freigabe (optional)
+              <input
+                type="password"
+                name="share_password"
+                autocomplete="off"
+                placeholder=${
+                  application?.has_password
+                    ? "Gespeichert – leer lassen zum Behalten"
+                    : ""
+                }
+            /></label>`
+          : nothing
+      }
+      ${
+        tracks
+          ? html`<label
+              >Ausgefüllter Antrag als PDF (optional)
+              <input type="file" name="file" accept="application/pdf" />
+              ${
+                application?.has_pdf
+                  ? html`<a
+                      href=${`/api/query/get_video_application_pdf?act_id=${this.actId}`}
+                      target="_blank"
+                      >Hochgeladenes PDF ansehen</a
+                    >`
+                  : nothing
+              }</label
+            >`
+          : nothing
+      }
+      ${
+        tracks
+          ? html`<p class="hint">
+              Eine geänderte URL oder ein neues PDF setzt die Entscheidung
+              zurück auf „In Prüfung“.
+            </p>`
+          : nothing
+      }
+      <button class="btn" type="submit" ?disabled=${this.busy}>
+        ${application ? "Speichern" : "Einreichen"}
+      </button>
+    </form>`;
+  }
+}
