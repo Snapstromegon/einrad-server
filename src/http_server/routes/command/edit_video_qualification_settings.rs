@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
 use utoipa::ToSchema;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
     video_qualification::Settings,
@@ -38,6 +40,7 @@ pub struct EditVideoQualificationSettingsResponse {}
 #[axum::debug_handler]
 pub async fn edit_video_qualification_settings(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     _: Granted<permit::ManageCompetition>,
     Json(body): Json<EditVideoQualificationSettingsBody>,
 ) -> Result<Json<EditVideoQualificationSettingsResponse>, HttpError> {
@@ -81,6 +84,8 @@ pub async fn edit_video_qualification_settings(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // A mode that downloads may have queued applications waiting.
+    options.video_downloads.trigger();
     info!("Video qualification mode is now {:?}", settings.mode);
     Ok(Json(EditVideoQualificationSettingsResponse {}))
 }

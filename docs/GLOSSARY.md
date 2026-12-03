@@ -147,6 +147,10 @@ _Avoid_: Video application (for the setting)
 A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in tracking modes an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
 _Avoid_: Video qualification (for one act's application)
 
+**Video download** (Video-Download):
+The server's private copy of an application's video, made by a background worker in the modes `on` and `on_without_rep_mail`, and only when the deployment enables `VIDEO_DOWNLOADS` (off by default). Its state is `queued`, `downloading`, `ready`, `failed`, `needs_password` or `disabled` (deployment off; the URL is kept). Limited to 1 GiB per video and a total storage cap; never transcoded; served only to the Musiksteuerung and admins. An admin can retry it, or **delete the media**: the video and PDF bytes and the URL go, the decision and history stay. (ADR 0032)
+_Avoid_: Upload (the club doesn't upload the video), Cache (it is not rebuilt automatically)
+
 **Representatives** (Vertreter, in video qualification):
 The freestyle representatives who decide the applications, reached through the settings' **representative recipients**. Not a club's representative (the person responsible for a club, see ADR 0007).
 

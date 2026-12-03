@@ -20,6 +20,12 @@
 # Name of the server player: plays music on this server's sound card. Needs a
 # build with the local-audio feature (make event-release).
 # local_player = "Halle"                             # LOCAL_PLAYER
+# Copy the videos of video qualification applications to this server (ADR 0032).
+# Off by default: then no video is fetched or stored and the link is kept. Only
+# the modes "on" and "on without rep mail" download. 1 GiB per video.
+# video_downloads = false                            # VIDEO_DOWNLOADS
+# Total storage of all downloaded videos in GiB; further downloads fail.
+# video_storage_limit_gib = 20                       # VIDEO_STORAGE_LIMIT_GIB
 
 [database]
 # No built-in default: without one the first-run setup asks for the path and

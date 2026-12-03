@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json};
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -6,12 +8,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    video_applications::{HistoryEntry, load_history},
-    video_qualification::ApplicationStatus,
+    video_applications::{DownloadInfo, HistoryEntry, download_info, load_history, load_settings},
+    video_qualification::{ApplicationStatus, DownloadState},
 };
 
 /// id, act, act name, clubs, URL, has password, status, note, has PDF, submitted.
@@ -20,12 +22,17 @@ type Row = (
     ActId,
     String,
     Option<String>,
-    String,
+    Option<String>,
     bool,
     ApplicationStatus,
     String,
     bool,
     OffsetDateTime,
+    DownloadState,
+    Option<String>,
+    Option<i64>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
 );
 
 /// One application for the review. The share password is never returned.
@@ -43,6 +50,8 @@ pub struct VideoApplicationSummary {
     #[schema(value_type = String, format = DateTime)]
     pub submitted_at: OffsetDateTime,
     pub history: Vec<HistoryEntry>,
+    /// The video download state; `None` outside the full modes.
+    pub download: Option<DownloadInfo>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -63,13 +72,16 @@ pub struct VideoApplicationList {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn list_video_applications(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     _: Granted<permit::ManageCompetition>,
 ) -> Result<Json<VideoApplicationList>, HttpError> {
     let db = db.get().await.clone();
     let mut conn = db.acquire().await?;
+    let mode = load_settings(&mut conn).await?.settings.mode;
+    let enabled = options.video_downloads.settings.enabled;
     let rows: Vec<Row> = sqlx::query_as(
         r#"SELECT a.id, a.act_id, acts.name, (
             SELECT group_concat(name, ', ') FROM (
@@ -80,7 +92,9 @@ pub async fn list_video_applications(
                     WHERE act_participants.act_id = acts.id)
                 ORDER BY clubs.name)
             ), a.video_url, a.share_password IS NOT NULL, a.status, a.public_note,
-            a.pdf_file IS NOT NULL, a.submitted_at
+            a.pdf_file IS NOT NULL, a.submitted_at,
+            a.download_state, a.download_error, a.video_size, a.downloaded_at,
+            a.media_deleted_at
         FROM video_applications a JOIN acts ON acts.id = a.act_id
         ORDER BY a.submitted_at, a.id"#,
     )
@@ -98,19 +112,29 @@ pub async fn list_video_applications(
         public_note,
         has_pdf,
         submitted_at,
+        state,
+        error,
+        size,
+        downloaded_at,
+        media_deleted_at,
     ) in rows
     {
         applications.push(VideoApplicationSummary {
             act_id,
             act_name,
             clubs: clubs.unwrap_or_default(),
-            video_url,
+            video_url: video_url.unwrap_or_default(),
             has_password,
             status,
             public_note,
             has_pdf,
             submitted_at,
             history: load_history(&mut conn, id).await?,
+            download: download_info(
+                (state, error, size, downloaded_at, media_deleted_at),
+                mode,
+                enabled,
+            ),
         });
     }
     Ok(Json(VideoApplicationList { applications }))

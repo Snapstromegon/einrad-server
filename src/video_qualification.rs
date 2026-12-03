@@ -150,6 +150,49 @@ impl Mode {
     }
 }
 
+impl Mode {
+    /// Whether videos are downloaded (the full modes; ADR 0032).
+    pub fn downloads(self) -> bool {
+        matches!(self, Self::On | Self::OnWithoutRepMail)
+    }
+}
+
+/// Where an application's video download stands. `Disabled` is never stored:
+/// it is what a queued download is shown as while the deployment has
+/// downloads off.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum DownloadState {
+    #[default]
+    Queued,
+    Downloading,
+    Ready,
+    Failed,
+    NeedsPassword,
+    /// An admin deleted the media and the source URL.
+    Deleted,
+    Disabled,
+}
+
+/// The state shown for a stored one. An existing copy or a deletion always
+/// shows; otherwise nothing is shown outside the full modes, and `disabled`
+/// while the deployment doesn't download.
+pub fn shown_download_state(
+    stored: DownloadState,
+    mode: Mode,
+    deployment_enabled: bool,
+) -> Option<DownloadState> {
+    match stored {
+        DownloadState::Ready | DownloadState::Deleted => Some(stored),
+        _ if !mode.downloads() => None,
+        _ if !deployment_enabled => Some(DownloadState::Disabled),
+        _ => Some(stored),
+    }
+}
+
 /// The external decision of the freestyle representatives.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema, Default,
@@ -293,6 +336,163 @@ pub fn classify_video_url(
     } else {
         VideoUrlKind::UnmatchedNextcloudShare
     }
+}
+
+/// A Nextcloud WebDAV profile (ADR 0030) as the download needs it.
+#[derive(Clone)]
+pub struct Profile {
+    pub instance_url: String,
+    pub username: String,
+    pub app_password: String,
+}
+
+/// A configured public share root; `mapped` is its profile and the folder of
+/// that account the share maps to (for shares that disallow downloads).
+#[derive(Clone)]
+pub struct ShareRoot {
+    pub instance_url: String,
+    pub token: String,
+    pub password: Option<String>,
+    pub mapped: Option<(Profile, String)>,
+}
+
+/// HTTP basic credentials; never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Credentials {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Credentials(***)")
+    }
+}
+
+/// How to fetch a submitted video URL. Credentials are only for `url`'s own
+/// origin; the fetcher drops them on a redirect to another origin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPlan {
+    pub url: String,
+    pub credentials: Option<Credentials>,
+    /// The password is the club's: a 401 then means `needs_password`.
+    pub club_password: bool,
+}
+
+const ANONYMOUS: &str = "anonymous";
+
+/// The URL below `base` (an instance URL) with `segments` appended, encoded.
+/// `None` if a segment is `..`: a path must stay inside its share or folder.
+fn join_segments(base: &str, segments: &[&str]) -> Option<String> {
+    let mut url = url::Url::parse(base).ok()?;
+    let mut parts = vec![];
+    for segment in segments.iter().flat_map(|s| s.split('/')) {
+        match segment {
+            "" | "." => {}
+            ".." => return None,
+            s => parts.push(s),
+        }
+    }
+    url.path_segments_mut().ok()?.pop_if_empty().extend(parts);
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.to_string())
+}
+
+/// The file inside a folder share: the `path` and `files` parameters of the
+/// share's web link.
+fn share_file_path(url: &url::Url) -> Vec<String> {
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    [param("path"), param("files")]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Decides how a submitted video URL is fetched (ADR 0032): a profile's
+/// WebDAV URL with the profile's credentials, a share of a configured root
+/// with the root's password (through the mapped account folder when it has
+/// one), any other Nextcloud share with the club's password for this act only,
+/// and every other link as it is. `Err` if the URL can't be fetched.
+pub fn plan_download(
+    video_url: &str,
+    profiles: &[Profile],
+    roots: &[ShareRoot],
+    club_password: Option<&str>,
+) -> Result<DownloadPlan, &'static str> {
+    const UNSUPPORTED: &str = "Die URL wird nicht unterstützt.";
+    let url = url::Url::parse(video_url.trim()).map_err(|_| UNSUPPORTED)?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+        return Err(UNSUPPORTED);
+    }
+    let key = instance_key(video_url).ok_or(UNSUPPORTED)?;
+    if let Some(profile) = profiles.iter().find(|p| {
+        instance_key(&p.instance_url).is_some_and(|instance| {
+            ["/remote.php/dav/", "/remote.php/webdav/"]
+                .iter()
+                .any(|dir| format!("{key}/").starts_with(&format!("{instance}{dir}")))
+        })
+    }) {
+        return Ok(DownloadPlan {
+            url: url.to_string(),
+            credentials: Some(Credentials {
+                username: profile.username.clone(),
+                password: profile.app_password.clone(),
+            }),
+            club_password: false,
+        });
+    }
+    let Some((instance, token)) = nextcloud_share(&url) else {
+        return Ok(DownloadPlan {
+            url: url.to_string(),
+            credentials: None,
+            club_password: false,
+        });
+    };
+    let file = share_file_path(&url);
+    let file: Vec<&str> = file.iter().map(String::as_str).collect();
+    let root = roots
+        .iter()
+        .find(|r| instance_key(&r.instance_url).as_deref() == Some(&instance) && r.token == token);
+    if let Some((profile, folder)) = root.and_then(|r| r.mapped.as_ref()) {
+        let base = instance_key(&profile.instance_url).ok_or(UNSUPPORTED)?;
+        let mut segments = vec![
+            "remote.php",
+            "dav",
+            "files",
+            profile.username.as_str(),
+            folder,
+        ];
+        segments.extend(&file);
+        return Ok(DownloadPlan {
+            url: join_segments(&base, &segments).ok_or(UNSUPPORTED)?,
+            credentials: Some(Credentials {
+                username: profile.username.clone(),
+                password: profile.app_password.clone(),
+            }),
+            club_password: false,
+        });
+    }
+    // Nextcloud 29+: a share's files are at /public.php/dav/files/<token>; the
+    // password is the basic-auth password of the user `anonymous`.
+    let mut segments = vec!["public.php", "dav", "files", token.as_str()];
+    segments.extend(&file);
+    let (password, club) = match root {
+        Some(root) => (root.password.clone(), false),
+        None => (club_password.map(str::to_string), true),
+    };
+    Ok(DownloadPlan {
+        url: join_segments(&instance, &segments).ok_or(UNSUPPORTED)?,
+        credentials: password.map(|password| Credentials {
+            username: ANONYMOUS.into(),
+            password,
+        }),
+        club_password: club,
+    })
 }
 
 /// The addresses that get the application mail of a submission, each in a
@@ -476,6 +676,126 @@ mod tests {
             classify_change(Some("u"), "u", false, false),
             Change::Unchanged
         );
+    }
+
+    fn profile() -> Profile {
+        Profile {
+            instance_url: "https://cloud.example.org/".into(),
+            username: "reader".into(),
+            app_password: "app-pw".into(),
+        }
+    }
+
+    fn root(mapped: bool) -> ShareRoot {
+        ShareRoot {
+            instance_url: "https://share.example.org/nc".into(),
+            token: "abc".into(),
+            password: Some("root-pw".into()),
+            mapped: mapped.then(|| (profile(), "Videos 2027".to_string())),
+        }
+    }
+
+    fn plan(url: &str, club: Option<&str>) -> Result<DownloadPlan, &'static str> {
+        plan_download(url, &[profile()], &[root(false)], club)
+    }
+
+    fn creds(user: &str, password: &str) -> Option<Credentials> {
+        Some(Credentials {
+            username: user.into(),
+            password: password.into(),
+        })
+    }
+
+    #[test]
+    fn plain_links_are_fetched_as_they_are_without_credentials() {
+        let p = plan("https://example.org/v.mp4", Some("x")).unwrap();
+        assert_eq!(p.url, "https://example.org/v.mp4");
+        assert_eq!(p.credentials, None);
+        assert!(!p.club_password);
+        assert!(plan("ftp://example.org/v.mp4", None).is_err());
+        assert!(plan("nope", None).is_err());
+    }
+
+    #[test]
+    fn a_profiles_dav_url_gets_that_profiles_credentials() {
+        let url = "https://cloud.example.org/remote.php/dav/files/reader/v.mp4";
+        let p = plan(url, None).unwrap();
+        assert_eq!(p.credentials, creds("reader", "app-pw"));
+        assert!(!p.club_password);
+        // Another instance's DAV URL is a plain link: no credentials.
+        let other = plan(&url.replace("cloud", "evil"), None).unwrap();
+        assert_eq!(other.credentials, None);
+    }
+
+    #[test]
+    fn a_configured_share_uses_its_root_password_never_the_clubs() {
+        let p = plan("https://share.example.org/nc/s/abc", Some("club-pw")).unwrap();
+        assert_eq!(
+            p.url,
+            "https://share.example.org/nc/public.php/dav/files/abc"
+        );
+        assert_eq!(p.credentials, creds("anonymous", "root-pw"));
+        assert!(!p.club_password);
+    }
+
+    #[test]
+    fn a_mapped_share_is_read_through_the_profiles_folder() {
+        let p = plan_download(
+            "https://share.example.org/nc/s/abc?path=/Kuer&files=v%C3%AD.mp4",
+            &[],
+            &[root(true)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            p.url,
+            "https://cloud.example.org/remote.php/dav/files/reader/Videos%202027/Kuer/v%C3%AD.mp4"
+        );
+        assert_eq!(p.credentials, creds("reader", "app-pw"));
+    }
+
+    #[test]
+    fn an_unknown_share_gets_the_clubs_password_for_that_url_only() {
+        let p = plan("https://other.example.org/index.php/s/xyz", Some("club-pw")).unwrap();
+        assert_eq!(p.url, "https://other.example.org/public.php/dav/files/xyz");
+        assert_eq!(p.credentials, creds("anonymous", "club-pw"));
+        assert!(p.club_password);
+        let none = plan("https://other.example.org/s/xyz", None).unwrap();
+        assert_eq!(none.credentials, None);
+        assert!(none.club_password);
+    }
+
+    #[test]
+    fn a_share_path_cannot_leave_the_share_or_folder() {
+        for url in [
+            "https://share.example.org/nc/s/abc?path=/../../secret",
+            "https://share.example.org/nc/s/abc?files=..%2Fx",
+            "https://share.example.org/nc/s/abc?path=a/../..",
+        ] {
+            assert!(plan(url, None).is_err(), "{url}");
+            assert!(
+                plan_download(url, &[], &[root(true)], None).is_err(),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn download_state_is_shown_by_mode_and_deployment() {
+        use DownloadState::*;
+        assert_eq!(shown_download_state(Queued, Mode::On, true), Some(Queued));
+        assert_eq!(
+            shown_download_state(Failed, Mode::On, false),
+            Some(Disabled)
+        );
+        assert_eq!(shown_download_state(Queued, Mode::LinkTracking, true), None);
+        // A copy stays visible after a downgrade or with downloads off.
+        assert_eq!(shown_download_state(Ready, Mode::Off, false), Some(Ready));
+        assert_eq!(
+            shown_download_state(Deleted, Mode::Off, false),
+            Some(Deleted)
+        );
+        assert!(Mode::OnWithoutRepMail.downloads() && !Mode::LinkTracking.downloads());
     }
 
     #[test]
