@@ -55,8 +55,8 @@ const PENDING_MESSAGE: &str = "first-run setup pending";
 pub enum PendingReason {
     /// Required system settings are missing; the text lists them.
     IncompleteConfig(String),
-    /// The database has no admin.
-    NoAdmin,
+    /// The database has no system admin.
+    NoSystemAdmin,
 }
 
 impl fmt::Display for PendingReason {
@@ -65,7 +65,7 @@ impl fmt::Display for PendingReason {
             Self::IncompleteConfig(missing) => {
                 write!(f, "the system config is incomplete. {missing}")
             }
-            Self::NoAdmin => write!(f, "the database has no admin"),
+            Self::NoSystemAdmin => write!(f, "the database has no system admin"),
         }
     }
 }
@@ -85,11 +85,11 @@ pub async fn pending_reason(
     }
     let admins = sqlx::query_scalar!(
         r#"SELECT COUNT(*) as "count!: i64" FROM user_roles WHERE role = ?"#,
-        Role::Admin
+        Role::SystemAdmin
     )
     .fetch_one(db)
     .await?;
-    Ok((admins == 0).then_some(PendingReason::NoAdmin))
+    Ok((admins == 0).then_some(PendingReason::NoSystemAdmin))
 }
 
 /// The directory of the config path (`--config`/`CONFIG`, default `./`),

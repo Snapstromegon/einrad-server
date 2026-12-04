@@ -48,7 +48,7 @@ async fn admins_from_before_roles_become_admins() {
         .get("/api/query/whoami", Some(&app.cookie_for(admin)))
         .await;
     assert_eq!(admin.status, StatusCode::OK, "{:?}", admin.body);
-    assert_eq!(strings(&admin.body["roles"]), ["admin"]);
+    assert_eq!(strings(&admin.body["roles"]), ["system_admin"]);
 
     let user = app
         .get("/api/query/whoami", Some(&app.cookie_for(user)))
@@ -99,7 +99,7 @@ async fn admins_hold_every_permission() {
         .get("/api/query/whoami", Some(&app.cookie_for(kim)))
         .await;
 
-    assert_eq!(strings(&response.body["roles"]), ["admin"]);
+    assert_eq!(strings(&response.body["roles"]), ["system_admin"]);
     let permissions = strings(&response.body["permissions"]);
     assert!(permissions.contains(&"manage_users"), "{permissions:?}");
     assert!(permissions.contains(&"manage_backups"), "{permissions:?}");
@@ -182,7 +182,7 @@ async fn admins_keep_their_admin_role_but_may_change_the_others() {
     let response = app
         .post(
             "/api/command/set_user_roles",
-            set(json!(["admin", "music_control"])),
+            set(json!(["system_admin", "music_control"])),
             Some(&admin),
         )
         .await;
@@ -197,7 +197,10 @@ async fn admins_keep_their_admin_role_but_may_change_the_others() {
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 
     let whoami = app.get("/api/query/whoami", Some(&admin)).await;
-    assert_eq!(strings(&whoami.body["roles"]), ["admin", "music_control"]);
+    assert_eq!(
+        strings(&whoami.body["roles"]),
+        ["music_control", "system_admin"]
+    );
 }
 
 #[tokio::test]
@@ -215,6 +218,107 @@ async fn only_admins_set_roles() {
         )
         .await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+async fn set_roles(app: &TestApp, cookie: &str, user: UserId, roles: Value) -> StatusCode {
+    status(
+        app,
+        "/api/command/set_user_roles",
+        json!({ "user_id": user, "roles": roles }),
+        cookie,
+    )
+    .await
+}
+
+async fn roles_of(app: &TestApp, user: UserId) -> Vec<String> {
+    sqlx::query_scalar("SELECT role FROM user_roles WHERE user_id = ? ORDER BY role")
+        .bind(user)
+        .fetch_all(&app.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_organizer_grants_every_role_but_system_admin() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let organizer = app.create_organizer().await;
+    let max = app.create_user("Max Müller", false).await;
+
+    assert_eq!(
+        set_roles(&app, &organizer, max, json!(["treasurer", "support"])).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        set_roles(&app, &organizer, max, json!(["treasurer", "system_admin"])).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(roles_of(&app, max).await, ["support", "treasurer"]);
+}
+
+#[tokio::test]
+async fn an_organizer_cannot_touch_a_system_admin() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let organizer = app.create_organizer().await;
+    let admin = app.create_user("Admin", true).await;
+    app.create_user("Second Admin", true).await;
+
+    // Neither revoking, nor adding another role.
+    for roles in [json!([]), json!(["system_admin", "treasurer"])] {
+        assert_eq!(
+            set_roles(&app, &organizer, admin, roles).await,
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(roles_of(&app, admin).await, ["system_admin"]);
+}
+
+#[tokio::test]
+async fn a_system_admin_grants_and_revokes_system_admin() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let max = app.create_user("Max Müller", false).await;
+
+    assert_eq!(
+        set_roles(&app, &admin, max, json!(["system_admin"])).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        set_roles(&app, &admin, max, json!(["treasurer"])).await,
+        StatusCode::OK
+    );
+    assert_eq!(roles_of(&app, max).await, ["treasurer"]);
+}
+
+#[tokio::test]
+async fn the_last_system_admin_keeps_the_role_but_one_of_two_may_step_down() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let first = app.create_user("Admin", true).await;
+    let cookie = app.cookie_for(first);
+
+    assert_eq!(
+        set_roles(&app, &cookie, first, json!([])).await,
+        StatusCode::FORBIDDEN
+    );
+    let second = app.create_user("Second Admin", true).await;
+    // Another admin demoting the last-but-one is fine ...
+    assert_eq!(
+        set_roles(&app, &cookie, second, json!([])).await,
+        StatusCode::OK
+    );
+    // ... and then the first is the last again.
+    assert_eq!(
+        set_roles(&app, &cookie, first, json!(["treasurer"])).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(roles_of(&app, first).await, ["system_admin"]);
+
+    let third = app.create_user("Third Admin", true).await;
+    assert_eq!(
+        set_roles(&app, &cookie, first, json!([])).await,
+        StatusCode::OK,
+        "with another admin around, stepping down is allowed"
+    );
+    assert_eq!(roles_of(&app, third).await, ["system_admin"]);
 }
 
 /// A user holding `roles`, with their cookie.
@@ -493,7 +597,7 @@ async fn support_gets_nothing_beyond_registrations() {
         status(&app, "/api/command/create_booking", payment, &support).await,
         StatusCode::FORBIDDEN
     );
-    let roles = json!({ "user_id": UserId::new(), "roles": ["admin"] });
+    let roles = json!({ "user_id": UserId::new(), "roles": ["system_admin"] });
     assert_eq!(
         status(&app, "/api/command/set_user_roles", roles, &support).await,
         StatusCode::FORBIDDEN

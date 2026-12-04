@@ -23,7 +23,7 @@
 | Phase gates are half typed, half inline | 25 inline `capabilities.can_*` checks vs. `JuryEnabled` & co. | One extractor per gate (`RegistrationOpen`, `JudgeRegistrationOpen`, `MusicUploadOpen`, …), like `JuryEnabled`. The 403 gets a German message saying *why* ("Anmeldung geschlossen"). |
 | Bare 403 without a reason | 26 `StatusCode(FORBIDDEN)` | `Forbidden(Some(msg))` (see [03](03-errors.md)). |
 | Club-scope helpers live in `groups.rs` | `ensure_club_access`, `ensure_rider_access` are not about groups | Move to `extractor/` or an `access.rs`; they're authorization, not group logic. |
-| Business rules inside "auth" | `set_user_roles` refuses removing your own admin role with a bare 403 | That's a domain rule, so it's a `Conflict`/`Invalid` with a message, not a permission error. |
+| Business rules inside "auth" | `set_user_roles` refuses removing the last `system_admin`, or a non-Systemadmin touching one, with a bare 403 | That's a domain rule, so it's a `Conflict`/`Invalid` with a message, not a permission error. |
 | Reload token | `reload_db` accepts `?token=` on `POST` and then requires a login anyway | Decide whether the token is a credential (then `Authorization: Bearer`, like `/metrics`) or not needed. |
 | The setup flow has its own auth | `SetupAuth` in `src/setup.rs:357` on its own router state | Acceptable while setup is a separate state machine (ADR 0011); note it in [07](07-non-cqrs-surfaces.md). |
 | `Auth` loads the user per request | `extractor/auth.rs` runs a `sqlx::query!` | Fine today; it's the one SQL statement outside handlers/helper modules besides `utils.rs`, so it moves with whatever [05](05-logic-and-persistence.md) decides. |

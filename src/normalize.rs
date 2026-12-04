@@ -11,7 +11,7 @@ use std::{
     process::Stdio,
 };
 
-use crate::ids::ActId;
+use crate::{ids::ActId, song_files};
 use serde::{Deserialize, Serialize};
 use tokio::{process::Command, sync::Semaphore};
 use tracing::{error, info, warn};
@@ -82,9 +82,18 @@ pub fn spawn(
 ) {
     tokio::spawn(async move {
         let _permit = JOBS.acquire().await.expect("semaphore is never closed");
-        let target_path = data_path.join(&target);
+        let target_path = song_files::normalized_dir(&data_path).join(&target);
         let started = std::time::Instant::now();
-        let result = normalize(&data_path.join(&source), &target_path).await;
+        let result = match tokio::fs::create_dir_all(song_files::normalized_dir(&data_path)).await {
+            Ok(()) => {
+                normalize(
+                    &song_files::uploaded_dir(&data_path).join(&source),
+                    &target_path,
+                )
+                .await
+            }
+            Err(e) => Err(NormalizeError::Failed(e.to_string())),
+        };
         crate::metrics::metrics()
             .normalization_finished(result.is_ok(), started.elapsed().as_secs_f64());
         let status = match &result {
@@ -169,10 +178,12 @@ pub async fn requeue_missing(db: &ReloadableSqlite, data_path: &Path) -> sqlx::R
     .await?;
     let mut queued = 0;
     for (id, song_file, normalized) in acts {
-        let original_exists = data_path.join(&song_file).is_file();
+        let original_exists = song_files::uploaded_dir(data_path)
+            .join(&song_file)
+            .is_file();
         let normalized_exists = normalized
             .as_ref()
-            .is_some_and(|n| data_path.join(n).is_file());
+            .is_some_and(|n| song_files::normalized_dir(data_path).join(n).is_file());
         if !original_exists || normalized_exists {
             continue;
         }

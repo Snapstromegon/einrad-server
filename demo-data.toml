@@ -20,7 +20,8 @@
 #
 # One login per role of the organizer team; the password is the part before
 # the @, e.g. kasse@example.org / kasse:
-# - admin@example.org             Admin
+# - admin@example.org             Systemadmin (role system_admin; `admin` is no role any more)
+# - veranstalter@example.org      Veranstalter (organizer, the host club)
 # - support@example.org           Support, acts for any club
 # - juryleitung@example.org       Juryleitung
 # - kasse@example.org             Kasse
@@ -68,10 +69,16 @@ reference = "Startgeld"
 # password policy of the registration.
 
 [[users]]
-name = "Admin"
+name = "Systemadmin"
 email = "admin@example.org"
 password = "admin"
-roles = ["admin"]
+roles = ["system_admin"]
+
+[[users]]
+name = "Veranstalter"
+email = "veranstalter@example.org"
+password = "veranstalter"
+roles = ["organizer"]
 
 # One account per role of the organizer team (ADR 0003).
 [[users]]

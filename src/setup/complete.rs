@@ -135,7 +135,7 @@ impl Snapshot {
         let file = env.load_file()?;
         let cli = &env.cli;
         let nb = |v: &Option<String>| non_blank(v.clone()).is_some();
-        let admin = admin_user::admin_exists(&env.db)
+        let admin = admin_user::system_admin_exists(&env.db)
             .await
             .map_err(|e| format!("Couldn't read the database: {e}"))?;
         let stored_jwt = system_settings::get(&env.db)

@@ -4,6 +4,7 @@ use time::{Date, Month, OffsetDateTime};
 use tracing::instrument;
 use utoipa::ToSchema;
 
+use super::preview_competition_import::require_system_in_setup;
 use crate::{
     competition::Features,
     config::{Branding, CompetitionConfig, CompetitionFile, PaymentConfig},
@@ -108,7 +109,7 @@ fn problems(body: &CreateCompetitionBody) -> Vec<String> {
 #[axum::debug_handler]
 pub async fn create_competition(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::ManageCompetition>,
+    auth: Granted<permit::ManageCompetition>,
     Json(body): Json<CreateCompetitionBody>,
 ) -> Result<Json<CreateCompetitionResponse>, HttpError> {
     let problems = problems(&body);
@@ -153,6 +154,7 @@ pub async fn create_competition(
         timeplan: vec![],
     };
     let db = db.get().await.clone();
+    require_system_in_setup(&db, &auth).await?;
     seed::create(&db, &file)
         .await
         .map_err(HttpError::ErrorMessages)?;

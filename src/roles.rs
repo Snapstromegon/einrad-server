@@ -29,9 +29,13 @@ use sqlx::SqlitePool;
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 pub enum Role {
-    /// Everything, including granting roles.
-    Admin,
-    /// Helps clubs: acts for any club like the Admin, but sees nothing else.
+    /// Veranstalter, the host club: runs the competition and grants roles,
+    /// but has no say over the system itself.
+    Organizer,
+    /// Systemadmin: the operator of the server; everything, including what
+    /// is only for the system (see [`Permission::ManageSystem`]).
+    SystemAdmin,
+    /// Helps clubs: acts for any club like the Organizer, but sees nothing else.
     Support,
     /// Juryleitung: the jury and the results.
     JuryLead,
@@ -95,10 +99,10 @@ macro_rules! permissions {
 }
 
 permissions! {
-    /// See users and grant roles; reload the database.
+    /// See users and grant roles.
     ManageUsers,
     /// List, download, create, delete, check and restore database backups;
-    /// the songs a restore leaves missing.
+    /// the songs a restore leaves missing. System only.
     ManageBackups,
     /// Categories, the timeplan, finals and the order of acts; publishing
     /// the start list and the timeplan.
@@ -145,14 +149,45 @@ permissions! {
     ManageActPhotos,
     /// Hide photos from the info board, or show them again.
     HidePhotos,
+    /// The system itself, not the competition: reload the database, create or
+    /// import the first competition. Only the Systemadmin has it.
+    ManageSystem,
 }
+
+impl Permission {
+    /// Permissions only the Systemadmin has.
+    pub const SYSTEM_ONLY: &[Permission] = &[Permission::ManageSystem, Permission::ManageBackups];
+}
+
+/// [`Permission::ALL`] without [`Permission::SYSTEM_ONLY`], spelled out as
+/// `Role::permissions` returns a slice; the tests check it is that.
+const ORGANIZER: [Permission; Permission::ALL.len() - Permission::SYSTEM_ONLY.len()] = {
+    let mut out = [Permission::ManageUsers; Permission::ALL.len() - Permission::SYSTEM_ONLY.len()];
+    let (mut i, mut n) = (0, 0);
+    while i < Permission::ALL.len() {
+        let p = Permission::ALL[i];
+        let mut system = false;
+        let mut j = 0;
+        while j < Permission::SYSTEM_ONLY.len() {
+            system |= Permission::SYSTEM_ONLY[j] as u8 == p as u8;
+            j += 1;
+        }
+        if !system {
+            out[n] = p;
+            n += 1;
+        }
+        i += 1;
+    }
+    out
+};
 
 impl Role {
     #[must_use]
     pub fn permissions(self) -> &'static [Permission] {
         use Permission as P;
         match self {
-            Role::Admin => Permission::ALL,
+            Role::SystemAdmin => Permission::ALL,
+            Role::Organizer => &ORGANIZER,
             // The jury lead follows the event on the moderation screen and
             // prepares the medals for the results.
             Role::JuryLead => &[
@@ -353,9 +388,24 @@ mod tests {
     }
 
     #[test]
-    fn only_admins_manage_users_backups_planning_and_the_competition() {
+    fn the_system_admin_has_every_permission_the_organizer_all_but_system_ones() {
+        assert_eq!(Role::SystemAdmin.permissions(), Permission::ALL);
+        let organizer: Vec<_> = Permission::ALL
+            .iter()
+            .copied()
+            .filter(|p| !Permission::SYSTEM_ONLY.contains(p))
+            .collect();
+        assert_eq!(Role::Organizer.permissions(), organizer);
+        for role in [Role::Support, Role::JuryLead, Role::Photographer] {
+            assert!(!role.permissions().contains(&P::ManageSystem));
+        }
+    }
+
+    #[test]
+    fn only_organizers_manage_users_planning_and_the_competition() {
         let roles = [
-            Role::Admin,
+            Role::Organizer,
+            Role::SystemAdmin,
             Role::Support,
             Role::JuryLead,
             Role::Treasurer,
@@ -366,16 +416,11 @@ mod tests {
             Role::Photographer,
         ];
         for role in roles {
-            let admin_only = [
-                P::ManageUsers,
-                P::ManageBackups,
-                P::PlanCompetition,
-                P::ManageCompetition,
-            ];
+            let admin_only = [P::ManageUsers, P::PlanCompetition, P::ManageCompetition];
             for permission in admin_only {
                 assert_eq!(
                     role.permissions().contains(&permission),
-                    role == Role::Admin,
+                    matches!(role, Role::Organizer | Role::SystemAdmin),
                     "{role:?} {permission:?}"
                 );
             }
@@ -383,9 +428,17 @@ mod tests {
     }
 
     #[test]
-    fn admins_the_jury_lead_and_the_treasurer_mail_clubs() {
+    fn backups_are_for_the_system_admin_only() {
+        assert!(Permission::SYSTEM_ONLY.contains(&P::ManageBackups));
+        assert!(!Role::Organizer.permissions().contains(&P::ManageBackups));
+        assert!(Role::SystemAdmin.permissions().contains(&P::ManageBackups));
+    }
+
+    #[test]
+    fn organizers_the_jury_lead_and_the_treasurer_mail_clubs() {
         let roles = [
-            (Role::Admin, true),
+            (Role::Organizer, true),
+            (Role::SystemAdmin, true),
             (Role::JuryLead, true),
             (Role::Treasurer, true),
             (Role::CheckIn, false),
@@ -421,9 +474,10 @@ mod tests {
     }
 
     #[test]
-    fn admins_music_control_and_the_photographer_manage_act_photos() {
+    fn organizers_music_control_and_the_photographer_manage_act_photos() {
         let roles = [
-            (Role::Admin, true),
+            (Role::Organizer, true),
+            (Role::SystemAdmin, true),
             (Role::MusicControl, true),
             (Role::Photographer, true),
             (Role::Support, false),
@@ -443,9 +497,10 @@ mod tests {
     }
 
     #[test]
-    fn admins_music_control_and_the_photographer_hide_photos() {
+    fn organizers_music_control_and_the_photographer_hide_photos() {
         let roles = [
-            (Role::Admin, true),
+            (Role::Organizer, true),
+            (Role::SystemAdmin, true),
             (Role::MusicControl, true),
             (Role::Photographer, true),
             (Role::Support, false),

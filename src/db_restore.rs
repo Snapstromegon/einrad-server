@@ -113,11 +113,11 @@ async fn check_pool(pool: &SqlitePool, migrator: &Migrator) -> Result<BackupChec
         .map(|t| t.is_some())
     };
 
-    // Admin: `user_roles` since the roles migration, `users.is_admin` before.
+    // Admin (system_admin since the system admin split, admin before): `user_roles` since the roles migration, `users.is_admin` before.
     let admins: i64 = if has_table("user_roles").await? {
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM user_roles JOIN users ON users.id = user_roles.user_id \
-             WHERE user_roles.role = 'admin'",
+             WHERE user_roles.role IN ('admin', 'system_admin')",
         )
         .fetch_one(pool)
         .await?
@@ -131,7 +131,7 @@ async fn check_pool(pool: &SqlitePool, migrator: &Migrator) -> Result<BackupChec
     if admins == 0 {
         check
             .blocking
-            .push("Im Backup gibt es keinen Benutzer mit der Rolle Admin.".into());
+            .push("Im Backup gibt es keinen Benutzer mit der Rolle Systemadmin.".into());
     }
 
     if !has_table("_sqlx_migrations").await? {
@@ -212,7 +212,11 @@ pub async fn missing_songs(
     };
     Ok(rows
         .into_iter()
-        .filter(|(.., song_file)| !data_path.join(song_file).is_file())
+        .filter(|(.., song_file)| {
+            !crate::song_files::uploaded_dir(data_path)
+                .join(song_file)
+                .is_file()
+        })
         .map(
             |(act_id, name, club, song_file_name, song_file)| MissingSong {
                 act_id,
@@ -448,7 +452,7 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')")
+        sqlx::query("INSERT INTO user_roles (user_id, role) VALUES (?, 'system_admin')")
             .bind(id)
             .execute(pool)
             .await

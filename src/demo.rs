@@ -82,7 +82,7 @@ pub struct DemoUser {
     pub name: String,
     pub email: String,
     pub password: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "demo_roles")]
     pub roles: Vec<crate::roles::Role>,
     #[serde(default = "crate::utils::default_true")]
     pub email_verified: bool,
@@ -90,6 +90,24 @@ pub struct DemoUser {
     pub verification_token: Option<Uuid>,
     /// Pending password reset, usable at `/reset_password?token=…`.
     pub password_reset_token: Option<Uuid>,
+}
+
+/// The roles of a demo user. `admin` was split into `organizer` and
+/// `system_admin` (#523) and is not accepted any more, without an alias.
+fn demo_roles<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<crate::roles::Role>, D::Error> {
+    use serde::de::{Error, IntoDeserializer};
+    Vec::<String>::deserialize(d)?
+        .into_iter()
+        .map(|name| {
+            if name == "admin" {
+                return Err(D::Error::custom(
+                    "the role `admin` doesn't exist any more; use `organizer` (the host club's \
+                     role) or `system_admin`",
+                ));
+            }
+            crate::roles::Role::deserialize(name.into_deserializer())
+        })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -865,10 +883,11 @@ impl DemoData {
                         None => (tone_wav(220.0 + 55.0 * (index % 8) as f64, 5), "wav".into()),
                     };
                     let file = format!("{act_id}.{extension}");
-                    std::fs::create_dir_all(data_path).map_err(|e| {
-                        format!("Couldn't create data path {}: {e}", data_path.display())
+                    let dir = crate::song_files::uploaded_dir(data_path);
+                    std::fs::create_dir_all(&dir).map_err(|e| {
+                        format!("Couldn't create song folder {}: {e}", dir.display())
                     })?;
-                    std::fs::write(data_path.join(&file), content)
+                    std::fs::write(dir.join(&file), content)
                         .map_err(|e| format!("Couldn't write song {file}: {e}"))?;
                     let name = song.clone().unwrap_or_else(|| {
                         source
@@ -1087,6 +1106,20 @@ mod tests {
         std::env::temp_dir().join(format!("cup-demo-test-{}", Uuid::new_v4()))
     }
 
+    #[test]
+    fn demo_users_take_organizer_and_system_admin_but_not_admin() {
+        let user = |role: &str| {
+            DemoData::parse(&DEMO.replace(
+                r#"roles = ["system_admin"]"#,
+                &format!(r#"roles = ["{role}"]"#),
+            ))
+        };
+        assert!(user("organizer").is_ok());
+        assert!(user("system_admin").is_ok());
+        let err = user("admin").unwrap_err();
+        assert!(err.contains("use `organizer`"), "{err}");
+    }
+
     /// The timeplan has a second day (so the ride warnings can show that
     /// they stop at a day boundary), and the competition dates match it.
     #[tokio::test]
@@ -1208,7 +1241,10 @@ mod tests {
                 .unwrap();
         assert!(!songs.is_empty());
         for song in songs {
-            assert!(data_path.join(&song).exists(), "{song}");
+            assert!(
+                data_path.join("songs/uploaded").join(&song).exists(),
+                "{song}"
+            );
         }
         std::fs::remove_dir_all(data_path).unwrap();
     }
@@ -1561,7 +1597,10 @@ mod tests {
                 .await
                 .unwrap();
         assert!(file.ends_with(".mp3"), "{file}");
-        assert_eq!(std::fs::read(data_path.join(file)).unwrap(), b"cached song");
+        assert_eq!(
+            std::fs::read(data_path.join("songs/uploaded").join(file)).unwrap(),
+            b"cached song"
+        );
         std::fs::remove_dir_all(data_path).unwrap();
         std::fs::remove_dir_all(cache).unwrap();
     }
