@@ -53,7 +53,7 @@ The part of the system config that lives in the database's single-row `system_se
 _Avoid_: Competition settings, config file
 
 **First-run setup** (Ersteinrichtung):
-The guided steps a server shows instead of refusing to start, when no database is configured, its system config is incomplete or there is no admin yet: it first asks for the database path and writes `DATABASE_URL` to `.env` if none is configured, then it saves the system config (and generates the JWT secret into the system settings) and creates the first admin, then hands over to setup mode (ADR 0011, ADR 0028).
+The guided steps a server shows instead of refusing to start, when no database is configured, its system config is incomplete or there is no System admin yet: it first asks for the database path and writes `DATABASE_URL` to `.env` if none is configured, then it saves the system config (and generates the JWT secret into the system settings) and creates the first System admin, then hands over to setup mode (ADR 0011, ADR 0028).
 _Avoid_: Onboarding, installer, setup mode (for this)
 
 **Setup token**:
@@ -61,7 +61,7 @@ The one-time secret that unlocks first-run setup, made new on every start and va
 _Avoid_: Setup password, invite code
 
 **Setup mode**:
-The server running without a competition, until an admin imports a competition file or creates a competition from scratch in the admin UI; everyone else sees "noch nicht eröffnet".
+The server running without a competition, until a System admin imports a competition file or creates a competition from scratch in the admin UI (only a System admin creates or imports the first one; a replace is the Organizer's); everyone else sees "noch nicht eröffnet".
 
 **Unmapped list**:
 The judge registrations whose jury unit has no namesake heat or final any more, shown in the admin judges view ("Jury") for the jury lead to register for a heat's Vorlauf or a final, or to drop. A competition replace puts the registrations it drops there, and the migration to jury units (ADR 0016) those it could not map.
@@ -85,7 +85,7 @@ The end of the judge registration; the Meldeschluss unless the competition sets 
 The last day clubs can upload their acts' music.
 
 **Organizer** (Veranstalter, Ausrichter):
-Whoever runs the competition, here the host club; acts in the tool through its organizer team.
+Whoever runs the competition, here the host club; acts in the tool through its organizer team and the **Organizer role**.
 _Avoid_: Admin (for the organizer itself), host
 
 **Jury lead** (Juryleitung):
@@ -98,12 +98,16 @@ _Avoid_: Chief judge, Oberschiedsrichter
 A fixed set of things a user may do on the organizer side, granted to a user; a user can hold several.
 _Avoid_: Permission (for the set), Recht
 
-**Admin**:
-The role that may do everything, including granting roles.
-_Avoid_: Superuser, Orga-Leitung
+**Organizer role** (Veranstalter):
+The role of the host club's team (the role, not the host club itself, which is the **Organizer**): everything about the competition, including granting roles other than System admin, but nothing that is only for the system (creating or importing the first competition, backups, reloading the database, the system view).
+_Avoid_: Admin, Orga-Leitung
+
+**System admin** (Systemadmin):
+The role of whoever operates the server: everything, including what only the system admin may do. The `[admin]`/`ADMIN` seed, the first-run setup and a database restore create one; only a System admin grants or takes the role (in the users table of the system view, not the event's), and the last one stays (ADR 0031).
+_Avoid_: Superuser, Admin
 
 **Support**:
-The role for people who help clubs: it acts for any club like the Admin does (also after the Meldeschluss) and sees the clubs, contacts and riders with their birthdates, but has no access to payments, users, planning or backups.
+The role for people who help clubs: it acts for any club like the Organizer role does (also after the Meldeschluss) and sees the clubs, contacts and riders with their birthdates, but has no access to payments, users, planning or backups.
 _Avoid_: Helpdesk, Club admin
 
 **Organizer team** (Orga-Team):
@@ -247,7 +251,7 @@ How far the live event runs behind or ahead of the timeplan.
 A rider confirming their presence at the event desk; advisory, it doesn't remove anyone.
 
 **Startlist** (Startliste):
-The order of acts with their expected start times. Until an Admin approves it (once per competition), only the organizer team sees it and the complete **Timeplan**; the Admin can revoke the approval at any time. Meanwhile the list of all acts is for logged-in users only (clubs keep registering), without the start order.
+The order of acts with their expected start times. Until an Organizer approves it (once per competition), only the organizer team sees it and the complete **Timeplan**; the Organizer can revoke the approval at any time. Meanwhile the list of all acts is for logged-in users only (clubs keep registering), without the start order.
 
 **Info board** (Info-Board):
 The public screen in the hall showing what's running now and next.
@@ -355,7 +359,7 @@ The number added to a session's local seat numbers of one task in a Double jury,
 A warning in the Jury plan that a linked judge rides in the block of a Durchgang (red) or in the block directly before or after it on the same day (amber); it never blocks the assignment.
 
 **Ride conflict** (Fahrkonflikt):
-A linked judge's rider has an act (also as Ersatzfahrer) in a category of a heat; nobody, Admin and Support included, can newly register that judge for the heat's Vorlauf. A conflict that arises later (new act, changed category, rider added as replacement) is kept, counted and flagged for the Jury lead and in the club's warnings. Distinct from the **Ride warning**, which is about blocks in the Jury plan and never blocks. Finals are not checked yet (#408).
+A linked judge's rider has an act (also as Ersatzfahrer) in a category of a heat; nobody, Organizer and Support included, can newly register that judge for the heat's Vorlauf. A conflict that arises later (new act, changed category, rider added as replacement) is kept, counted and flagged for the Jury lead and in the club's warnings. Distinct from the **Ride warning**, which is about blocks in the Jury plan and never blocks. Finals are not checked yet (#408).
 
 **Jury deployment** (Juryeinsatz):
 One unit of jury work; the Vorlauf of a heat counts 2 by default, a final 1, and the jury lead can change both per jury unit.

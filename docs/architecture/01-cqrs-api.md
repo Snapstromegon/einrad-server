@@ -64,7 +64,7 @@ Under rule 3 these are queries. They sit outside only because they answer with b
 | `GET /api/competition/colors.css` | `routes/colors.rs` | `get_competition_colors_css` | public |
 | `GET /api/photos/{id}` | `routes/photos.rs` | `get_photo?photo_id=…` | public (info board) |
 | `GET /api/photos/newest`, `/api/photos/random` | `routes/photos.rs` | see open question Q5 | public |
-| `GET /api/db-backups/{filename}` | `routes/db_backups.rs` | `export_db_backup?filename=…` | admin |
+| `GET /api/db-backups/{filename}` | `routes/db_backups.rs` | `export_db_backup?filename=…` | system admin |
 | ~~`GET /songs/{file}`~~ | | `get_song?file=…` | logged in (done in #433) |
 
 Keep the ETag and `Cache-Control` behaviour these routes have today (`routes/etag.rs`). A cache-busting version param, like the sponsor image's `?v=`, stays a query param.

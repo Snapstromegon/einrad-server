@@ -82,7 +82,7 @@ pub struct DemoUser {
     pub name: String,
     pub email: String,
     pub password: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "demo_roles")]
     pub roles: Vec<crate::roles::Role>,
     #[serde(default = "crate::utils::default_true")]
     pub email_verified: bool,
@@ -90,6 +90,24 @@ pub struct DemoUser {
     pub verification_token: Option<Uuid>,
     /// Pending password reset, usable at `/reset_password?token=…`.
     pub password_reset_token: Option<Uuid>,
+}
+
+/// The roles of a demo user. `admin` was split into `organizer` and
+/// `system_admin` (#523) and is not accepted any more, without an alias.
+fn demo_roles<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<crate::roles::Role>, D::Error> {
+    use serde::de::{Error, IntoDeserializer};
+    Vec::<String>::deserialize(d)?
+        .into_iter()
+        .map(|name| {
+            if name == "admin" {
+                return Err(D::Error::custom(
+                    "the role `admin` doesn't exist any more; use `organizer` (the host club's \
+                     role) or `system_admin`",
+                ));
+            }
+            crate::roles::Role::deserialize(name.into_deserializer())
+        })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1086,6 +1104,20 @@ mod tests {
 
     fn data_dir() -> PathBuf {
         std::env::temp_dir().join(format!("cup-demo-test-{}", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn demo_users_take_organizer_and_system_admin_but_not_admin() {
+        let user = |role: &str| {
+            DemoData::parse(&DEMO.replace(
+                r#"roles = ["system_admin"]"#,
+                &format!(r#"roles = ["{role}"]"#),
+            ))
+        };
+        assert!(user("organizer").is_ok());
+        assert!(user("system_admin").is_ok());
+        let err = user("admin").unwrap_err();
+        assert!(err.contains("use `organizer`"), "{err}");
     }
 
     /// The timeplan has a second day (so the ride warnings can show that

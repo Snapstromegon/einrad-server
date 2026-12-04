@@ -7,7 +7,8 @@ export type Role = schemas.Role;
 
 /** Every role, in the order of the role table. */
 export const ROLES: readonly Role[] = [
-  "admin",
+  "organizer",
+  "system_admin",
   "support",
   "jury_lead",
   "treasurer",
@@ -19,7 +20,8 @@ export const ROLES: readonly Role[] = [
 ];
 
 export const roleNames: Record<Role, string> = {
-  admin: "Admin",
+  organizer: "Veranstalter",
+  system_admin: "Systemadmin",
   support: "Support",
   jury_lead: "Juryleitung",
   treasurer: "Kasse",
@@ -34,17 +36,19 @@ export const roleNames: Record<Role, string> = {
 export const withRole = (roles: readonly Role[], role: Role, on: boolean) =>
   ROLES.filter((r) => (r === role ? on : roles.includes(r)));
 
+/** The roles the event's user table grants: Systemadmin is the System view's. */
+export const offeredRoles = ROLES.filter((role) => role !== "system_admin");
+
 /**
- * Why `role` of `user` can't be revoked, or `null`: admins keep their own
- * Admin role, so there's always one left.
+ * Why the roles of `user` can't be changed, or `null`: only a Systemadmin
+ * changes a Systemadmin's roles.
  */
 export const roleLock = (
-  user: { id: string; roles: readonly Role[] },
-  role: Role,
-  currentUserId: string | undefined,
+  user: { roles: readonly Role[] },
+  actorIsSystemAdmin: boolean,
 ) =>
-  role === "admin" && user.roles.includes("admin") && user.id === currentUserId
-    ? "Die eigene Admin-Rolle kann man nicht abgeben."
+  !actorIsSystemAdmin && user.roles.includes("system_admin")
+    ? "Nur ein Systemadmin ändert die Rollen eines Systemadmins."
     : null;
 
 export type Permission = schemas.Permission;
@@ -71,6 +75,7 @@ const PAGES: Record<string, readonly (readonly Permission[])[]> = {
   "/admin-judges": [["manage_jury"]],
   "/admin-mails": [["mail_clubs"]],
   "/admin-backups": [["manage_backups"]],
+  "/admin-system": [["manage_system"]],
   "/admin-moderation": [["view_moderation"]],
   "/player": [["control_music"]],
 };
