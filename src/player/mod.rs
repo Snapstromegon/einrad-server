@@ -368,7 +368,9 @@ struct Inner {
     volume: f64,
     /// `None` until worked out for the first player or timeplan step.
     prefetch: Option<Vec<Song>>,
-    /// Acts whose original upload plays instead of the normalized copy.
+    /// Acts whose original upload plays instead of the normalized copy: a
+    /// cache of the `act_original_song` table for the sync state snapshot,
+    /// loaded by [`PlayerHub::load_originals`]; the database is the truth.
     originals: BTreeSet<ActId>,
     /// The act whose song the active player was told to play, the song's
     /// position and the time then; see [`PlayerHub::track_music_start`].
@@ -770,7 +772,7 @@ impl PlayerHub {
     }
 
     /// Forgets what the hub knew of the old data after a database restore:
-    /// the cue, the songs coming up, the originals' choices and the award
+    /// the cue, the songs coming up and the award
     /// ceremony queue. The players stay connected; they unload the song. The
     /// fresh state goes to the controllers, and the song of the restored
     /// timeplan is cued.
@@ -779,7 +781,6 @@ impl PlayerHub {
             let mut inner = self.lock();
             inner.cue = None;
             inner.pending_cue = None;
-            inner.originals.clear();
             inner.queue.clear();
             inner.music_start = None;
             inner.local_playback.clear();
@@ -787,9 +788,32 @@ impl PlayerHub {
             Self::set_prefetch(&mut inner, vec![]);
             self.publish(&inner);
         }
+        // The restored database carries its own choices.
+        if let Err(e) = self.load_originals().await {
+            warn!("Couldn't load the original-song choices after the restore: {e}");
+        }
         if let Err(e) = self.cue_from_timeplan().await {
             warn!("Couldn't cue the song after the database restore: {e}");
         }
+    }
+
+    /// The acts whose original upload plays, from the database.
+    async fn stored_originals(&self) -> Result<BTreeSet<ActId>, sqlx::Error> {
+        let db = self.db.get().await.clone();
+        sqlx::query_scalar("SELECT act_id FROM act_original_song")
+            .fetch_all(&db)
+            .await
+            .map(|acts| acts.into_iter().collect())
+    }
+
+    /// Reloads the original-song choices from the database and tells the
+    /// controllers. Call once at the start and after a restore.
+    pub async fn load_originals(&self) -> Result<(), sqlx::Error> {
+        let originals = self.stored_originals().await?;
+        let mut inner = self.lock();
+        inner.originals = originals;
+        self.publish(&inner);
+        Ok(())
     }
 
     /// Whether the active player plays or is paused mid-song, as it reported
@@ -845,6 +869,18 @@ impl PlayerHub {
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or("Für diese Kür gibt es keine Musik.")?;
+                let db = self.db.get().await.clone();
+                if original {
+                    sqlx::query(
+                        "INSERT INTO act_original_song (act_id) VALUES (?) ON CONFLICT DO NOTHING",
+                    )
+                } else {
+                    sqlx::query("DELETE FROM act_original_song WHERE act_id = ?")
+                }
+                .bind(act_id)
+                .execute(&db)
+                .await
+                .map_err(|e| e.to_string())?;
                 let mut inner = self.lock();
                 if original {
                     inner.originals.insert(act_id);
@@ -1045,7 +1081,12 @@ impl PlayerHub {
     /// it, otherwise the normalized copy.
     async fn upcoming_songs(&self) -> Result<Vec<Song>, sqlx::Error> {
         let acts = self.upcoming_acts().await?;
-        let originals = self.lock().originals.clone();
+        self.songs_of(&acts).await
+    }
+
+    /// The songs of the first acts, as many as the players load in advance.
+    async fn songs_of(&self, acts: &[ActId]) -> Result<Vec<Song>, sqlx::Error> {
+        let originals = self.stored_originals().await?;
         let mut songs = vec![];
         for act_id in acts.iter().take(PREFETCH + 1) {
             if let Some(song) = self.song(*act_id, originals.contains(act_id)).await? {
@@ -1774,6 +1815,76 @@ mod tests {
         .await
         .unwrap();
         assert!((-1.0..2.0).contains(&seconds_ago), "{seconds_ago}");
+    }
+
+    async fn insert_act_with_songs(db: &sqlx::SqlitePool, act: ActId) {
+        sqlx::query(
+            "INSERT INTO acts (id, name, act_type, started_at, song_file, song_file_normalized, normalization_status) \
+             VALUES (?, 'Max Müller', 'single', datetime('now'), 'orig.mp3', 'norm.mp3', 'done')",
+        )
+        .bind(act)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_original_choice_survives_a_restart() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let act = ActId(Uuid::from_u128(1));
+        insert_act_with_songs(&db, act).await;
+        let before = hub(db.clone());
+        assert_eq!(before.songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
+        before
+            .command(ControllerMessage::Cue {
+                act_id: act,
+                original: true,
+            })
+            .await
+            .unwrap();
+
+        let after = hub(db.clone());
+        let songs = after.songs_of(&[act]).await.unwrap();
+        assert_eq!(
+            (songs[0].file.as_str(), songs[0].original),
+            ("orig.mp3", true)
+        );
+        after.load_originals().await.unwrap();
+        assert_eq!(after.subscribe().0.original_acts, [act]);
+
+        // Back to the normalized copy, also persisted.
+        after
+            .command(ControllerMessage::Cue {
+                act_id: act,
+                original: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(hub(db).songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
+    }
+
+    #[tokio::test]
+    async fn deleting_an_act_removes_its_original_choice() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let act = ActId(Uuid::from_u128(1));
+        insert_act_with_songs(&db, act).await;
+        hub(db.clone())
+            .command(ControllerMessage::Cue {
+                act_id: act,
+                original: true,
+            })
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM acts WHERE id = ?")
+            .bind(act)
+            .execute(&db)
+            .await
+            .unwrap();
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM act_original_song")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[tokio::test]
