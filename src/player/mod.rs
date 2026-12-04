@@ -19,7 +19,7 @@
 
 use crate::ids::{ActId, PlayerId, QueueEntryId};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -784,13 +784,16 @@ impl PlayerHub {
         }
     }
 
-    /// The acts whose original upload plays, from the database.
-    async fn stored_originals(&self) -> Result<BTreeSet<ActId>, sqlx::Error> {
+    /// The song of the act in the version chosen for it, from the database:
+    /// the original upload or the normalized copy. `None` without music.
+    async fn chosen_song(&self, act_id: ActId) -> Result<Option<Song>, sqlx::Error> {
         let db = self.db.get().await.clone();
-        sqlx::query_scalar("SELECT id FROM acts WHERE use_original_song")
-            .fetch_all(&db)
-            .await
-            .map(|acts| acts.into_iter().collect())
+        let original = sqlx::query_scalar("SELECT use_original_song FROM acts WHERE id = ?")
+            .bind(act_id)
+            .fetch_optional(&db)
+            .await?
+            .unwrap_or(false);
+        self.song(act_id, original).await
     }
 
     /// Whether the active player plays or is paused mid-song, as it reported
@@ -876,13 +879,8 @@ impl PlayerHub {
                 self.publish(&inner);
             }
             ControllerMessage::QueueAdd { act_id } => {
-                let original = self
-                    .stored_originals()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .contains(&act_id);
                 let song = self
-                    .song(act_id, original)
+                    .chosen_song(act_id)
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or("Für diese Kür gibt es keine Musik.")?;
@@ -890,7 +888,7 @@ impl PlayerHub {
                 inner.queue.push(QueueEntry {
                     id: QueueEntryId::new(),
                     act_id,
-                    original,
+                    original: song.original,
                     label: song.label,
                     played: false,
                 });
@@ -1058,10 +1056,9 @@ impl PlayerHub {
 
     /// The songs of the first acts, as many as the players load in advance.
     async fn songs_of(&self, acts: &[ActId]) -> Result<Vec<Song>, sqlx::Error> {
-        let originals = self.stored_originals().await?;
         let mut songs = vec![];
         for act_id in acts.iter().take(PREFETCH + 1) {
-            if let Some(song) = self.song(*act_id, originals.contains(act_id)).await? {
+            if let Some(song) = self.chosen_song(*act_id).await? {
                 songs.push(song);
             }
         }
@@ -1864,7 +1861,6 @@ mod tests {
         let act = ActId(Uuid::from_u128(1));
         insert_act_with_songs(&db, act).await;
         let hub = hub(db);
-        assert!(hub.stored_originals().await.unwrap().is_empty());
         assert_eq!(hub.songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
     }
 
