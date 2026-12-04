@@ -203,7 +203,7 @@ async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
         .execute(&mut conn)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')")
+    sqlx::query("INSERT INTO user_roles (user_id, role) VALUES (?, 'system_admin')")
         .bind(id)
         .execute(&mut conn)
         .await
