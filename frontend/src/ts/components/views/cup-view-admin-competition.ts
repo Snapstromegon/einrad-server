@@ -14,6 +14,7 @@ import { adminStyles } from "../../styles/admin";
 import "../elements/cup-competition-create.js";
 import "../elements/cup-competition-form.js";
 import "../elements/cup-competition-images.js";
+import "../elements/cup-video-qualification-settings.js";
 import { iconStyles, resetStyles } from "../../styles/base";
 
 type Preview = schemas.Preview;
@@ -83,6 +84,7 @@ export default class CupViewAdminCompetition extends LitElement {
                 <cup-competition-form></cup-competition-form>
               </section>
               <cup-competition-images></cup-competition-images>
+              <cup-video-qualification-settings></cup-video-qualification-settings>
               <section>
                 <h2>Wettkampfdatei exportieren</h2>
                 <p class="muted">

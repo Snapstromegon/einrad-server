@@ -1,0 +1,148 @@
+use axum::{Extension, Json};
+use serde::{Deserialize, Serialize};
+use tracing::{info, instrument};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::{
+    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    redacted::Redacted,
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
+    roles::permit,
+    video_qualification::is_http_url,
+};
+
+#[derive(Deserialize, ToSchema)]
+pub struct SaveVideoShareRootBody {
+    /// The entry to change; without one a new entry is created.
+    id: Option<Uuid>,
+    instance_url: String,
+    /// The share's token (the last part of its public link).
+    share_token: String,
+    /// The share's password; write-only. `None` keeps the stored one, with
+    /// `clear_password` it is removed.
+    password: Option<String>,
+    #[serde(default)]
+    clear_password: bool,
+    /// For a share that disallows downloads: the profile and its user folder
+    /// the share maps to; both or neither.
+    profile_id: Option<Uuid>,
+    folder_path: Option<String>,
+}
+
+impl std::fmt::Debug for SaveVideoShareRootBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SaveVideoShareRootBody")
+            .field("id", &self.id)
+            .field("instance_url", &self.instance_url)
+            .field("share_token", &Redacted(&self.share_token))
+            .field("password", &Redacted(&self.password))
+            .field("profile_id", &self.profile_id)
+            .field("folder_path", &self.folder_path)
+            .finish()
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SaveVideoShareRootResponse {
+    id: Uuid,
+}
+
+/// Creates or changes a public share root (instance URL, share token,
+/// password), optionally mapped to a profile's user folder for shares that
+/// disallow downloads. The password is write-only. Admin.
+#[utoipa::path(
+    post,
+    tags=["command", "video-qualification"],
+    path="/save_video_share_root",
+    request_body=SaveVideoShareRootBody,
+    responses(
+        (status=200, content_type="application/json", body=SaveVideoShareRootResponse),
+        (status=400, content_type="application/json", body=ClientError),
+        (status=403, content_type="application/json", body=ClientError),
+        (status=404, content_type="application/json", body=ClientError),
+        (status=409, content_type="application/json", body=ClientError),
+        (status=500, content_type="application/json", body=ClientError),
+    ),
+)]
+#[instrument(skip(db, body))]
+#[axum::debug_handler]
+pub async fn save_video_share_root(
+    Extension(db): Extension<ReloadableSqlite>,
+    _: Granted<permit::ManageCompetition>,
+    Json(body): Json<SaveVideoShareRootBody>,
+) -> Result<Json<SaveVideoShareRootResponse>, HttpError> {
+    let instance_url = body.instance_url.trim().trim_end_matches('/').to_string();
+    let token = body.share_token.trim().to_string();
+    let folder = body
+        .folder_path
+        .map(|f| f.trim().to_string())
+        .filter(|f| !f.is_empty());
+    let password = body.password.filter(|p| !p.is_empty());
+    if !is_http_url(&instance_url) || token.is_empty() {
+        return Err(HttpError::BadRequestMessage(
+            "Gib die http(s)-URL der Nextcloud und das Token der Freigabe an.".into(),
+        ));
+    }
+    if body.profile_id.is_some() != folder.is_some() {
+        return Err(HttpError::BadRequestMessage(
+            "Profil und Ordner gehören zusammen: gib beide an oder keins von beiden.".into(),
+        ));
+    }
+    let db = db.get().await.clone();
+    let mut tx = begin_write(&db).await?;
+    let id = if let Some(id) = body.id {
+        let changed = sqlx::query!(
+            "UPDATE video_share_roots SET instance_url = ?, share_token = ?,
+                password = CASE WHEN ? THEN NULL ELSE COALESCE(?, password) END,
+                profile_id = ?, folder_path = ? WHERE id = ?",
+            instance_url,
+            token,
+            body.clear_password,
+            password,
+            body.profile_id,
+            folder,
+            id
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(constraint_error)?;
+        if changed.rows_affected() == 0 {
+            return Err(HttpError::NotFound);
+        }
+        id
+    } else {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO video_share_roots
+                (id, instance_url, share_token, password, profile_id, folder_path)
+            VALUES (?, ?, ?, ?, ?, ?)",
+            id,
+            instance_url,
+            token,
+            password,
+            body.profile_id,
+            folder
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(constraint_error)?;
+        id
+    };
+    tx.commit().await?;
+    info!("Saved video share root {id}");
+    Ok(Json(SaveVideoShareRootResponse { id }))
+}
+
+/// The UNIQUE and FOREIGN KEY constraints are the rules; this words them.
+fn constraint_error(error: sqlx::Error) -> HttpError {
+    match &error {
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            HttpError::Conflict("Diese Freigabe ist schon eingetragen.".into())
+        }
+        sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+            HttpError::BadRequestMessage("Das Profil gibt es nicht.".into())
+        }
+        _ => error.into(),
+    }
+}
