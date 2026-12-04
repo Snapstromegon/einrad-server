@@ -1,1 +1,1 @@
-DROP TABLE "act_original_song";
+ALTER TABLE "acts" DROP COLUMN "use_original_song";
