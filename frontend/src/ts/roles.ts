@@ -36,9 +36,8 @@ export const roleNames: Record<Role, string> = {
 export const withRole = (roles: readonly Role[], role: Role, on: boolean) =>
   ROLES.filter((r) => (r === role ? on : roles.includes(r)));
 
-/** The roles a user may grant: only a Systemadmin offers Systemadmin. */
-export const offeredRoles = (actorIsSystemAdmin: boolean) =>
-  ROLES.filter((role) => actorIsSystemAdmin || role !== "system_admin");
+/** The roles the event's user table grants: Systemadmin is the System view's. */
+export const offeredRoles = ROLES.filter((role) => role !== "system_admin");
 
 /**
  * Why the roles of `user` can't be changed, or `null`: only a Systemadmin

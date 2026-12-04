@@ -699,7 +699,7 @@ export default class CupViewAdmin extends LitElement {
     const competition = this.systemStatus?.competition;
     const rows = buildClubRows(data, this.checkIns);
     const issues = buildIssues(data, rows, competition);
-    const roleHeaders = offeredRoles(this.isSystemAdmin).map(
+    const roleHeaders = offeredRoles.map(
       (role) => html`<th class="role">${roleNames[role]}</th>`,
     );
     return html`
@@ -785,7 +785,7 @@ export default class CupViewAdmin extends LitElement {
   /** A checkbox per offered role; locked where `roleLock` says so. */
   renderRoleCells(user: schemas.User) {
     const lock = roleLock(user, this.isSystemAdmin);
-    return offeredRoles(this.isSystemAdmin).map((role) => {
+    return offeredRoles.map((role) => {
       return html`<td class="role">
         <input
           type="checkbox"

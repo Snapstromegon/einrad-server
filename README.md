@@ -251,7 +251,7 @@ database created by those migrations can't be migrated with the baseline.
 
 The organizer team works with roles ([ADR 0003](docs/adr/0003-fixed-roles-for-the-organizer-side.md)).
 A user can hold several; Organizers grant them (not Systemadmin) in the users table of the admin
-overview (`/admin`). The first Systemadmin comes from the `ADMIN` setting or the first-run setup ([ADR 0031](docs/adr/0031-system-admin-on-top-of-the-fixed-organizer-roles.md)). Roles
+overview (`/admin`); Systemadmins grant Systemadmin in the users table of the System view (`/admin-system`). The first Systemadmin comes from the `ADMIN` setting or the first-run setup ([ADR 0031](docs/adr/0031-system-admin-on-top-of-the-fixed-organizer-roles.md)). Roles
 never open another club's registration: that stays with the club contact.
 
 | Role | Can |

@@ -26,10 +26,9 @@ describe("withRole", () => {
 });
 
 describe("offeredRoles", () => {
-  test("only a Systemadmin may grant the Systemadmin role", () => {
-    assert.ok(offeredRoles(true).includes("system_admin"));
-    assert.ok(!offeredRoles(false).includes("system_admin"));
-    assert.ok(offeredRoles(false).includes("organizer"));
+  test("the event's user table never offers Systemadmin", () => {
+    assert.ok(!offeredRoles.includes("system_admin"));
+    assert.ok(offeredRoles.includes("organizer"));
   });
 });
 

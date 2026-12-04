@@ -103,7 +103,7 @@ The role of the host club's team (the role, not the host club itself, which is t
 _Avoid_: Admin, Orga-Leitung
 
 **System admin** (Systemadmin):
-The role of whoever operates the server: everything, including what only the system admin may do. The `[admin]`/`ADMIN` seed, the first-run setup and a database restore create one; only a System admin grants or takes the role, and the last one stays (ADR 0031).
+The role of whoever operates the server: everything, including what only the system admin may do. The `[admin]`/`ADMIN` seed, the first-run setup and a database restore create one; only a System admin grants or takes the role (in the users table of the system view, not the event's), and the last one stays (ADR 0031).
 _Avoid_: Superuser, Admin
 
 **Support**:
