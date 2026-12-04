@@ -479,7 +479,6 @@ async fn controller_sees_players_come_and_go() {
             "cue": null,
             "pending_cue": null,
             "volume": 1.0,
-            "original_acts": [],
             "queue": [],
         })
     );
@@ -851,7 +850,7 @@ async fn the_award_queue_plays_songs_on_demand() {
     // Without a player, a music control plays it itself and marks it.
     for act in [anna, berta] {
         controller
-            .send(json!({ "type": "queue_add", "act_id": act, "original": true }))
+            .send(json!({ "type": "queue_add", "act_id": act }))
             .await;
     }
     let state = controller
@@ -929,7 +928,7 @@ async fn the_award_queue_plays_songs_on_demand() {
 
     // Only acts with music.
     controller
-        .send(json!({ "type": "queue_add", "act_id": Uuid::now_v7(), "original": false }))
+        .send(json!({ "type": "queue_add", "act_id": Uuid::now_v7() }))
         .await;
     let error = controller
         .wait_for("an error", |m| m["type"] == "error")
@@ -1142,7 +1141,6 @@ async fn the_controller_can_cue_an_act() {
         })
         .await;
     assert_eq!(state["pending_cue"], Value::Null);
-    assert_eq!(state["original_acts"], json!([berta]));
 
     // An act without music can't be cued.
     controller
@@ -1478,7 +1476,7 @@ async fn the_original_choice_is_remembered_per_act() {
     // Only the choice for Berta is remembered.
     controller
         .wait_state("state with Anna cued after Berta", |s| {
-            s["cue"] == anna_normalized && s["original_acts"] == json!([berta])
+            s["cue"] == anna_normalized
         })
         .await;
 
@@ -1507,8 +1505,8 @@ async fn the_original_choice_is_remembered_per_act() {
         json!({ "type": "prefetch", "songs": [berta_normalized] })
     );
     let state = controller
-        .wait_state("state without originals", |s| {
-            s["original_acts"] == json!([])
+        .wait_state("state with Berta normalized", |s| {
+            s["cue"] == berta_normalized
         })
         .await;
     assert_eq!(state["cue"], berta_normalized);
