@@ -601,7 +601,7 @@ parallel deploys never edit the same file. The task files in
     caddy_site_content: |
       mail.einrad-server.home.hoeser.dev {
       	import authelia
-      	reverse_proxy "http://einrad-server:8025"
+      	reverse_proxy "http://einrad-server.rack:8025"
       }
 ```
 
@@ -625,7 +625,7 @@ idempotent and
   The mails are in the Docker volume `mailpit`; beyond 5000 the oldest go.
 - writes the site file `/etc/caddy/sites/mail.caddy` on `caddy` (see
   [Caddy site files](#caddy-site-files)), which puts `import authelia` in
-  front of `einrad-server:8025`.
+  front of `einrad-server.rack:8025`.
 
 The image is the `FROM` line of
 [`deploy/mailpit/Dockerfile`](deploy/mailpit/Dockerfile), which only exists
@@ -833,7 +833,7 @@ your own, to deploy the preview by hand); they replace `deploy`'s
 
 - **Jumphost** (inventory group `jumphost`): the host `jump` is an alias you
   define in your `~/.ssh/config`; its real name stays out of the repository.
-  `deploy` gets no shell, and its keys may only forward to `einrad-server:22`
+  `deploy` gets no shell, and its keys may only forward to `einrad-server.rack:22`
   and `caddy:22` (`restrict,port-forwarding,permitopen=…`), which is all
   `ProxyJump` needs. The jumphost resolves these names, so clients must jump
   to exactly them. If sshd doesn't allow `deploy` TCP forwarding, a
@@ -873,11 +873,11 @@ deploy/setup-wizard.sh
    own public key too.
 3. **Jumphost and host keys:** asks for the jumphost's host name and port and
    scans the host keys of the jumphost (named `jump`, the `HostKeyAlias`) and
-   of `einrad-server` and `caddy` (at the `HostName` your `~/.ssh/config`
+   of `einrad-server.rack` and `caddy` (at the `HostName` your `~/.ssh/config`
    gives them), for you to compare.
 4. **GitHub:** creates the environment `home` (no reviewers) and sets its
    secrets, asking before it replaces one.
-5. **Check:** logs in like CI, as `deploy` through `jump` to `einrad-server`
+5. **Check:** logs in like CI, as `deploy` through `jump` to `einrad-server.rack`
    and `caddy`, without your `~/.ssh/config`.
 6. **Authelia:** how to check that `access_control` covers
    `mail.einrad-server.home.hoeser.dev`, and the rule to add if not.
@@ -899,7 +899,7 @@ It needs these secrets in the `production` environment:
 - `UBERSPACE_KNOWN_HOSTS`: the host's line from `ssh-keyscan <host>`.
 
 GitHub's runners reach the preview's hosts through the jumphost
-(`ProxyJump jump`, to exactly `einrad-server` and `caddy`), with these
+(`ProxyJump jump`, to exactly `einrad-server.rack` and `caddy`), with these
 secrets in the `home` environment, which the
 [setup wizard](#the-setup-wizard) sets:
 

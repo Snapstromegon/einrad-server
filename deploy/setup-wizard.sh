@@ -215,7 +215,7 @@ finish() {
 REPO="${REPO:-Snapstromegon/einrad-server}"
 GH_ENV=home
 # The jumphost forwards to exactly these names (permitopen, bootstrap.yml).
-TARGETS=(einrad-server caddy)
+TARGETS=(einrad-server.rack caddy)
 # Never read or write a .env: nothing is remembered between runs.
 ENV_FILE=/dev/null
 
@@ -252,7 +252,7 @@ trap 'rm -rf "$WORK"' EXIT
 KEY=""  # the new deploy key's private key file, in WORK
 JUMPHOST="" JUMPHOST_PORT="" KNOWN_HOSTS=""
 
-banner "Deploy setup: GitHub Actions → jump → einrad-server, caddy"
+banner "Deploy setup: GitHub Actions → jump → einrad-server.rack, caddy"
 note "Nothing is remembered between runs: skip what's done already."
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
@@ -273,9 +273,9 @@ stage "Bootstrap the user deploy"
 if [[ -z "$KEY" ]]; then
   note "No key, skipped."
 else
-  say "deploy/bootstrap.yml creates deploy on jump, einrad-server and caddy"
+  say "deploy/bootstrap.yml creates deploy on jump, einrad-server.rack and caddy"
   say "and replaces deploy's authorized_keys with the deploy key (and yours)."
-  step "It logs in with your account via the aliases jump, einrad-server and"
+  step "It logs in with your account via the aliases jump, einrad-server.rack and"
   step "caddy from your ~/.ssh/config and asks for your sudo password (-K)."
   cp "$KEY.pub" "$WORK/deploy_keys.pub"
   note "To also deploy as deploy by hand, add your own public key; a key of"
@@ -301,7 +301,7 @@ pause
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
 stage "Jumphost and host keys"
-say "CI reaches einrad-server and caddy through the jumphost. Its name and"
+say "CI reaches einrad-server.rack and caddy through the jumphost. Its name and"
 say "port only go into the secrets HOME_JUMPHOST and HOME_JUMPHOST_PORT."
 while :; do
   ask JUMPHOST "Jumphost host name as seen from the internet (Enter: skip):"
@@ -316,8 +316,8 @@ if [[ -n "$JUMPHOST" ]]; then
     warn "a port is a number from 1 to 65535"
   done
   say "HOME_KNOWN_HOSTS holds the host keys of the jumphost (as jump, CI's"
-  say "HostKeyAlias) and of einrad-server and caddy (the names CI jumps to)."
-  note "einrad-server and caddy are scanned at the HostName your ~/.ssh/config"
+  say "HostKeyAlias) and of einrad-server.rack and caddy (the names CI jumps to)."
+  note "einrad-server.rack and caddy are scanned at the HostName your ~/.ssh/config"
   note "gives them, so run this from the home network."
   if confirm "Scan the host keys now? (No if HOME_KNOWN_HOSTS is set already)"; then
     found=1
@@ -385,7 +385,7 @@ if [[ -z "$KEY" || -z "$JUMPHOST" ]]; then
   note "Needs the key and the jumphost from this run, skipped."
 else
   say "Logs in like CI: as deploy with the deploy key, through jump to"
-  say "einrad-server and caddy, without your ~/.ssh/config."
+  say "einrad-server.rack and caddy, without your ~/.ssh/config."
   checking=yes
   if [[ -z "$KNOWN_HOSTS" ]]; then
     warn "no scanned host keys: they're accepted unchecked"
