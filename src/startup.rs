@@ -83,6 +83,7 @@ pub async fn build(
 
     let photos = Photos::new().map_err(|e| eyre!(e))?;
     let player_hub = PlayerHub::new(db.clone());
+    player_hub.load_queue().await?;
     if let Some(name) = settings.local_player {
         start_local_player(&player_hub, &settings.data_path, name);
     }
