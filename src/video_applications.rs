@@ -18,8 +18,8 @@ use crate::{
     mailer::{Mailer, TextMail},
     templates::{VideoApplicationMail, VideoApplicationReceipt, VideoApplicationStatus},
     video_qualification::{
-        ApplicationStatus, FormSource, Mode, Settings, VideoUrlKind, application_recipients,
-        classify_video_url,
+        ApplicationStatus, DownloadState, FormSource, Mode, Settings, VideoUrlKind,
+        application_recipients, classify_video_url, shown_download_state,
     },
 };
 use askama::Template;
@@ -175,6 +175,54 @@ pub async fn load_history(
         .collect())
 }
 
+/// Where an application's video download stands (#414). The error never
+/// holds a URL or a secret.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DownloadInfo {
+    pub state: DownloadState,
+    /// Why the last attempt failed.
+    pub error: Option<String>,
+    /// Bytes of the downloaded copy.
+    pub size: Option<i64>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub downloaded_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub media_deleted_at: Option<OffsetDateTime>,
+}
+
+/// The download columns of a row: state, error, size, download and deletion time.
+pub type DownloadRow = (
+    DownloadState,
+    Option<String>,
+    Option<i64>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+);
+
+/// What the club and the review show of the download; `None` outside the full
+/// modes (see [`shown_download_state`]).
+pub fn download_info(
+    row: DownloadRow,
+    mode: Mode,
+    deployment_enabled: bool,
+) -> Option<DownloadInfo> {
+    let (stored, error, size, downloaded_at, media_deleted_at) = row;
+    let state = shown_download_state(stored, mode, deployment_enabled)?;
+    Some(DownloadInfo {
+        state,
+        error: if state == DownloadState::Failed {
+            error
+        } else {
+            None
+        },
+        size,
+        downloaded_at,
+        media_deleted_at,
+    })
+}
+
 /// The application as the club sees it. The share password is never in it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ApplicationView {
@@ -192,6 +240,8 @@ pub struct ApplicationView {
     pub submitted_at: OffsetDateTime,
     /// Only when the mode tracks applications.
     pub history: Vec<HistoryEntry>,
+    /// The video download; only in the full modes (or for an existing copy).
+    pub download: Option<DownloadInfo>,
 }
 
 /// How the club gets the selected form: a file from this server or a link.
@@ -248,22 +298,30 @@ pub async fn build_view(
     conn: &mut SqliteConnection,
     act_id: ActId,
     now: OffsetDateTime,
+    downloads_enabled: bool,
 ) -> Result<VideoApplicationView, HttpError> {
     let loaded = load_settings(conn).await?;
     let settings = &loaded.settings;
     let act = load_act(conn, act_id).await?;
     let eligible = settings.eligible_act_types.contains(&act.act_type);
-    let row: Option<(
+    type Row = (
         Uuid,
-        String,
+        Option<String>,
         bool,
         ApplicationStatus,
         String,
         bool,
         OffsetDateTime,
-    )> = sqlx::query_as(
+        DownloadState,
+        Option<String>,
+        Option<i64>,
+        Option<OffsetDateTime>,
+        Option<OffsetDateTime>,
+    );
+    let row: Option<Row> = sqlx::query_as(
         "SELECT id, video_url, share_password IS NOT NULL, status, public_note,
-                pdf_file IS NOT NULL, submitted_at
+                pdf_file IS NOT NULL, submitted_at,
+                download_state, download_error, video_size, downloaded_at, media_deleted_at
             FROM video_applications WHERE act_id = ?",
     )
     .bind(act_id)
@@ -271,10 +329,26 @@ pub async fn build_view(
     .await?;
     let application = match row {
         None => None,
-        Some((id, video_url, has_password, status, public_note, has_pdf, submitted_at)) => {
+        Some((
+            id,
+            video_url,
+            has_password,
+            status,
+            public_note,
+            has_pdf,
+            submitted_at,
+            state,
+            error,
+            size,
+            downloaded_at,
+            media_deleted_at,
+        )) => {
+            let download = (state, error, size, downloaded_at, media_deleted_at);
             let tracks = settings.mode.tracks();
+            let video_url = video_url.unwrap_or_default();
             Some(ApplicationView {
                 asks_for_password: classify_url(conn, &video_url).await?.asks_for_password(),
+                download: download_info(download, settings.mode, downloads_enabled),
                 video_url,
                 has_password,
                 status: tracks.then_some(status),

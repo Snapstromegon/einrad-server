@@ -493,7 +493,9 @@ fn render(w: &ToWrite) -> String {
         "# http_address = \"127.0.0.1:3000\"                    # HTTP_ADDRESS\n\
          # data_path = \"./data\"                               # DATA_PATH\n\
          # insecure_cookies = false                           # INSECURE_COOKIES\n\
-         # local_player = \"Halle\"                             # LOCAL_PLAYER\n",
+         # local_player = \"Halle\"                             # LOCAL_PLAYER\n\
+         # video_downloads = false                            # VIDEO_DOWNLOADS\n\
+         # video_storage_limit_gib = 20                       # VIDEO_STORAGE_LIMIT_GIB\n",
     );
     out.push_str(
         "\n[database]\n# url = \"sqlite://./db.sqlite?mode=rwc\"              # DATABASE_URL\n",

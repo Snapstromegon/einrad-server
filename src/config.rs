@@ -84,6 +84,13 @@ pub struct CliArgs {
     /// card (remote playback). Needs a build with the `local-audio` feature.
     #[clap(long, env = "LOCAL_PLAYER")]
     pub local_player: Option<String>,
+    /// Download the videos of video qualification applications to this
+    /// server (#414). Off by default.
+    #[clap(long, env = "VIDEO_DOWNLOADS")]
+    pub video_downloads: bool,
+    /// Total storage of the downloaded videos in GiB (default 20).
+    #[clap(long, env = "VIDEO_STORAGE_LIMIT_GIB")]
+    pub video_storage_limit_gib: Option<u64>,
 }
 
 impl std::fmt::Debug for CliArgs {
@@ -106,6 +113,8 @@ impl std::fmt::Debug for CliArgs {
             .field("reload_db_token", &Redacted(&self.reload_db_token))
             .field("metrics_token", &Redacted(&self.metrics_token))
             .field("local_player", &self.local_player)
+            .field("video_downloads", &self.video_downloads)
+            .field("video_storage_limit_gib", &self.video_storage_limit_gib)
             .finish()
     }
 }
@@ -467,6 +476,8 @@ pub struct ServerConfig {
     pub reload_db_token: Option<String>,
     pub metrics_token: Option<String>,
     pub local_player: Option<String>,
+    pub video_downloads: Option<bool>,
+    pub video_storage_limit_gib: Option<u64>,
 }
 
 impl std::fmt::Debug for ServerConfig {
@@ -479,6 +490,8 @@ impl std::fmt::Debug for ServerConfig {
             .field("reload_db_token", &Redacted(&self.reload_db_token))
             .field("metrics_token", &Redacted(&self.metrics_token))
             .field("local_player", &self.local_player)
+            .field("video_downloads", &self.video_downloads)
+            .field("video_storage_limit_gib", &self.video_storage_limit_gib)
             .finish()
     }
 }
@@ -1198,6 +1211,11 @@ pub struct Settings {
     pub reload_db_token: Option<String>,
     pub metrics_token: Option<String>,
     pub local_player: Option<String>,
+    /// Whether the videos of video qualification applications are downloaded
+    /// (#414); off by default.
+    pub video_downloads: bool,
+    /// Total bytes of all downloaded videos.
+    pub video_storage_cap: u64,
     /// The competition file, if one is given or `./competition.toml` exists.
     pub competition_file: Option<PathBuf>,
     /// Whether the competition file replaces the database's competition.
@@ -1222,6 +1240,8 @@ impl std::fmt::Debug for Settings {
             .field("reload_db_token", &Redacted(&self.reload_db_token))
             .field("metrics_token", &Redacted(&self.metrics_token))
             .field("local_player", &self.local_player)
+            .field("video_downloads", &self.video_downloads)
+            .field("video_storage_cap", &self.video_storage_cap)
             .field("competition_file", &self.competition_file)
             .field("replace_competition", &self.replace_competition)
             .field("warnings", &self.warnings)
@@ -1396,6 +1416,13 @@ impl Settings {
                 .local_player
                 .or(file.server.local_player)
                 .filter(|name| !name.trim().is_empty()),
+            video_downloads: cli.video_downloads || file.server.video_downloads.unwrap_or(false),
+            video_storage_cap: cli
+                .video_storage_limit_gib
+                .or(file.server.video_storage_limit_gib)
+                .map_or(crate::video_download::DEFAULT_STORAGE_CAP, |gib| {
+                    gib.saturating_mul(1 << 30)
+                }),
             competition_file,
             replace_competition: cli.replace_competition,
             warnings: Vec::new(),

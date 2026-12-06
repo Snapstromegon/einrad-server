@@ -13,6 +13,21 @@ const STATUS: [string, string][] = [
   ["denied", "Abgelehnt"],
 ];
 
+const DOWNLOAD: Record<string, string> = {
+  queued: "Wartet auf den Download",
+  downloading: "Wird heruntergeladen",
+  ready: "Heruntergeladen",
+  failed: "Download fehlgeschlagen",
+  needs_password: "Passwort der Freigabe fehlt",
+  disabled: "Download auf diesem Server nicht aktiviert",
+  deleted: "Medien gelöscht",
+};
+
+const size = (bytes: number) =>
+  bytes >= 1 << 20
+    ? `${(bytes / (1 << 20)).toFixed(1)} MB`
+    : `${Math.ceil(bytes / 1024)} kB`;
+
 const KIND: Record<string, string> = {
   submitted: "Eingereicht",
   resubmitted: "Erneut eingereicht",
@@ -83,6 +98,31 @@ export default class CupVideoApplications extends LitElement {
     }
   }
 
+  private retry = (event: Event) => {
+    const actId = (event.currentTarget as HTMLElement).dataset.actId ?? "";
+    return this.run("Download nicht neu gestartet", () =>
+      unwrap(client.retryVideoDownload({ body: { act_id: actId } })),
+    );
+  };
+
+  private deleteMedia = (event: Event) => {
+    const button = event.currentTarget as HTMLElement;
+    if (
+      !confirm(
+        `Video und PDF von „${button.dataset.actName}“ endgültig vom Server löschen? Entscheidung und Verlauf bleiben erhalten.`,
+      )
+    ) {
+      return Promise.resolve();
+    }
+    return this.run("Medien nicht gelöscht", () =>
+      unwrap(
+        client.deleteVideoMedia({
+          body: { act_id: button.dataset.actId ?? "" },
+        }),
+      ),
+    );
+  };
+
   private decide = async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.target as HTMLFormElement;
@@ -121,6 +161,54 @@ export default class CupVideoApplications extends LitElement {
     </section>`;
   }
 
+  private renderDownload(a: Application) {
+    const download = a.download;
+    if (!download && !a.video_url && !a.has_pdf) {
+      return nothing;
+    }
+    const canRetry =
+      download &&
+      ["queued", "failed", "needs_password", "disabled"].includes(
+        download.state,
+      );
+    return html`<p>
+      ${
+        download
+          ? html`Download: <b>${DOWNLOAD[download.state] ?? download.state}</b>
+              ${download.size != null ? html`(${size(download.size)})` : nothing}
+              ${download.error ? html`– ${download.error}` : nothing}`
+          : nothing
+      }
+      ${
+        canRetry && a.video_url
+          ? html`<button
+              class="btn"
+              type="button"
+              ?disabled=${this.busy}
+              data-act-id=${a.act_id}
+              @click=${this.retry}
+            >
+              Erneut versuchen
+            </button>`
+          : nothing
+      }
+      ${
+        a.video_url || a.has_pdf
+          ? html`<button
+              class="btn"
+              type="button"
+              ?disabled=${this.busy}
+              data-act-id=${a.act_id}
+              data-act-name=${a.act_name}
+              @click=${this.deleteMedia}
+            >
+              Medien löschen
+            </button>`
+          : nothing
+      }
+    </p>`;
+  }
+
   private renderApplication(a: Application) {
     const options = STATUS.map(
       ([value, label]) =>
@@ -139,9 +227,13 @@ export default class CupVideoApplications extends LitElement {
       </p>
       <p>
         Video:
-        <a href=${a.video_url} target="_blank" rel="noopener noreferrer"
-          >${a.video_url}</a
-        >
+        ${
+          a.video_url
+            ? html`<a href=${a.video_url} target="_blank" rel="noopener noreferrer"
+                >${a.video_url}</a
+              >`
+            : html`<span class="muted">(gelöscht)</span>`
+        }
         ${a.has_password ? html`(mit Passwort der Freigabe)` : nothing}
         ${
           a.has_pdf
@@ -154,6 +246,7 @@ export default class CupVideoApplications extends LitElement {
             : nothing
         }
       </p>
+      ${this.renderDownload(a)}
       <form data-act-id=${a.act_id} @submit=${this.decide}>
         <select name="status">
           ${options}

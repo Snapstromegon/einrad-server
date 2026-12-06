@@ -59,14 +59,22 @@ pub async fn decide_video_application(
     let note = body.public_note.trim().to_string();
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
-    let row: Option<(Uuid, ApplicationStatus, String, String, bool, Option<Uuid>)> =
-        sqlx::query_as(
-            "SELECT id, status, public_note, video_url, pdf_file IS NOT NULL, submitted_by
+    // id, status, note, video URL, has PDF, submitter.
+    type Row = (
+        Uuid,
+        ApplicationStatus,
+        String,
+        Option<String>,
+        bool,
+        Option<Uuid>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT id, status, public_note, video_url, pdf_file IS NOT NULL, submitted_by
             FROM video_applications WHERE act_id = ?",
-        )
-        .bind(body.act_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    )
+    .bind(body.act_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let (id, status, old_note, video_url, has_pdf, submitted_by) =
         row.ok_or(HttpError::NotFound)?;
     if status == body.status && old_note == note {
@@ -91,7 +99,7 @@ pub async fn decide_video_application(
     .bind(OffsetDateTime::now_utc())
     .bind(body.status)
     .bind(&note)
-    .bind(&video_url)
+    .bind(video_url.unwrap_or_default())
     .bind(has_pdf)
     .bind(granted.user_id)
     .execute(&mut *tx)

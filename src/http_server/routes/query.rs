@@ -18,6 +18,7 @@ mod get_system_settings;
 mod get_system_status;
 mod get_video_application;
 mod get_video_application_form;
+mod get_video_application_media;
 mod get_video_application_pdf;
 mod get_video_qualification_settings;
 mod get_video_url_hint;
@@ -70,6 +71,9 @@ pub fn get_query_router() -> OpenApiRouter {
         ))
         .routes(routes!(
             get_video_application_pdf::get_video_application_pdf
+        ))
+        .routes(routes!(
+            get_video_application_media::get_video_application_media
         ))
         .routes(routes!(get_video_url_hint::get_video_url_hint))
         .routes(routes!(list_video_applications::list_video_applications))

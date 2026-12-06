@@ -1,0 +1,730 @@
+//! Downloads the videos of the video qualification applications (#414,
+//! ADR 0032): a background worker takes queued applications, fetches each
+//! from its public link, Nextcloud share or authenticated WebDAV URL and
+//! keeps the copy privately in the data folder `video_downloads`.
+//!
+//! The URL comes from a club, so the fetcher trusts nothing: every hop of a
+//! redirect chain is validated, addresses are checked after DNS resolution,
+//! credentials never leave their own origin, and errors never carry a URL
+//! (share tokens are secrets).
+
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use reqwest::{
+    StatusCode,
+    dns::{Addrs, Name, Resolve, Resolving},
+    header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION, USER_AGENT},
+    redirect,
+};
+use time::OffsetDateTime;
+use tokio::{io::AsyncWriteExt, sync::Notify};
+use tracing::{info, warn};
+use uuid::Uuid;
+
+use crate::{
+    reloadable_sqlite::ReloadableSqlite,
+    video_qualification::{Credentials, DownloadPlan, Mode, Profile, ShareRoot, plan_download},
+};
+
+/// Data folder of the downloaded videos (ADR 0026). Served only through an
+/// authenticated endpoint.
+pub const DOWNLOADS_DIR: &str = "video_downloads";
+/// The largest video: 1 GiB.
+pub const MAX_VIDEO_SIZE: u64 = 1 << 30;
+/// Default total storage of all copies: 20 GiB.
+pub const DEFAULT_STORAGE_CAP: u64 = 20 << 30;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// No data for this long aborts a transfer.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// A whole download, however slow.
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const MAX_REDIRECTS: usize = 5;
+/// The worker also looks at the queue this often (a mode change needs no
+/// trigger).
+const POLL: Duration = Duration::from_secs(300);
+
+/// Which addresses the fetcher may connect to. Production is `Strict`;
+/// `AllowLoopback` exists for tests with a local server and still blocks
+/// private, link-local and metadata addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IpPolicy {
+    Strict,
+    AllowLoopback,
+}
+
+fn v4_blocked(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || a == 0
+        // 100.64.0.0/10 carrier-grade NAT, 192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4
+        || (a == 100 && (64..128).contains(&b))
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 198 && (b == 18 || b == 19))
+        || a >= 240
+        // Documentation ranges.
+        || (a == 192 && b == 0 && c == 2)
+        || (a == 198 && b == 51 && c == 100)
+        || (a == 203 && b == 0 && c == 113)
+}
+
+fn v6_blocked(ip: Ipv6Addr, policy: IpPolicy) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_blocked_ip(IpAddr::V4(v4), policy);
+    }
+    let s = ip.segments();
+    let embedded = |hi: u16, lo: u16| {
+        let [a, b] = hi.to_be_bytes();
+        let [c, d] = lo.to_be_bytes();
+        IpAddr::V4(Ipv4Addr::new(a, b, c, d))
+    };
+    if ip.is_loopback() {
+        return policy != IpPolicy::AllowLoopback;
+    }
+    ip.is_unspecified()
+        || ip.is_multicast()
+        // fc00::/7 unique local, fe80::/10 link-local, 2001:db8::/32 documentation
+        || (s[0] & 0xfe00) == 0xfc00
+        || (s[0] & 0xffc0) == 0xfe80
+        || (s[0] == 0x2001 && s[1] == 0xdb8)
+        // IPv4-compatible (::/96), NAT64 (64:ff9b::/96) and 6to4 (2002::/16) embed an IPv4 address.
+        || (s[..6] == [0; 6] && is_blocked_ip(embedded(s[6], s[7]), policy))
+        || (s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0; 4] && is_blocked_ip(embedded(s[6], s[7]), policy))
+        || (s[0] == 0x2002 && is_blocked_ip(embedded(s[1], s[2]), policy))
+}
+
+/// Whether the fetcher must not connect to `ip`.
+pub fn is_blocked_ip(ip: IpAddr, policy: IpPolicy) -> bool {
+    match ip {
+        IpAddr::V4(v4) if v4.is_loopback() => policy != IpPolicy::AllowLoopback,
+        IpAddr::V4(v4) => v4_blocked(v4),
+        IpAddr::V6(v6) => v6_blocked(v6, policy),
+    }
+}
+
+/// Why a download failed. The messages are shown to clubs and admins: they
+/// never contain a URL, a token or a password.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FetchError {
+    #[error("Die Adresse ist nicht erlaubt (nur öffentliche http(s)-Adressen).")]
+    Blocked,
+    #[error("Zu viele Weiterleitungen.")]
+    TooManyRedirects,
+    #[error("Zeitüberschreitung beim Herunterladen.")]
+    Timeout,
+    #[error("Der Server ist nicht erreichbar.")]
+    Unreachable,
+    #[error("Der Server verlangt Zugangsdaten, die nicht passen.")]
+    Unauthorized,
+    #[error("Der Server antwortet mit dem Status {0}.")]
+    Status(u16),
+    #[error("Der Link führt auf eine Webseite, nicht auf ein Video.")]
+    NotAVideo,
+    #[error("Das Video ist größer als 1 GiB.")]
+    TooLarge,
+    #[error("Der Speicher für Videos ist voll.")]
+    StorageFull,
+    #[error("Das Herunterladen ist fehlgeschlagen.")]
+    Failed,
+}
+
+impl From<reqwest::Error> for FetchError {
+    fn from(e: reqwest::Error) -> Self {
+        if e.is_timeout() {
+            Self::Timeout
+        } else if e.is_connect() {
+            // The resolver refuses blocked addresses as a connect error.
+            Self::Unreachable
+        } else {
+            Self::Failed
+        }
+    }
+}
+
+/// Checks a URL before it is requested: `http(s)` only, no credentials in
+/// it, and a host that is not obviously internal. Names are checked again
+/// after resolution by [`GuardedResolver`].
+pub fn check_url(url: &url::Url, policy: IpPolicy) -> Result<(), FetchError> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(FetchError::Blocked);
+    }
+    match url.host() {
+        None => Err(FetchError::Blocked),
+        Some(url::Host::Ipv4(ip)) => blocked(IpAddr::V4(ip), policy),
+        Some(url::Host::Ipv6(ip)) => blocked(IpAddr::V6(ip), policy),
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_lowercase();
+            let internal = name == "localhost"
+                || [".localhost", ".local", ".internal"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix));
+            if internal && policy == IpPolicy::Strict {
+                Err(FetchError::Blocked)
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+fn blocked(ip: IpAddr, policy: IpPolicy) -> Result<(), FetchError> {
+    if is_blocked_ip(ip, policy) {
+        Err(FetchError::Blocked)
+    } else {
+        Ok(())
+    }
+}
+
+/// Resolves names and drops blocked addresses, so a name that points inside
+/// (also after a redirect or a DNS change) never gets a connection.
+struct GuardedResolver(IpPolicy);
+
+impl Resolve for GuardedResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let policy = self.0;
+        Box::pin(async move {
+            let addresses: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .filter(|address| !is_blocked_ip(address.ip(), policy))
+                .collect();
+            if addresses.is_empty() {
+                return Err("blocked address".into());
+            }
+            Ok(Box::new(addresses.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// What a finished transfer left in the file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Fetched {
+    pub size: u64,
+    /// Only a `video/*` type; anything else is served as a download.
+    pub content_type: Option<String>,
+}
+
+/// Fetches single files under the rules above.
+pub struct Fetcher {
+    http: reqwest::Client,
+    policy: IpPolicy,
+}
+
+impl Fetcher {
+    pub fn new(policy: IpPolicy) -> Result<Self, FetchError> {
+        // reqwest uses rustls with ring; the first install wins.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            // Redirects are followed by hand: every hop is validated.
+            .redirect(redirect::Policy::none())
+            // A proxy would resolve names itself and bypass the address check.
+            .no_proxy()
+            .dns_resolver(Arc::new(GuardedResolver(policy)))
+            .build()
+            .map_err(|_| FetchError::Failed)?;
+        Ok(Self { http, policy })
+    }
+
+    /// Streams the plan's URL into `dest`. Aborts when the file exceeds
+    /// `max_video` bytes (too large) or `max_total` (storage full; the room
+    /// the storage cap has left). Leaves no file behind on an error.
+    pub async fn fetch(
+        &self,
+        plan: &DownloadPlan,
+        dest: &Path,
+        max_video: u64,
+        max_total: u64,
+    ) -> Result<Fetched, FetchError> {
+        let result = tokio::time::timeout(
+            TOTAL_TIMEOUT,
+            self.transfer(plan, dest, max_video, max_total),
+        )
+        .await
+        .unwrap_or(Err(FetchError::Timeout));
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(dest).await;
+        }
+        result
+    }
+
+    async fn transfer(
+        &self,
+        plan: &DownloadPlan,
+        dest: &Path,
+        max_video: u64,
+        max_total: u64,
+    ) -> Result<Fetched, FetchError> {
+        let mut url = url::Url::parse(&plan.url).map_err(|_| FetchError::Blocked)?;
+        let origin = url.origin();
+        let mut response = None;
+        for _ in 0..=MAX_REDIRECTS {
+            check_url(&url, self.policy)?;
+            let mut request = self
+                .http
+                .get(url.clone())
+                .header(USER_AGENT, "einrad-server");
+            // Credentials only to the origin they were configured for.
+            if let (Some(Credentials { username, password }), true) =
+                (&plan.credentials, url.origin() == origin)
+            {
+                request = request.basic_auth(username, Some(password));
+            }
+            let current = request
+                .send()
+                .await
+                .map_err(|e| FetchError::from(e.without_url()))?;
+            if current.status().is_redirection() {
+                let next = current
+                    .headers()
+                    .get(LOCATION)
+                    .and_then(|l| l.to_str().ok())
+                    .and_then(|l| url.join(l).ok())
+                    .ok_or(FetchError::Failed)?;
+                url = next;
+                continue;
+            }
+            response = Some(current);
+            break;
+        }
+        let mut response = response.ok_or(FetchError::TooManyRedirects)?;
+        match response.status() {
+            StatusCode::OK => {}
+            StatusCode::UNAUTHORIZED => return Err(FetchError::Unauthorized),
+            status => return Err(FetchError::Status(status.as_u16())),
+        }
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.split(';').next().unwrap_or("").trim().to_lowercase());
+        if content_type
+            .as_deref()
+            .is_some_and(|t| t == "text/html" || t == "application/xhtml+xml")
+        {
+            return Err(FetchError::NotAVideo);
+        }
+        let too_big = |size: u64| {
+            if size > max_video {
+                Some(FetchError::TooLarge)
+            } else if size > max_total {
+                Some(FetchError::StorageFull)
+            } else {
+                None
+            }
+        };
+        if let Some(error) = response
+            .headers()
+            .get(CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .and_then(too_big)
+        {
+            return Err(error);
+        }
+        let mut file = tokio::fs::File::create(dest)
+            .await
+            .map_err(|_| FetchError::Failed)?;
+        let mut size = 0u64;
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| FetchError::from(e.without_url()))?
+        {
+            size += chunk.len() as u64;
+            if let Some(error) = too_big(size) {
+                return Err(error);
+            }
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| FetchError::Failed)?;
+        }
+        file.flush().await.map_err(|_| FetchError::Failed)?;
+        Ok(Fetched {
+            size,
+            content_type: content_type.filter(|t| t.starts_with("video/")),
+        })
+    }
+}
+
+/// The limits and switches of the deployment.
+#[derive(Debug, Clone, Copy)]
+pub struct DownloadSettings {
+    /// Downloads are off by default; then nothing is fetched or stored.
+    pub enabled: bool,
+    /// Total bytes of all downloaded copies.
+    pub storage_cap: u64,
+    pub max_video: u64,
+    pub ip_policy: IpPolicy,
+}
+
+impl DownloadSettings {
+    /// The production settings: strict addresses and the 1 GiB limit.
+    pub fn new(enabled: bool, storage_cap: u64) -> Self {
+        Self {
+            enabled,
+            storage_cap,
+            max_video: MAX_VIDEO_SIZE,
+            ip_policy: IpPolicy::Strict,
+        }
+    }
+}
+
+/// The download worker's handle: the settings and its wake-up.
+pub struct VideoDownloads {
+    pub settings: DownloadSettings,
+    wake: Notify,
+}
+
+impl VideoDownloads {
+    pub fn new(settings: DownloadSettings) -> Arc<Self> {
+        Arc::new(Self {
+            settings,
+            wake: Notify::new(),
+        })
+    }
+
+    /// Downloads off, as by default.
+    pub fn disabled() -> Arc<Self> {
+        Self::new(DownloadSettings::new(false, DEFAULT_STORAGE_CAP))
+    }
+
+    /// Asks the worker to look at the queue now.
+    pub fn trigger(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Starts the worker unless downloads are off. Unfinished downloads of a
+    /// stopped server are queued again and half-written files removed.
+    pub fn start(self: &Arc<Self>, db: ReloadableSqlite, data_path: PathBuf) {
+        if !self.settings.enabled {
+            info!("Video downloads are off (VIDEO_DOWNLOADS).");
+            return;
+        }
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = this.recover(&db, &data_path).await {
+                warn!("Cannot recover the video downloads: {e}");
+            }
+            loop {
+                if let Err(e) = this.process_queue(&db, &data_path).await {
+                    warn!("Video download queue failed: {e}");
+                }
+                tokio::select! {
+                    () = this.wake.notified() => {}
+                    () = tokio::time::sleep(POLL) => {}
+                }
+            }
+        });
+    }
+
+    async fn recover(&self, db: &ReloadableSqlite, data_path: &Path) -> sqlx::Result<()> {
+        let pool = db.get().await.clone();
+        sqlx::query(
+            "UPDATE video_applications SET download_state = 'queued'
+            WHERE download_state = 'downloading'",
+        )
+        .execute(&pool)
+        .await?;
+        if let Ok(mut entries) = tokio::fs::read_dir(data_path.join(DOWNLOADS_DIR)).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                if entry.path().extension().is_some_and(|e| e == "part") {
+                    let _ = tokio::fs::remove_file(entry.path()).await;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Downloads every queued application, one after the other, in the full
+    /// modes. Never holds a database connection across a download.
+    pub async fn process_queue(&self, db: &ReloadableSqlite, data_path: &Path) -> eyre::Result<()> {
+        if !self.settings.enabled {
+            return Ok(());
+        }
+        let fetcher = Fetcher::new(self.settings.ip_policy).map_err(|e| eyre::eyre!("{e}"))?;
+        loop {
+            let pool = db.get().await.clone();
+            let mode: Mode =
+                sqlx::query_scalar("SELECT mode FROM video_qualification_settings WHERE id = 1")
+                    .fetch_one(&pool)
+                    .await?;
+            if !mode.downloads() {
+                return Ok(());
+            }
+            let next: Option<(Uuid, String, Option<String>, i64)> = sqlx::query_as(
+                "SELECT id, video_url, share_password, download_generation
+                FROM video_applications
+                WHERE download_state = 'queued' AND video_url IS NOT NULL
+                ORDER BY updated_at, id LIMIT 1",
+            )
+            .fetch_optional(&pool)
+            .await?;
+            let Some((id, url, password, generation)) = next else {
+                return Ok(());
+            };
+            let claimed = sqlx::query(
+                "UPDATE video_applications SET download_state = 'downloading'
+                WHERE id = ? AND download_generation = ? AND download_state = 'queued'",
+            )
+            .bind(id)
+            .bind(generation)
+            .execute(&pool)
+            .await?;
+            if claimed.rows_affected() == 0 {
+                continue;
+            }
+            let outcome = self
+                .download_one(&fetcher, &pool, data_path, &url, password.as_deref())
+                .await;
+            self.store(&pool, data_path, id, generation, outcome)
+                .await?;
+        }
+    }
+
+    async fn download_one(
+        &self,
+        fetcher: &Fetcher,
+        pool: &sqlx::SqlitePool,
+        data_path: &Path,
+        url: &str,
+        club_password: Option<&str>,
+    ) -> Result<(String, Fetched, bool), (FetchError, bool)> {
+        let sources = load_sources(pool)
+            .await
+            .map_err(|_| (FetchError::Failed, false))?;
+        let plan = plan_download(url, &sources.0, &sources.1, club_password)
+            .map_err(|_| (FetchError::Blocked, false))?;
+        let used: i64 =
+            sqlx::query_scalar("SELECT COALESCE(SUM(video_size), 0) FROM video_applications")
+                .fetch_one(pool)
+                .await
+                .map_err(|_| (FetchError::Failed, plan.club_password))?;
+        let room = self.settings.storage_cap.saturating_sub(used.max(0) as u64);
+        let dir = data_path.join(DOWNLOADS_DIR);
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|_| (FetchError::Failed, plan.club_password))?;
+        let name = Uuid::now_v7().to_string();
+        let part = dir.join(format!("{name}.part"));
+        let fetched = fetcher
+            .fetch(&plan, &part, self.settings.max_video, room)
+            .await
+            .map_err(|e| (e, plan.club_password))?;
+        tokio::fs::rename(&part, dir.join(&name))
+            .await
+            .map_err(|_| (FetchError::Failed, plan.club_password))?;
+        Ok((name, fetched, plan.club_password))
+    }
+
+    /// Stores the result if the application is still at the generation the
+    /// download started with; otherwise the copy is obsolete and removed.
+    async fn store(
+        &self,
+        pool: &sqlx::SqlitePool,
+        data_path: &Path,
+        id: Uuid,
+        generation: i64,
+        outcome: Result<(String, Fetched, bool), (FetchError, bool)>,
+    ) -> sqlx::Result<()> {
+        let now = OffsetDateTime::now_utc();
+        match outcome {
+            Ok((name, fetched, _)) => {
+                let stored = sqlx::query(
+                    "UPDATE video_applications SET download_state = 'ready', download_error = NULL,
+                        video_file = ?, video_size = ?, video_content_type = ?, downloaded_at = ?
+                    WHERE id = ? AND download_generation = ? AND download_state = 'downloading'",
+                )
+                .bind(&name)
+                .bind(fetched.size as i64)
+                .bind(&fetched.content_type)
+                .bind(now)
+                .bind(id)
+                .bind(generation)
+                .execute(pool)
+                .await?;
+                if stored.rows_affected() == 0 {
+                    remove_video_file(data_path, &name).await;
+                } else {
+                    info!(
+                        "Downloaded the video of application {id} ({} bytes)",
+                        fetched.size
+                    );
+                }
+            }
+            Err((error, club_password)) => {
+                let state = if error == FetchError::Unauthorized && club_password {
+                    "needs_password"
+                } else {
+                    "failed"
+                };
+                warn!("Video download of application {id} failed: {error}");
+                sqlx::query(
+                    "UPDATE video_applications SET download_state = ?, download_error = ?
+                    WHERE id = ? AND download_generation = ? AND download_state = 'downloading'",
+                )
+                .bind(state)
+                .bind(error.to_string())
+                .bind(id)
+                .bind(generation)
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The event's Nextcloud profiles and share roots as the planner takes them.
+pub async fn load_sources(pool: &sqlx::SqlitePool) -> sqlx::Result<(Vec<Profile>, Vec<ShareRoot>)> {
+    let profile_rows: Vec<(Uuid, String, String, String)> =
+        sqlx::query_as("SELECT id, instance_url, username, app_password FROM nextcloud_profiles")
+            .fetch_all(pool)
+            .await?;
+    let profiles = |id: Uuid| {
+        profile_rows
+            .iter()
+            .find(|p| p.0 == id)
+            .map(|(_, instance_url, username, app_password)| Profile {
+                instance_url: instance_url.clone(),
+                username: username.clone(),
+                app_password: app_password.clone(),
+            })
+    };
+    // instance URL, token, password, profile, folder.
+    type Root = (String, String, Option<String>, Option<Uuid>, Option<String>);
+    let roots: Vec<Root> = sqlx::query_as(
+        "SELECT instance_url, share_token, password, profile_id, folder_path FROM video_share_roots",
+    )
+    .fetch_all(pool)
+    .await?;
+    let roots = roots
+        .into_iter()
+        .map(
+            |(instance_url, token, password, profile, folder)| ShareRoot {
+                instance_url,
+                token,
+                password,
+                mapped: profile.and_then(profiles).zip(folder),
+            },
+        )
+        .collect();
+    Ok((profiles_all(&profile_rows), roots))
+}
+
+fn profiles_all(rows: &[(Uuid, String, String, String)]) -> Vec<Profile> {
+    rows.iter()
+        .map(|(_, instance_url, username, app_password)| Profile {
+            instance_url: instance_url.clone(),
+            username: username.clone(),
+            app_password: app_password.clone(),
+        })
+        .collect()
+}
+
+/// A stored copy's name is a UUID, written by the worker; never a path.
+pub fn is_video_name(name: &str) -> bool {
+    name.len() == 36 && Uuid::parse_str(name).is_ok()
+}
+
+/// The copy `name` in the data folder.
+pub fn video_path(data_path: &Path, name: &str) -> PathBuf {
+    data_path.join(DOWNLOADS_DIR).join(name)
+}
+
+/// Removes a stored copy; a failure only leaves an unused file.
+pub async fn remove_video_file(data_path: &Path, name: &str) {
+    if is_video_name(name)
+        && let Err(e) = tokio::fs::remove_file(video_path(data_path, name)).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        warn!("Cannot remove a downloaded video: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blocked(ip: &str) -> bool {
+        is_blocked_ip(ip.parse().unwrap(), IpPolicy::Strict)
+    }
+
+    #[test]
+    fn internal_addresses_are_blocked_public_ones_are_not() {
+        for ip in [
+            "127.0.0.1",
+            "10.0.0.5",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fe80::1",
+            "fd00:ec2::254",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::a00:1",
+            "2002:7f00:1::",
+        ] {
+            assert!(blocked(ip), "{ip}");
+        }
+        for ip in ["93.184.216.34", "8.8.8.8", "172.32.0.1", "2606:4700::1111"] {
+            assert!(!blocked(ip), "{ip}");
+        }
+    }
+
+    #[test]
+    fn the_test_policy_allows_only_loopback() {
+        let allow = |ip: &str| !is_blocked_ip(ip.parse().unwrap(), IpPolicy::AllowLoopback);
+        assert!(allow("127.0.0.1") && allow("::1"));
+        assert!(!allow("10.0.0.1") && !allow("169.254.169.254") && !allow("fe80::1"));
+    }
+
+    #[test]
+    fn urls_are_checked_before_a_request() {
+        let ok = |url: &str| check_url(&url::Url::parse(url).unwrap(), IpPolicy::Strict);
+        assert!(ok("https://example.org/v.mp4").is_ok());
+        assert!(ok("http://93.184.216.34:8080/v.mp4").is_ok());
+        for url in [
+            "ftp://example.org/v",
+            "file:///etc/passwd",
+            "http://127.0.0.1/",
+            "http://localhost/",
+            "http://app.localhost/",
+            "http://[::1]/",
+            "http://2130706433/",
+            "http://0x7f.1/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://user:pw@example.org/",
+            "http://[::ffff:192.168.0.1]/",
+        ] {
+            assert_eq!(ok(url), Err(FetchError::Blocked), "{url}");
+        }
+    }
+
+    #[test]
+    fn stored_names_are_uuids() {
+        assert!(is_video_name(&Uuid::now_v7().to_string()));
+        for bad in ["", "..", "a/b", "x.part", "../../etc/passwd"] {
+            assert!(!is_video_name(bad), "{bad}");
+        }
+    }
+}
