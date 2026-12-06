@@ -822,8 +822,8 @@ async fn closing_the_active_player_removes_it_after_a_while() {
     assert_eq!(error["message"], "Dieser Player ist nicht mehr verbunden.");
 }
 
-/// The award ceremony queue as the controllers see it: `(label, played)`.
-fn queue(state: &Value) -> Vec<(String, bool)> {
+/// The award ceremony queue as the controllers see it: `(label, state)`.
+fn queue(state: &Value) -> Vec<(String, String)> {
     state["queue"]
         .as_array()
         .unwrap()
@@ -831,7 +831,7 @@ fn queue(state: &Value) -> Vec<(String, bool)> {
         .map(|e| {
             (
                 e["label"].as_str().unwrap().to_owned(),
-                e["played"].as_bool().unwrap(),
+                e["state"].as_str().unwrap().to_owned(),
             )
         })
         .collect()
@@ -861,8 +861,8 @@ async fn the_award_queue_plays_songs_on_demand() {
     assert_eq!(
         queue(&state),
         [
-            ("Anna Muster".to_owned(), false),
-            ("Berta Muster".to_owned(), false)
+            ("Anna Muster".to_owned(), "queued".to_owned()),
+            ("Berta Muster".to_owned(), "queued".to_owned())
         ]
     );
     let berta_entry = state["queue"][1]["id"].clone();
@@ -893,7 +893,7 @@ async fn the_award_queue_plays_songs_on_demand() {
         .await;
     assert_eq!(tonpult.next().await, json!({ "type": "play" }));
     let state = controller
-        .wait_state("Berta played", |s| s["queue"][0]["played"] == true)
+        .wait_state("Berta played", |s| s["queue"][0]["state"] == "playing")
         .await;
     assert_eq!(state["cue"]["act_id"], berta.to_string());
 
@@ -902,13 +902,13 @@ async fn the_award_queue_plays_songs_on_demand() {
         .send(json!({ "type": "queue_played", "id": anna_entry }))
         .await;
     let state = controller
-        .wait_state("Anna played", |s| s["queue"][1]["played"] == true)
+        .wait_state("Anna played", |s| s["queue"][1]["state"] == "played")
         .await;
     assert_eq!(
         queue(&state),
         [
-            ("Berta Muster".to_owned(), true),
-            ("Anna Muster".to_owned(), true)
+            ("Berta Muster".to_owned(), "playing".to_owned()),
+            ("Anna Muster".to_owned(), "played".to_owned())
         ]
     );
     controller

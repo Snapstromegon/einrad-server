@@ -81,7 +81,7 @@ typed_ids! {
     JuryUnitId,
     /// A connected music player (not stored in the database).
     PlayerId,
-    /// An entry of the award ceremony queue (not stored in the database).
+    /// An entry of the award ceremony queue.
     QueueEntryId,
 }
 
