@@ -9,9 +9,9 @@
 # hand). They replace deploy's authorized_keys.
 #
 # - jumphost: `deploy` has no shell and its keys may only forward to port 22
-#   of einrad-server.rack and caddy (ProxyJump). If sshd doesn't allow that for
+#   of einrad-server.rack and caddy.rack (ProxyJump). If sshd doesn't allow that for
 #   deploy, a `Match User deploy` block at the end of sshd_config does.
-# - einrad-server and caddy: `deploy` logs in with the keys and has
+# - einrad-server.rack and caddy.rack: `deploy` logs in with the keys and has
 #   passwordless sudo. On einrad-server the services run as `deploy`, from
 #   its home directory.
 - name: Set up the user deploy
@@ -23,7 +23,7 @@
           if (deploy_public_key | expanduser) is file else deploy_public_key).splitlines()
          | map('trim') | select | reject('match', '#') | list }}
     is_jumphost: "{{ inventory_hostname in groups['jumphost'] }}"
-    # The client asks the jumphost for einrad-server.rack:22 or caddy:22 by these
+    # The client asks the jumphost for einrad-server.rack:22 or caddy.rack:22 by these
     # names, which the jumphost resolves.
     jump_targets: "{{ (groups['preview'] + groups['proxy']) | map('regex_replace', '$', ':22') | list }}"
     key_options: >-
