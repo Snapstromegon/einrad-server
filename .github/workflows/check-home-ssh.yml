@@ -1,7 +1,7 @@
 name: Check home SSH
 
 # Checks the home environment's secrets (see the setup wizard): GitHub's
-# runners reach einrad-server and caddy as deploy through the jumphost, with
+# runners reach einrad-server.rack and caddy.rack as deploy through the jumphost, with
 # passwordless sudo. Also runs when the SSH setup changes on main, as a manual
 # run needs the workflow on the default branch.
 on:
@@ -29,8 +29,8 @@ jobs:
         jumphost: ${{ secrets.HOME_JUMPHOST }}
         jumphost-port: ${{ secrets.HOME_JUMPHOST_PORT }}
 
-    - name: Connect to einrad-server and caddy
+    - name: Connect to einrad-server.rack and caddy.rack
       run: |
-        for host in einrad-server caddy; do
+        for host in einrad-server.rack caddy.rack; do
           ssh "$host" 'echo "$(hostname): $(id -un)" && sudo -n true && echo "sudo ok"'
         done
