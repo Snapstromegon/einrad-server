@@ -19,7 +19,7 @@
 
 use crate::ids::{ActId, PlayerId, QueueEntryId};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -228,9 +228,6 @@ pub struct HubState {
     pub pending_cue: Option<Song>,
     /// 0–1, applied to the active player.
     pub volume: f64,
-    /// The acts whose original upload plays instead of the normalized copy,
-    /// as cued last by a controller.
-    pub original_acts: Vec<ActId>,
     /// The award ceremony queue, in order.
     pub queue: Vec<QueueEntry>,
 }
@@ -269,10 +266,10 @@ pub enum ControllerMessage {
     /// screen; sent every second, also while it shows no song. The websocket
     /// hands it to [`PlayerHub::local_playback`] with its connection.
     LocalPlayback(Playback),
-    /// Adds an act's song to the end of the award ceremony queue.
+    /// Adds an act's song to the end of the award ceremony queue: the original
+    /// where the act is set to play it (`acts.use_original_song`).
     QueueAdd {
         act_id: ActId,
-        original: bool,
     },
     QueueRemove {
         id: QueueEntryId,
@@ -368,8 +365,6 @@ struct Inner {
     volume: f64,
     /// `None` until worked out for the first player or timeplan step.
     prefetch: Option<Vec<Song>>,
-    /// Acts whose original upload plays instead of the normalized copy.
-    originals: BTreeSet<ActId>,
     /// The act whose song the active player was told to play, the song's
     /// position and the time then; see [`PlayerHub::track_music_start`].
     music_start: Option<(ActId, f64, std::time::Instant)>,
@@ -399,7 +394,6 @@ impl PlayerHub {
                 pending_cue: None,
                 volume: 1.0,
                 prefetch: None,
-                originals: BTreeSet::new(),
                 music_start: None,
                 local_playback: BTreeMap::new(),
                 queue: vec![],
@@ -431,7 +425,6 @@ impl PlayerHub {
             cue: inner.cue.clone(),
             pending_cue: inner.pending_cue.clone(),
             volume: inner.volume,
-            original_acts: inner.originals.iter().copied().collect(),
             queue: inner.queue.clone(),
         }
     }
@@ -770,7 +763,7 @@ impl PlayerHub {
     }
 
     /// Forgets what the hub knew of the old data after a database restore:
-    /// the cue, the songs coming up, the originals' choices and the award
+    /// the cue, the songs coming up and the award
     /// ceremony queue. The players stay connected; they unload the song. The
     /// fresh state goes to the controllers, and the song of the restored
     /// timeplan is cued.
@@ -779,7 +772,6 @@ impl PlayerHub {
             let mut inner = self.lock();
             inner.cue = None;
             inner.pending_cue = None;
-            inner.originals.clear();
             inner.queue.clear();
             inner.music_start = None;
             inner.local_playback.clear();
@@ -790,6 +782,18 @@ impl PlayerHub {
         if let Err(e) = self.cue_from_timeplan().await {
             warn!("Couldn't cue the song after the database restore: {e}");
         }
+    }
+
+    /// The song of the act in the version chosen for it, from the database:
+    /// the original upload or the normalized copy. `None` without music.
+    async fn chosen_song(&self, act_id: ActId) -> Result<Option<Song>, sqlx::Error> {
+        let db = self.db.get().await.clone();
+        let original = sqlx::query_scalar("SELECT use_original_song FROM acts WHERE id = ?")
+            .bind(act_id)
+            .fetch_optional(&db)
+            .await?
+            .unwrap_or(false);
+        self.song(act_id, original).await
     }
 
     /// Whether the active player plays or is paused mid-song, as it reported
@@ -845,12 +849,14 @@ impl PlayerHub {
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or("Für diese Kür gibt es keine Musik.")?;
+                let db = self.db.get().await.clone();
+                sqlx::query("UPDATE acts SET use_original_song = ? WHERE id = ?")
+                    .bind(original)
+                    .bind(act_id)
+                    .execute(&db)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let mut inner = self.lock();
-                if original {
-                    inner.originals.insert(act_id);
-                } else {
-                    inner.originals.remove(&act_id);
-                }
                 inner.pending_cue = None;
                 inner.cue = Some(song.clone());
                 Self::send_active(&inner, ToPlayer::Cue { song: song.clone() });
@@ -872,9 +878,9 @@ impl PlayerHub {
                 Self::remove(&mut inner, player_id);
                 self.publish(&inner);
             }
-            ControllerMessage::QueueAdd { act_id, original } => {
+            ControllerMessage::QueueAdd { act_id } => {
                 let song = self
-                    .song(act_id, original)
+                    .chosen_song(act_id)
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or("Für diese Kür gibt es keine Musik.")?;
@@ -882,7 +888,7 @@ impl PlayerHub {
                 inner.queue.push(QueueEntry {
                     id: QueueEntryId::new(),
                     act_id,
-                    original,
+                    original: song.original,
                     label: song.label,
                     played: false,
                 });
@@ -1045,10 +1051,14 @@ impl PlayerHub {
     /// it, otherwise the normalized copy.
     async fn upcoming_songs(&self) -> Result<Vec<Song>, sqlx::Error> {
         let acts = self.upcoming_acts().await?;
-        let originals = self.lock().originals.clone();
+        self.songs_of(&acts).await
+    }
+
+    /// The songs of the first acts, as many as the players load in advance.
+    async fn songs_of(&self, acts: &[ActId]) -> Result<Vec<Song>, sqlx::Error> {
         let mut songs = vec![];
         for act_id in acts.iter().take(PREFETCH + 1) {
-            if let Some(song) = self.song(*act_id, originals.contains(act_id)).await? {
+            if let Some(song) = self.chosen_song(*act_id).await? {
                 songs.push(song);
             }
         }
@@ -1774,6 +1784,84 @@ mod tests {
         .await
         .unwrap();
         assert!((-1.0..2.0).contains(&seconds_ago), "{seconds_ago}");
+    }
+
+    async fn insert_act_with_songs(db: &sqlx::SqlitePool, act: ActId) {
+        sqlx::query(
+            "INSERT INTO acts (id, name, act_type, started_at, song_file, song_file_normalized, normalization_status) \
+             VALUES (?, 'Max Müller', 'single', datetime('now'), 'orig.mp3', 'norm.mp3', 'done')",
+        )
+        .bind(act)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_original_choice_survives_a_restart() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let act = ActId(Uuid::from_u128(1));
+        insert_act_with_songs(&db, act).await;
+        let before = hub(db.clone());
+        assert_eq!(before.songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
+        before
+            .command(ControllerMessage::Cue {
+                act_id: act,
+                original: true,
+            })
+            .await
+            .unwrap();
+
+        let after = hub(db.clone());
+        let songs = after.songs_of(&[act]).await.unwrap();
+        assert_eq!(
+            (songs[0].file.as_str(), songs[0].original),
+            ("orig.mp3", true)
+        );
+
+        // Back to the normalized copy, also persisted.
+        after
+            .command(ControllerMessage::Cue {
+                act_id: act,
+                original: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(hub(db).songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
+    }
+
+    #[tokio::test]
+    async fn the_queue_takes_the_original_of_an_act_set_to_it() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let act = ActId(Uuid::from_u128(1));
+        insert_act_with_songs(&db, act).await;
+        let hub = hub(db);
+        hub.command(ControllerMessage::QueueAdd { act_id: act })
+            .await
+            .unwrap();
+        hub.command(ControllerMessage::Cue {
+            act_id: act,
+            original: true,
+        })
+        .await
+        .unwrap();
+        hub.command(ControllerMessage::QueueAdd { act_id: act })
+            .await
+            .unwrap();
+        let queue = hub.subscribe().0.queue;
+        assert_eq!(
+            queue.iter().map(|e| e.original).collect::<Vec<_>>(),
+            [false, true]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_act_plays_the_normalized_copy() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let act = ActId(Uuid::from_u128(1));
+        insert_act_with_songs(&db, act).await;
+        let hub = hub(db);
+        assert_eq!(hub.songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
     }
 
     #[tokio::test]

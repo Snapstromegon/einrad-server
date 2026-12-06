@@ -530,9 +530,7 @@ export default class CupViewAdminAwards extends LitElement {
   private onAdd(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset.id;
     if (id) {
-      // As the music control plays it: the original if it was chosen there.
-      const original = this.hub?.original_acts.includes(id) ?? false;
-      this.send({ type: "queue_add", act_id: id, original });
+      this.send({ type: "queue_add", act_id: id });
     }
   }
 
