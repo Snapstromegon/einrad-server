@@ -36,6 +36,8 @@ pub struct Mail {
     pub reply_to: Vec<String>,
     pub subject: String,
     pub text: String,
+    /// The file names of the attachments.
+    pub attachments: Vec<String>,
 }
 
 impl Mail {
@@ -124,6 +126,14 @@ impl Mailpit {
                 subject: message["Subject"].as_str().unwrap().to_string(),
                 // SMTP transfers lines with CRLF endings.
                 text: message["Text"].as_str().unwrap().replace("\r\n", "\n"),
+                attachments: message["Attachments"]
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .map(|a| a["FileName"].as_str().unwrap_or_default().to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             });
         }
         mails

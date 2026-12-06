@@ -1,6 +1,5 @@
 use axum::{Extension, Json};
 use serde::Serialize;
-use time::OffsetDateTime;
 use tracing::instrument;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -9,7 +8,8 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    video_qualification::{FormSource, Mode, OFFICIAL_FORM_URL, Settings},
+    video_applications::load_settings,
+    video_qualification::{OFFICIAL_FORM_URL, Settings},
 };
 
 /// A named Nextcloud WebDAV account. The app password is never returned.
@@ -45,11 +45,6 @@ pub struct VideoQualificationSettings {
     pub share_roots: Vec<VideoShareRoot>,
 }
 
-fn parse_list<T: serde::de::DeserializeOwned>(json: &str) -> Result<Vec<T>, HttpError> {
-    // The column's CHECK guarantees an array; entries come from this server.
-    serde_json::from_str(json).map_err(|_| HttpError::InternalServerError)
-}
-
 /// The video qualification settings of the competition to edit, with the
 /// Nextcloud profiles and share roots (their secrets are write-only). Admin.
 #[utoipa::path(
@@ -69,23 +64,7 @@ pub async fn get_video_qualification_settings(
 ) -> Result<Json<VideoQualificationSettings>, HttpError> {
     let db = db.get().await.clone();
     let mut tx = db.begin().await?;
-    let row = sqlx::query!(
-        r#"SELECT
-            mode as "mode: Mode",
-            form_source as "form_source: FormSource",
-            form_url,
-            form_pdf IS NOT NULL as "uploaded!: bool",
-            instructions,
-            public_event_contact,
-            public_representative_contact,
-            event_recipients,
-            representative_recipients,
-            eligible_act_types,
-            deadline as "deadline: OffsetDateTime"
-        FROM video_qualification_settings WHERE id = 1"#
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let loaded = load_settings(&mut tx).await?;
     let nextcloud_profiles = sqlx::query_as!(
         NextcloudProfile,
         r#"SELECT id as "id: Uuid", name, instance_url, username
@@ -104,19 +83,8 @@ pub async fn get_video_qualification_settings(
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(VideoQualificationSettings {
-        settings: Settings {
-            mode: row.mode,
-            form_source: row.form_source,
-            form_url: row.form_url,
-            instructions: row.instructions,
-            public_event_contact: row.public_event_contact,
-            public_representative_contact: row.public_representative_contact,
-            event_recipients: parse_list(&row.event_recipients)?,
-            representative_recipients: parse_list(&row.representative_recipients)?,
-            eligible_act_types: parse_list(&row.eligible_act_types)?,
-            deadline: row.deadline,
-        },
-        uploaded_form_present: row.uploaded,
+        settings: loaded.settings,
+        uploaded_form_present: loaded.form_pdf.is_some(),
         official_form_url: OFFICIAL_FORM_URL,
         nextcloud_profiles,
         share_roots,
