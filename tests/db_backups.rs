@@ -34,9 +34,10 @@ async fn only_admins_can_use_the_backup_endpoints() {
         app.create_user_with_roles("Max Müller", &["treasurer"])
             .await,
     );
+    let organizer = app.create_organizer().await;
     let download = format!("/api/db-backups/{OLD}");
 
-    for cookie in [Some(treasurer.as_str()), None] {
+    for cookie in [Some(treasurer.as_str()), Some(organizer.as_str()), None] {
         let expected = if cookie.is_some() {
             StatusCode::FORBIDDEN
         } else {

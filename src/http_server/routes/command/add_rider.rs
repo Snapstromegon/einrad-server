@@ -8,7 +8,7 @@ use crate::{
     gender::Gender,
     groups::ensure_club_access,
     http_server::{ClientError, HttpError, extractor::auth::Auth},
-    people::{self, Person},
+    people,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     system_status::Capabilities,
 };
@@ -66,15 +66,20 @@ pub async fn add_rider(
     let db = db.get().await.clone();
     let mut transaction = begin_write(&db).await?;
     ensure_club_access(&mut transaction, &auth, body.club_id).await?;
-    people::ensure_name_is_free(
-        &mut transaction,
-        Person::Rider,
-        body.club_id,
-        &body.firstname,
-        &body.lastname,
-        None,
-    )
-    .await?;
+    // Names count as the same ignoring case and surrounding spaces.
+    let taken: Vec<(String, String)> =
+        sqlx::query_as("SELECT firstname, lastname FROM rider WHERE club_id = ? AND id IS NOT ?")
+            .bind(body.club_id)
+            .bind(None::<uuid::Uuid>)
+            .fetch_all(&mut *transaction)
+            .await?;
+    let key = people::person_key(&body.firstname, &body.lastname);
+    if let Some((first, last)) = taken
+        .iter()
+        .find(|(first, last)| people::person_key(first, last) == key)
+    {
+        return Err(people::already_registered(first, last));
+    }
 
     let rider_id = RiderId::new();
     sqlx::query!(

@@ -4,10 +4,14 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
+    competition::Competition,
     config::CompetitionFile,
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError,
+        extractor::auth::{Auth, Granted},
+    },
     reloadable_sqlite::ReloadableSqlite,
-    roles::permit,
+    roles::{Permission, permit},
     seed::{self, Preview},
 };
 
@@ -40,13 +44,23 @@ pub(super) fn parse(body: &CompetitionFileBody) -> Result<CompetitionFile, HttpE
 #[axum::debug_handler]
 pub async fn preview_competition_import(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::ManageCompetition>,
+    auth: Granted<permit::ManageCompetition>,
     Json(body): Json<CompetitionFileBody>,
 ) -> Result<Json<Preview>, HttpError> {
     let file = parse(&body)?;
     let db = db.get().await.clone();
+    require_system_in_setup(&db, &auth).await?;
     let preview = seed::preview(&db, &file)
         .await
         .map_err(HttpError::ErrorMessages)?;
     Ok(Json(preview))
+}
+
+/// Creating the first competition is for the Systemadmin; an Organizer may
+/// only replace an existing one (#525).
+pub async fn require_system_in_setup(db: &sqlx::SqlitePool, auth: &Auth) -> Result<(), HttpError> {
+    if !auth.can(Permission::ManageSystem) && Competition::current(db).await?.is_none() {
+        return Err(HttpError::StatusCode(axum::http::StatusCode::FORBIDDEN));
+    }
+    Ok(())
 }

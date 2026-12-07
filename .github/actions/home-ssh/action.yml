@@ -1,6 +1,6 @@
 name: SSH into the home network
 description: >-
-  Writes ~/.ssh so that `ssh einrad-server` and `ssh caddy` (and Ansible with
+  Writes ~/.ssh so that `ssh einrad-server.rack` and `ssh caddy.rack` (and Ansible with
   deploy/inventory.yml) reach the hosts as deploy, through the jumphost. The
   same config as the setup wizard's connection check (deploy/setup-wizard.sh).
 
@@ -10,7 +10,7 @@ inputs:
     description: HOME_SSH_KEY, the private key of deploy
     required: true
   known-hosts:
-    description: HOME_KNOWN_HOSTS, host keys of jump, einrad-server and caddy
+    description: HOME_KNOWN_HOSTS, host keys of jump, einrad-server.rack and caddy.rack
     required: true
   jumphost:
     description: HOME_JUMPHOST, the jumphost's host name
@@ -40,9 +40,9 @@ runs:
           HostName $JUMPHOST
           Port $JUMPHOST_PORT
           HostKeyAlias jump
-        Host einrad-server caddy
+        Host einrad-server.rack caddy.rack
           ProxyJump jump
-        Host jump einrad-server caddy
+        Host jump einrad-server.rack caddy.rack
           User deploy
           IdentityFile ~/.ssh/home
           IdentitiesOnly yes

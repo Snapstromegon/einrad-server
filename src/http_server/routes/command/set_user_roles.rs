@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
-    roles::{Role, permit},
+    roles::{Permission, Role, permit},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -22,8 +22,8 @@ pub struct SetUserRolesBody {
 
 /// Grant a user exactly these roles.
 ///
-/// Admin only. Admins can't drop their own Admin role, so there's always
-/// one left.
+/// Needs user management. Only a Systemadmin may touch a Systemadmin or grant
+/// the role, and the last Systemadmin keeps it.
 #[utoipa::path(
     post,
     tags=["command", "user"],
@@ -43,10 +43,6 @@ pub async fn set_user_roles(
     auth: Granted<permit::ManageUsers>,
     Json(body): Json<SetUserRolesBody>,
 ) -> Result<Json<SetUserRolesResponse>, HttpError> {
-    let keeps_admin = body.roles.contains(&Role::Admin);
-    if auth.user_id == body.user_id && !keeps_admin {
-        return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
-    }
     let db = db.get().await.clone();
     let mut transaction = begin_write(&db).await?;
 
@@ -55,6 +51,26 @@ pub async fn set_user_roles(
         .fetch_optional(&mut *transaction)
         .await?;
     exists.ok_or(HttpError::NotFound)?;
+
+    let was_admin: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ? AND role = 'system_admin')",
+    )
+    .bind(body.user_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    let is_admin = body.roles.contains(&Role::SystemAdmin);
+    if (was_admin || is_admin) && !auth.can(Permission::ManageSystem) {
+        return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
+    }
+    if was_admin && !is_admin {
+        let admins: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_roles WHERE role = 'system_admin'")
+                .fetch_one(&mut *transaction)
+                .await?;
+        if admins <= 1 {
+            return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
+        }
+    }
 
     sqlx::query("DELETE FROM user_roles WHERE user_id = ?")
         .bind(body.user_id)

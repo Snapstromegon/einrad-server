@@ -30,7 +30,8 @@ Ordered by priority within each tier. Each item is sized for one issue / one PR.
 
 Decided in ADR 0025. One PR per module, smallest first. Each PR moves the module's SQL getters and setters back into the handlers that call them, keeps or extracts the pure rules (no SQL, no `HttpError`, unit-tested), and deletes what's left.
 
-- [ ] `fee_waivers.rs` (1 caller) · [ ] `fees.rs` (2) · [ ] `people.rs` (2) · [ ] `bookings.rs` (7) · [ ] `rider_registration.rs` (8) · [ ] `jury_sessions.rs` (8) · [ ] `finals.rs` (9) · [ ] `heats.rs` (10) · [ ] `timeplan.rs` (13, keep the pure prediction) · [ ] `jury.rs` (26) · [ ] `groups.rs` (27, after the access-check move)
+- [x] `fee_waivers.rs` (1 caller) · [x] `fees.rs` (2, deferred: composite computation with 4 callers incl. non-handlers `metrics.rs`/`club_mails.rs` and a dependency on `jury::obligations`; becomes one Db-trait read, see ADR 0025) · [ ] `people.rs` (2; rider path done in add_rider/edit_rider, judge path waits for rider_registration/jury) · [ ] `bookings.rs` (7) · [ ] `rider_registration.rs` (8) · [ ] `jury_sessions.rs` (8) · [ ] `finals.rs` (9) · [ ] `heats.rs` (10) · [ ] `timeplan.rs` (13, keep the pure prediction) · [ ] `jury.rs` (26) · [ ] `groups.rs` (27, after the access-check move)
+  - `bookings.rs` partly done (`log`, `payments_of_club` moved into their handlers). Left as documented exceptions: `log_change` and `Booking::load` (shared by create/edit/delete_booking, 3 handlers), `paid_by_club` (also used by non-handler `club_mails.rs`), `log_waiver` (waits for #501, which reworks `fee_waivers.rs`). They go with the Db trait (ADR 0025); keep the box unticked until then.
 
 ## P4 · API shape (breaking, batch into one release)
 
@@ -47,5 +48,5 @@ Depends: Q2–Q5. Regenerate the client once per batch; not during a running eve
 - [ ] **Songs into a file query**: `get_song` with login and a song-name allowlist. In #433; tick when merged.
 - [ ] **Competition images and CSS into file queries**: `get_competition_logo`, `get_break_image`, `get_sponsor_image`, `get_competition_colors_css`. Keep the ETags and `Cache-Control`; add a frontend URL helper each; update the info board, the admin views and the `<link>` in `index.html`. → [01](01-cqrs-api.md), [07](07-non-cqrs-surfaces.md)
 - [ ] **Photos into file queries**: `get_photo?photo_id=…`, plus newest/random in the shape Q5 picks. Depends: Q5.
-- [ ] **Backup download into a file query**: `export_db_backup?filename=…`, admin only, as today.
+- [ ] **Backup download into a file query**: `export_db_backup?filename=…`, system admin only, as today.
 - [ ] **ADR for the CQRS rule.** Depends: Q2.

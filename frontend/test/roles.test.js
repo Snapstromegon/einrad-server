@@ -1,36 +1,46 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
-import { adminPages, canOpen, roleLock, withRole } from "../src/ts/roles.ts";
+import {
+  adminPages,
+  canOpen,
+  offeredRoles,
+  roleLock,
+  withRole,
+} from "../src/ts/roles.ts";
 
 describe("withRole", () => {
   test("adds a role in the order of the role table", () => {
-    assert.deepEqual(withRole(["music_check", "admin"], "treasurer", true), [
-      "admin",
-      "treasurer",
-      "music_check",
-    ]);
+    assert.deepEqual(
+      withRole(["music_check", "system_admin"], "treasurer", true),
+      ["system_admin", "treasurer", "music_check"],
+    );
   });
 
   test("removes a role and ignores roles already set", () => {
-    assert.deepEqual(withRole(["admin", "treasurer"], "treasurer", false), [
-      "admin",
-    ]);
+    assert.deepEqual(
+      withRole(["system_admin", "treasurer"], "treasurer", false),
+      ["system_admin"],
+    );
     assert.deepEqual(withRole(["treasurer"], "treasurer", true), ["treasurer"]);
   });
 });
 
-describe("roleLock", () => {
-  const me = { id: "me", roles: ["admin"] };
-  const other = { id: "other", roles: ["admin"] };
+describe("offeredRoles", () => {
+  test("the event's user table never offers Systemadmin", () => {
+    assert.ok(!offeredRoles.includes("system_admin"));
+    assert.ok(offeredRoles.includes("organizer"));
+  });
+});
 
-  test("admins can't drop their own Admin role", () => {
-    assert.match(roleLock(me, "admin", "me"), /eigene/);
-    assert.equal(roleLock(me, "treasurer", "me"), null);
+describe("roleLock", () => {
+  test("a Systemadmin's roles are read-only for everyone else", () => {
+    assert.match(roleLock({ roles: ["system_admin"] }, false), /Systemadmin/);
+    assert.equal(roleLock({ roles: ["system_admin"] }, true), null);
   });
 
-  test("other admins' Admin role and granting Admin are never locked", () => {
-    assert.equal(roleLock(other, "admin", "me"), null);
-    assert.equal(roleLock({ id: "x", roles: [] }, "admin", "me"), null);
+  test("other users' roles are never locked", () => {
+    assert.equal(roleLock({ roles: ["organizer"] }, false), null);
+    assert.equal(roleLock({ roles: [] }, false), null);
   });
 });
 
@@ -160,10 +170,19 @@ describe("support", () => {
   });
 
   test("is granted in the order of the role table", () => {
-    assert.deepEqual(withRole(["admin", "support"], "treasurer", true), [
-      "admin",
+    assert.deepEqual(withRole(["system_admin", "support"], "treasurer", true), [
+      "system_admin",
       "support",
       "treasurer",
     ]);
+  });
+});
+
+describe("the system page", () => {
+  test("needs manage_system, which no organizer permission replaces", () => {
+    assert.equal(canOpen("/admin-system", ["manage_system"]), true);
+    assert.equal(canOpen("/admin-system", ["manage_backups"]), false);
+    assert.ok(adminPages(["manage_system"]).includes("/admin-system"));
+    assert.ok(!adminPages(["manage_users"]).includes("/admin-system"));
   });
 });

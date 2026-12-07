@@ -334,7 +334,7 @@ export default class CupViewAdminAwards extends LitElement {
 
   private renderQueue(connected: boolean) {
     const queue = this.hub?.queue ?? [];
-    const open = queue.filter((entry) => !entry.played).length;
+    const open = queue.filter((entry) => entry.state === "queued").length;
     const player = this.activePlayer;
     return html`<section id="queue">
       ${this.renderNow(connected)}
@@ -369,7 +369,7 @@ export default class CupViewAdminAwards extends LitElement {
                 (entry) => entry.id,
                 (entry, index) => html`<li
                   class=${classMap({
-                    played: entry.played,
+                    played: entry.state === "played",
                     playing: player
                       ? this.hub?.cue?.act_id === entry.act_id
                       : entry.id === this.playingHere?.id,
@@ -530,9 +530,7 @@ export default class CupViewAdminAwards extends LitElement {
   private onAdd(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset.id;
     if (id) {
-      // As the music control plays it: the original if it was chosen there.
-      const original = this.hub?.original_acts.includes(id) ?? false;
-      this.send({ type: "queue_add", act_id: id, original });
+      this.send({ type: "queue_add", act_id: id });
     }
   }
 
@@ -544,7 +542,7 @@ export default class CupViewAdminAwards extends LitElement {
   }
 
   private playNext() {
-    const next = this.hub?.queue.find((entry) => !entry.played);
+    const next = this.hub?.queue.find((entry) => entry.state === "queued");
     if (next) {
       this.playEntry(next.id);
     }

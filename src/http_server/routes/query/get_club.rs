@@ -1,9 +1,10 @@
-use crate::ids::{ClubId, UserId};
+use crate::ids::{BookingId, ClubId, UserId};
 use axum::{Extension, Json, extract::Query};
+use time::Date;
 use tracing::instrument;
 
 use crate::{
-    bookings::{Payment, payments_of_club, round_cents},
+    bookings::{Payment, round_cents},
     competition::{Competition, Features},
     fees::{AmountDue, fees_of_club},
     http_server::{ClientError, HttpError, extractor::auth::Auth},
@@ -123,7 +124,18 @@ pub async fn get_club(
                 club.id,
             )
             .await?;
-            let payments = payments_of_club(&db, club.id).await?;
+            let payments = sqlx::query_as!(
+                Payment,
+                r#"
+                SELECT id as "id!: BookingId", amount, date as "date: Date", note
+                FROM bookings
+                WHERE club_id = ?
+                ORDER BY date, rowid
+                "#,
+                club.id
+            )
+            .fetch_all(&db)
+            .await?;
             club.paid = Some(round_cents(payments.iter().map(|p| p.amount).sum()));
             club.payments = Some(payments);
             club.amount_due = Some(fees.amount_due);

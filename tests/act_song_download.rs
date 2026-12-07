@@ -19,7 +19,8 @@ async fn act_with_song(app: &TestApp, status: Option<&str>, name: &str) -> (ActI
         .await;
     let act = app.add_single_act(&owner, club, "Anna").await;
     let file = format!("{act}.mp3");
-    std::fs::write(app.data_path().join(&file), BYTES).unwrap();
+    std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
+    std::fs::write(app.data_path().join("songs/uploaded").join(&file), BYTES).unwrap();
     sqlx::query(
         "UPDATE acts SET song_file = ?, song_file_name = ?, normalization_status = ? WHERE id = ?",
     )
@@ -133,7 +134,12 @@ async fn a_missing_file_and_an_unknown_act_answer_404() {
     let (act, _) = act_with_song(&app, None, "x.mp3").await;
     let cookie = music_manager(&app).await;
 
-    std::fs::remove_file(app.data_path().join(format!("{act}.mp3"))).unwrap();
+    std::fs::remove_file(
+        app.data_path()
+            .join("songs/uploaded")
+            .join(format!("{act}.mp3")),
+    )
+    .unwrap();
     assert_eq!(
         download(&app, act, Some(&cookie)).await.status,
         StatusCode::NOT_FOUND

@@ -9,7 +9,7 @@ const IMPORT_PAGE = "/admin-competition";
 
 /**
  * Every page while there's no competition yet (setup mode, ADR 0005):
- * "noch nicht eröffnet". Admins go on to the import instead; the others
+ * "noch nicht eröffnet". Systemadmins go on to the import instead; the others
  * can log in there.
  */
 @customElement("cup-view-setup")
@@ -33,6 +33,8 @@ export default class CupViewSetup extends LitElement {
   `;
 
   @state() private loggedIn = false;
+  /** An Organizer waits for a Systemadmin to create the competition. */
+  @state() private waitsForSystemAdmin = false;
 
   override connectedCallback() {
     super.connectedCallback?.();
@@ -52,6 +54,13 @@ export default class CupViewSetup extends LitElement {
             ? nothing
             : html`<p><small><a href=${IMPORT_PAGE}>Login für das Orga-Team</a></small></p>`
         }
+        ${
+          this.waitsForSystemAdmin
+            ? html`<p>
+                Noch nicht eröffnet: Ein Systemadmin muss den Wettkampf anlegen.
+              </p>`
+            : nothing
+        }
       </main>
     </cup-centered-icon-box>`;
   }
@@ -63,8 +72,10 @@ export default class CupViewSetup extends LitElement {
     }
     const user = (await response.json()) as User;
     this.loggedIn = true;
-    if (can(user, "manage_competition")) {
+    if (can(user, "manage_system")) {
       location.replace(IMPORT_PAGE);
+    } else {
+      this.waitsForSystemAdmin = can(user, "manage_competition");
     }
   }
 }

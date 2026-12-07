@@ -42,7 +42,7 @@ pub fn start(hub: Arc<PlayerHub>, data_path: PathBuf, name: String) {
                 };
                 info!("Server player {name:?} plays on the default sound card");
                 let open: Open = Box::new(move |song: &Song| {
-                    let path = data_path.join(&song.file);
+                    let path = crate::song_files::dir_for(&data_path, &song.file).join(&song.file);
                     let file = File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                     let decoder = Decoder::try_from(file).map_err(|e| e.to_string())?;
                     Ok(Some(Box::new(decoder) as Audio))

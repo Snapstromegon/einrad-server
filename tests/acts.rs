@@ -285,7 +285,7 @@ async fn save_act_song_stores_file_and_metadata() {
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let stored_name = format!("{single}.mp3");
     assert_eq!(
-        std::fs::read(app.data_path().join(&stored_name)).unwrap(),
+        std::fs::read(app.data_path().join("songs/uploaded").join(&stored_name)).unwrap(),
         contents
     );
     let act = get_act(&app, single).await;
@@ -311,7 +311,11 @@ async fn save_act_song_answers_after_the_song_is_written() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let (cookie, single, _) = club_with_acts(&app).await;
-    let path = app.data_path().join(format!("{single}.mp3"));
+    std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
+    let path = app
+        .data_path()
+        .join("songs/uploaded")
+        .join(format!("{single}.mp3"));
     let mkfifo = std::process::Command::new("mkfifo")
         .arg(&path)
         .status()
@@ -383,7 +387,12 @@ async fn save_act_song_replaces_previous_upload() {
     .await;
 
     assert_eq!(
-        std::fs::read(app.data_path().join(format!("{single}.mp3"))).unwrap(),
+        std::fs::read(
+            app.data_path()
+                .join("songs/uploaded")
+                .join(format!("{single}.mp3"))
+        )
+        .unwrap(),
         common::fake_mp3_with(b"second")
     );
     let act = get_act(&app, single).await;
@@ -543,7 +552,12 @@ async fn save_act_song_accepts_only_mp3() {
         .post_file(&uri, "Song.MP3", common::FAKE_MP3, Some(&cookie))
         .await;
     assert_eq!(upper.status, StatusCode::OK, "{:?}", upper.body);
-    assert!(app.data_path().join(format!("{single}.mp3")).exists());
+    assert!(
+        app.data_path()
+            .join("songs/uploaded")
+            .join(format!("{single}.mp3"))
+            .exists()
+    );
 }
 
 /// The upload check is a cheap look at the header (no ffmpeg), so an empty or
@@ -1009,6 +1023,16 @@ async fn uploaded_song_gets_a_normalized_copy() {
     }
     assert_eq!(act["normalization_status"], "done", "{act}");
     let normalized = act["song_file_normalized"].as_str().unwrap();
-    assert!(app.data_path().join(normalized).exists());
-    assert!(app.data_path().join(format!("{single}.mp3")).exists());
+    assert!(
+        app.data_path()
+            .join("songs/normalized")
+            .join(normalized)
+            .exists()
+    );
+    assert!(
+        app.data_path()
+            .join("songs/uploaded")
+            .join(format!("{single}.mp3"))
+            .exists()
+    );
 }

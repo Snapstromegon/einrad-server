@@ -479,7 +479,6 @@ async fn controller_sees_players_come_and_go() {
             "cue": null,
             "pending_cue": null,
             "volume": 1.0,
-            "original_acts": [],
             "queue": [],
         })
     );
@@ -823,8 +822,8 @@ async fn closing_the_active_player_removes_it_after_a_while() {
     assert_eq!(error["message"], "Dieser Player ist nicht mehr verbunden.");
 }
 
-/// The award ceremony queue as the controllers see it: `(label, played)`.
-fn queue(state: &Value) -> Vec<(String, bool)> {
+/// The award ceremony queue as the controllers see it: `(label, state)`.
+fn queue(state: &Value) -> Vec<(String, String)> {
     state["queue"]
         .as_array()
         .unwrap()
@@ -832,7 +831,7 @@ fn queue(state: &Value) -> Vec<(String, bool)> {
         .map(|e| {
             (
                 e["label"].as_str().unwrap().to_owned(),
-                e["played"].as_bool().unwrap(),
+                e["state"].as_str().unwrap().to_owned(),
             )
         })
         .collect()
@@ -851,7 +850,7 @@ async fn the_award_queue_plays_songs_on_demand() {
     // Without a player, a music control plays it itself and marks it.
     for act in [anna, berta] {
         controller
-            .send(json!({ "type": "queue_add", "act_id": act, "original": true }))
+            .send(json!({ "type": "queue_add", "act_id": act }))
             .await;
     }
     let state = controller
@@ -862,8 +861,8 @@ async fn the_award_queue_plays_songs_on_demand() {
     assert_eq!(
         queue(&state),
         [
-            ("Anna Muster".to_owned(), false),
-            ("Berta Muster".to_owned(), false)
+            ("Anna Muster".to_owned(), "queued".to_owned()),
+            ("Berta Muster".to_owned(), "queued".to_owned())
         ]
     );
     let berta_entry = state["queue"][1]["id"].clone();
@@ -894,7 +893,7 @@ async fn the_award_queue_plays_songs_on_demand() {
         .await;
     assert_eq!(tonpult.next().await, json!({ "type": "play" }));
     let state = controller
-        .wait_state("Berta played", |s| s["queue"][0]["played"] == true)
+        .wait_state("Berta played", |s| s["queue"][0]["state"] == "playing")
         .await;
     assert_eq!(state["cue"]["act_id"], berta.to_string());
 
@@ -903,13 +902,13 @@ async fn the_award_queue_plays_songs_on_demand() {
         .send(json!({ "type": "queue_played", "id": anna_entry }))
         .await;
     let state = controller
-        .wait_state("Anna played", |s| s["queue"][1]["played"] == true)
+        .wait_state("Anna played", |s| s["queue"][1]["state"] == "played")
         .await;
     assert_eq!(
         queue(&state),
         [
-            ("Berta Muster".to_owned(), true),
-            ("Anna Muster".to_owned(), true)
+            ("Berta Muster".to_owned(), "playing".to_owned()),
+            ("Anna Muster".to_owned(), "played".to_owned())
         ]
     );
     controller
@@ -929,7 +928,7 @@ async fn the_award_queue_plays_songs_on_demand() {
 
     // Only acts with music.
     controller
-        .send(json!({ "type": "queue_add", "act_id": Uuid::now_v7(), "original": false }))
+        .send(json!({ "type": "queue_add", "act_id": Uuid::now_v7() }))
         .await;
     let error = controller
         .wait_for("an error", |m| m["type"] == "error")
@@ -1142,7 +1141,6 @@ async fn the_controller_can_cue_an_act() {
         })
         .await;
     assert_eq!(state["pending_cue"], Value::Null);
-    assert_eq!(state["original_acts"], json!([berta]));
 
     // An act without music can't be cued.
     controller
@@ -1478,7 +1476,7 @@ async fn the_original_choice_is_remembered_per_act() {
     // Only the choice for Berta is remembered.
     controller
         .wait_state("state with Anna cued after Berta", |s| {
-            s["cue"] == anna_normalized && s["original_acts"] == json!([berta])
+            s["cue"] == anna_normalized
         })
         .await;
 
@@ -1507,8 +1505,8 @@ async fn the_original_choice_is_remembered_per_act() {
         json!({ "type": "prefetch", "songs": [berta_normalized] })
     );
     let state = controller
-        .wait_state("state without originals", |s| {
-            s["original_acts"] == json!([])
+        .wait_state("state with Berta normalized", |s| {
+            s["cue"] == berta_normalized
         })
         .await;
     assert_eq!(state["cue"], berta_normalized);

@@ -13,7 +13,7 @@
 # data_path = "./data"                               # DATA_PATH
 # insecure_cookies = false                           # INSECURE_COOKIES
 # Optional. Lets a logged-in non-admin call POST /api/command/reload_db?token=…;
-# without it (or empty) only admins can reload.
+# without it (or empty) only a Systemadmin can reload.
 # reload_db_token = "…"                              # RELOAD_DB_TOKEN
 # Turns on GET /metrics for Prometheus (Authorization: Bearer <token>).
 # metrics_token = "…"                                # METRICS_TOKEN
@@ -39,7 +39,7 @@
 # string, e.g. `openssl rand -hex 32`.
 # jwt_secret = "…"                                   # JWT_SECRET
 
-# Only inserted if no admin exists yet.                # ADMIN (as JSON)
+# Creates a Systemadmin (role system_admin); only inserted if none exists yet.   # ADMIN (as JSON)
 # [admin]
 # name = "Admin"
 # email = "admin@example.org"

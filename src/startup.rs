@@ -76,13 +76,14 @@ pub async fn build(
     ));
 
     let db = ReloadableSqlite::new(db, settings.database_url);
+    ensure_data_folders(&settings.data_path)?;
+    move_flat_songs(&db, &settings.data_path).await?;
     // Songs uploaded while the server was down or before normalization existed.
     normalize::resume(&db, &settings.data_path).await?;
 
-    ensure_data_folders(&settings.data_path)?;
-
     let photos = Photos::new().map_err(|e| eyre!(e))?;
     let player_hub = PlayerHub::new(db.clone());
+    player_hub.load_queue().await?;
     if let Some(name) = settings.local_player {
         start_local_player(&player_hub, &settings.data_path, name);
     }
@@ -121,10 +122,30 @@ fn start_local_player(_hub: &Arc<PlayerHub>, _data_path: &std::path::Path, name:
     );
 }
 
+/// Moves songs that still sit flat in `data_path` into `songs/uploaded` and
+/// `songs/normalized` (ADR 0026, #449).
+async fn move_flat_songs(db: &ReloadableSqlite, data_path: &std::path::Path) -> eyre::Result<()> {
+    let pool = db.get().await.clone();
+    let rows: Vec<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT song_file, song_file_normalized FROM acts")
+            .fetch_all(&pool)
+            .await?;
+    let uploaded = rows.iter().filter_map(|r| r.0.clone()).collect();
+    let normalized = rows.iter().filter_map(|r| r.1.clone()).collect();
+    crate::song_files::migrate_flat_songs(data_path, &uploaded, &normalized)
+        .map_err(|e| eyre!("cannot move songs into their folders: {e}"))?;
+    Ok(())
+}
+
 /// Folders for Kürfotos under `data_path` (ADR 0026). Created if missing, so
 /// a fresh or older data folder needs no manual step.
 fn ensure_data_folders(data_path: &std::path::Path) -> eyre::Result<()> {
-    for folder in ["photos/original", "photos/resized"] {
+    for folder in [
+        "photos/original",
+        "photos/resized",
+        "songs/uploaded",
+        "songs/normalized",
+    ] {
         let path = data_path.join(folder);
         std::fs::create_dir_all(&path)
             .map_err(|e| eyre!("cannot create data folder {}: {e}", path.display()))?;
