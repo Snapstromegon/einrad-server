@@ -17,6 +17,10 @@ use crate::{
 pub struct SystemSettingsView {
     /// Whether the secret that signs the login cookies is set.
     pub jwt_secret_set: bool,
+    /// The stored official video form URL; `None` while the default is in use.
+    pub official_video_form_url: Option<String>,
+    /// The built-in default of the official video form URL.
+    pub official_video_form_url_default: &'static str,
 }
 
 /// Read the system settings, secrets masked. Systemadmin only.
@@ -39,5 +43,7 @@ pub async fn get_system_settings(
     let settings = system_settings::get(&*db.get().await).await?;
     Ok(Json(SystemSettingsView {
         jwt_secret_set: settings.jwt_secret.is_some(),
+        official_video_form_url: settings.official_video_form_url,
+        official_video_form_url_default: system_settings::DEFAULT_OFFICIAL_VIDEO_FORM_URL,
     }))
 }

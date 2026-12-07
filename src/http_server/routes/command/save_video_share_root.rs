@@ -9,7 +9,7 @@ use crate::{
     redacted::Redacted,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    video_qualification::is_http_url,
+    utils::is_http_url,
 };
 
 #[derive(Deserialize, ToSchema)]

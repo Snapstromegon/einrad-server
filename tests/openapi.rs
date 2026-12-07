@@ -88,6 +88,7 @@ const COMMANDS: &[&str] = &[
     "set_photo_hidden",
     "set_song_checked",
     "set_user_roles",
+    "set_official_video_form_url",
     "set_act_withdrawn",
     "timeplan_backward",
     "timeplan_forward",
