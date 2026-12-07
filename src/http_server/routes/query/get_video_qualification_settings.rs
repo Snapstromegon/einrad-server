@@ -6,10 +6,14 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError,
+        extractor::auth::Granted,
+        routes::command::edit_video_qualification_settings::{FormSource, Mode, Settings},
+    },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    video_qualification::{FormSource, Mode, OFFICIAL_FORM_URL, Settings},
+    system_settings,
 };
 
 /// A named Nextcloud WebDAV account. The app password is never returned.
@@ -39,8 +43,8 @@ pub struct VideoQualificationSettings {
     pub settings: Settings,
     /// Whether an uploaded form PDF exists (selectable as the source).
     pub uploaded_form_present: bool,
-    /// The predefined official form URL.
-    pub official_form_url: &'static str,
+    /// The official form URL, a system setting.
+    pub official_form_url: String,
     pub nextcloud_profiles: Vec<NextcloudProfile>,
     pub share_roots: Vec<VideoShareRoot>,
 }
@@ -103,6 +107,8 @@ pub async fn get_video_qualification_settings(
     )
     .fetch_all(&mut *tx)
     .await?;
+    let official_form_url = system_settings::get(&db).await?;
+    let official_form_url = official_form_url.official_video_form_url();
     Ok(Json(VideoQualificationSettings {
         settings: Settings {
             mode: row.mode,
@@ -117,7 +123,7 @@ pub async fn get_video_qualification_settings(
             deadline: row.deadline,
         },
         uploaded_form_present: row.uploaded,
-        official_form_url: OFFICIAL_FORM_URL,
+        official_form_url: official_form_url.to_string(),
         nextcloud_profiles,
         share_roots,
     }))

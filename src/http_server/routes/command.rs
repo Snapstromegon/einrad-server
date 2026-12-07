@@ -38,7 +38,7 @@ mod edit_jury_session;
 mod edit_jury_unit;
 mod edit_rider;
 mod edit_timeplan_entry;
-mod edit_video_qualification_settings;
+pub mod edit_video_qualification_settings;
 mod image_support;
 mod import_competition;
 mod leave_pair;
@@ -93,6 +93,7 @@ mod set_image_source;
 mod set_jury_deployments_override;
 mod set_jury_plan_published;
 mod set_jury_sessions;
+mod set_official_video_form_url;
 mod set_photo_hidden;
 mod set_single;
 mod set_song_checked;
@@ -164,6 +165,9 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_photo_hidden::set_photo_hidden))
         .routes(routes!(set_song_checked::set_song_checked))
         .routes(routes!(set_user_roles::set_user_roles))
+        .routes(routes!(
+            set_official_video_form_url::set_official_video_form_url
+        ))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_order::set_act_order))

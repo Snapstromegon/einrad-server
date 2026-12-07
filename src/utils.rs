@@ -80,6 +80,12 @@ pub fn check_password(password: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A `http(s)` URL with a host; also used for Nextcloud instance URLs.
+pub fn is_http_url(value: &str) -> bool {
+    url::Url::parse(value)
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some())
+}
+
 /// Something like `name@domain.tld`, without spaces.
 pub fn is_plausible_email(email: &str) -> bool {
     match email.split_once('@') {

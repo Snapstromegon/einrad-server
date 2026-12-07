@@ -8,7 +8,7 @@ The 2027+ video qualification workflow (#412) is configured per competition (#41
 
 **Modes.** `off` (default), `link_to_form`, `link_tracking`, `on`, `on_without_rep_mail`; each adds to the one before (see #412 for the matrix). A mode change deletes nothing: `off` only stops new club actions, which the club endpoints (#416) enforce by reading the mode. This change only stores and exposes it.
 
-**Form sources.** The 2026 PDF built into the binary (`include_bytes!`, like the logo and break image defaults), the federation's predefined URL, a custom URL, or an uploaded PDF in the data folder `video_forms` (ADR 0026; the database stores the bare file name). Serving the chosen form to clubs belongs to #416.
+**Form sources.** The 2026 PDF built into the binary (`include_bytes!`, like the logo and break image defaults; embedded once something serves it, #416), the federation's official URL (a system setting, `system_settings.official_video_form_url`, ADR 0028; the built-in default applies while it is unset, and a systemadmin sets it in the System view), a custom URL, or an uploaded PDF in the data folder `video_forms` (ADR 0026; the database stores the bare file name). Serving the chosen form to clubs belongs to #416.
 
 **Deadline.** An RFC 3339 timestamp, edited like the registration end: a `datetime-local` value in the admin browser's offset. Submissions close at or after it.
 

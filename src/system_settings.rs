@@ -17,6 +17,21 @@ use crate::config::{CliArgs, ConfigFile, non_blank};
 pub struct SystemSettings {
     /// The secret that signs the login cookies.
     pub jwt_secret: Option<String>,
+    /// The federation's official video qualification form; unset means
+    /// [`DEFAULT_OFFICIAL_VIDEO_FORM_URL`].
+    pub official_video_form_url: Option<String>,
+}
+
+/// The built-in official form URL, in use while the setting is unset.
+pub const DEFAULT_OFFICIAL_VIDEO_FORM_URL: &str = "https://einradverband.de/wp-content/uploads/2026/06/Antrag-auf-eine-Videoqualifikation-im-Einrad-Freestyle_2026.pdf";
+
+impl SystemSettings {
+    /// The official form URL in use: the stored one, else the built-in default.
+    pub fn official_video_form_url(&self) -> &str {
+        self.official_video_form_url
+            .as_deref()
+            .unwrap_or(DEFAULT_OFFICIAL_VIDEO_FORM_URL)
+    }
 }
 
 /// Reads the system settings.
@@ -26,7 +41,7 @@ pub struct SystemSettings {
 pub async fn get(db: &SqlitePool) -> sqlx::Result<SystemSettings> {
     sqlx::query_as!(
         SystemSettings,
-        r#"SELECT jwt_secret FROM system_settings WHERE id = 1"#
+        r#"SELECT jwt_secret, official_video_form_url FROM system_settings WHERE id = 1"#
     )
     .fetch_one(db)
     .await
