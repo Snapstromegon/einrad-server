@@ -621,36 +621,83 @@ pub struct RiderRideConflict {
     pub replacement: bool,
 }
 
-/// Every heat the riders of `club_id` ride in: also as members of another
-/// club's group.
+/// Every heat the riders of `club_id` ride in, and every final such a heat
+/// feeds (#408): also as members of another club's group.
 pub async fn list_ride_conflicts(
     conn: &mut sqlx::SqliteConnection,
     club_id: ClubId,
 ) -> sqlx::Result<Vec<RiderRideConflict>> {
-    Ok(heat_rides(conn, Some(club_id), None, None)
-        .await?
-        .into_iter()
-        .map(|ride| RiderRideConflict {
+    let rides = heat_rides(conn, Some(club_id), None, None).await?;
+    let slots = feeding_heats(conn, None).await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut conflicts = Vec::new();
+    for ride in rides {
+        conflicts.push(RiderRideConflict {
             rider_id: ride.rider_id,
             unit_id: JuryUnitId(ride.heat_id.0),
+            category: ride.category.clone(),
+            replacement: ride.replacement,
+        });
+        for (final_id, _) in slots.iter().filter(|(_, heat)| *heat == ride.heat_id) {
+            if seen.insert((ride.rider_id, *final_id)) {
+                conflicts.push(RiderRideConflict {
+                    rider_id: ride.rider_id,
+                    unit_id: JuryUnitId(final_id.0),
+                    category: ride.category.clone(),
+                    replacement: ride.replacement,
+                });
+            }
+        }
+    }
+    Ok(conflicts)
+}
+
+/// The (final, heat) pairs where the heat fills slots of the final; narrowed
+/// to one final when given.
+async fn feeding_heats(
+    conn: &mut sqlx::SqliteConnection,
+    final_id: Option<FinalId>,
+) -> sqlx::Result<Vec<(FinalId, HeatId)>> {
+    Ok(sqlx::query!(
+        r#"SELECT DISTINCT final_id as "final_id!: FinalId", heat_id as "heat_id!: HeatId"
+        FROM final_slots WHERE heat_id IS NOT NULL AND (?1 IS NULL OR final_id = ?1)"#,
+        final_id
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.final_id, row.heat_id))
+    .collect())
+}
+
+/// How `rider_id` could ride in the final `final_id` (#408): they ride in a
+/// heat feeding it. Before the slots are filled that is all anybody knows, and
+/// a skipped Vorlauf puts its acts into the final for sure.
+pub async fn final_ride_conflict(
+    conn: &mut sqlx::SqliteConnection,
+    rider_id: RiderId,
+    final_id: FinalId,
+) -> sqlx::Result<Option<RideConflict>> {
+    let heats = feeding_heats(conn, Some(final_id)).await?;
+    Ok(heat_rides(conn, None, Some(rider_id), None)
+        .await?
+        .into_iter()
+        .find(|ride| heats.iter().any(|(_, heat)| *heat == ride.heat_id))
+        .map(|ride| RideConflict {
             category: ride.category,
             replacement: ride.replacement,
-        })
-        .collect())
+        }))
 }
 
 /// Refuses (German message) to register the judge for the unit when they are
 /// linked to a rider who rides in it (#405): for the Jury lead moving or
-/// resolving a registration. Finals and unlinked judges pass.
+/// resolving a registration. Unlinked judges pass.
 pub async fn ensure_no_ride_conflict(
     conn: &mut sqlx::SqliteConnection,
     judge_id: JudgeId,
     kind: JuryUnitKind,
     unit_id: JuryUnitId,
 ) -> Result<(), HttpError> {
-    if kind != JuryUnitKind::Heat {
-        return Ok(());
-    }
     let judge = sqlx::query!(
         r#"
         SELECT rider_id as "rider_id: RiderId", firstname as "firstname!: String",
@@ -664,19 +711,38 @@ pub async fn ensure_no_ride_conflict(
     let Some((judge, rider_id)) = judge.and_then(|j| j.rider_id.map(|r| (j, r))) else {
         return Ok(());
     };
-    match ride_conflict(conn, rider_id, HeatId(unit_id.0)).await? {
+    match unit_ride_conflict(conn, rider_id, kind, unit_id).await? {
         Some(conflict) => Err(HttpError::ErrorMessages(ride_conflict_message(
             &format!("{} {}", judge.firstname, judge.lastname),
             &conflict,
+            kind,
         ))),
         None => Ok(()),
     }
 }
 
-/// The refusal for a new registration of a rider who rides in the heat (German).
-pub fn ride_conflict_message(name: &str, conflict: &RideConflict) -> String {
+/// How the rider rides (a heat) or could ride (a final) in the unit.
+async fn unit_ride_conflict(
+    conn: &mut sqlx::SqliteConnection,
+    rider_id: RiderId,
+    kind: JuryUnitKind,
+    unit_id: JuryUnitId,
+) -> sqlx::Result<Option<RideConflict>> {
+    match kind {
+        JuryUnitKind::Heat => ride_conflict(conn, rider_id, HeatId(unit_id.0)).await,
+        JuryUnitKind::Final => final_ride_conflict(conn, rider_id, FinalId(unit_id.0)).await,
+    }
+}
+
+/// The refusal for a new registration of a rider who rides in the heat or
+/// could ride in the final (German).
+pub fn ride_conflict_message(name: &str, conflict: &RideConflict, kind: JuryUnitKind) -> String {
+    let (verb, unit) = match kind {
+        JuryUnitKind::Heat => ("fährt", "diesen Vorlauf"),
+        JuryUnitKind::Final => ("kann fahren", "dieses Finale"),
+    };
     format!(
-        "{name} fährt in {}{} und kann deshalb nicht für diesen Vorlauf gemeldet werden.",
+        "{name} {verb} in {}{} und kann deshalb nicht für {unit} gemeldet werden.",
         conflict.category,
         if conflict.replacement {
             " als Ersatzfahrer"
@@ -1134,22 +1200,23 @@ pub async fn save_judge(
             }
             Some(_) => {}
         }
-        // A rider can't judge the Vorlauf they ride in (#405). Only new
-        // registrations: what the judge already has stays, like for a closed
-        // unit. Finals are #408.
-        if registration.unit_kind == JuryUnitKind::Heat
-            && let Some(rider_id) = rider_id
+        // A rider can't judge the Vorlauf they ride in (#405) or a final they
+        // could ride in (#408). Only new registrations: what the judge
+        // already has stays, like for a closed unit.
+        if let Some(rider_id) = rider_id
             && !existing.contains(&(
                 registration.unit_kind,
                 registration.unit_id,
                 registration.task,
             ))
             && let Some(conflict) =
-                ride_conflict(conn, rider_id, HeatId(registration.unit_id.0)).await?
+                unit_ride_conflict(conn, rider_id, registration.unit_kind, registration.unit_id)
+                    .await?
         {
             return Err(HttpError::ErrorMessages(ride_conflict_message(
                 &format!("{} {}", identity.firstname, identity.lastname),
                 &conflict,
+                registration.unit_kind,
             )));
         }
         let (heat_id, final_id) = unit_columns(registration.unit_kind, registration.unit_id);
