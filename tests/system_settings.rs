@@ -285,3 +285,74 @@ async fn a_mail_without_smtp_fails_with_a_clear_message_and_no_secret() {
     assert!(reply.status.is_server_error(), "{:?}", reply.body);
     assert!(reply.body.to_string().contains("nicht eingerichtet"));
 }
+
+mod extractors {
+    use std::sync::Arc;
+
+    use axum::{
+        Extension, Router,
+        body::Body,
+        http::{Request, StatusCode},
+        routing::get,
+    };
+    use einrad_server::mailer::{MailHandle, Mailer};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    async fn needs_mail(_mailer: Mailer) -> &'static str {
+        "mail"
+    }
+
+    async fn may_have_mail(mailer: Option<Mailer>) -> &'static str {
+        if mailer.is_some() { "some" } else { "none" }
+    }
+
+    async fn call(db: &sqlx::SqlitePool, path: &str) -> (StatusCode, String) {
+        let handle = MailHandle::new(ReloadableSqlite::new(db.clone(), String::new()), None);
+        let router = Router::new()
+            .route("/needs", get(needs_mail))
+            .route("/may", get(may_have_mail))
+            .layer(Extension(Arc::new(handle)));
+        let reply = router
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = reply.status();
+        let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_mailer_extractor_refuses_without_smtp_and_follows_the_settings() {
+        let db = in_memory_migrated().await;
+        let (status, body) = call(&db, "/needs").await;
+        assert!(status.is_server_error(), "{status}");
+        assert!(body.contains("nicht eingerichtet"), "{body}");
+
+        system_settings::set_smtp(&db, Some(&smtp("smtp://127.0.0.1:1", "x")))
+            .await
+            .unwrap();
+        assert_eq!(call(&db, "/needs").await, (StatusCode::OK, "mail".into()));
+    }
+
+    #[tokio::test]
+    async fn the_optional_mailer_is_none_without_smtp_and_rejects_broken_settings() {
+        let db = in_memory_migrated().await;
+        assert_eq!(call(&db, "/may").await, (StatusCode::OK, "none".into()));
+
+        system_settings::set_smtp(&db, Some(&smtp("smtp://127.0.0.1:1", "x")))
+            .await
+            .unwrap();
+        assert_eq!(call(&db, "/may").await, (StatusCode::OK, "some".into()));
+
+        // A server that is set but unusable is an error, not "no mail".
+        system_settings::set_smtp(&db, Some(&smtp("smtp://localhost:notaport", "x")))
+            .await
+            .unwrap();
+        let (status, _) = call(&db, "/may").await;
+        assert!(status.is_server_error(), "{status}");
+    }
+}

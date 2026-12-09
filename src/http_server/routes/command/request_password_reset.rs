@@ -4,7 +4,7 @@ use crate::ids::UserId;
 use crate::{
     competition::Competition,
     http_server::{ClientError, HttpError, HttpServerOptions},
-    mailer::MailHandle,
+    mailer::Mailer,
     reloadable_sqlite::ReloadableSqlite,
     templates::PasswordResetMail,
 };
@@ -40,9 +40,9 @@ pub struct RequestPasswordResetBody {
 #[instrument(skip(mailer))]
 #[axum::debug_handler]
 pub async fn request_password_reset(
-    Extension(mailer): Extension<Arc<MailHandle>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
     Extension(db): Extension<ReloadableSqlite>,
+    mailer: Mailer,
     Json(body): Json<RequestPasswordResetBody>,
 ) -> Result<Json<RequestPasswordResetResponse>, HttpError> {
     let db = db.get().await.clone();
@@ -85,8 +85,6 @@ pub async fn request_password_reset(
             .to_string();
         let event_name = Competition::event_name(&db).await?;
         mailer
-            .mailer()
-            .await?
             .send_text(
                 &body.email,
                 &format!("{event_name} - Passwort zurücksetzen"),

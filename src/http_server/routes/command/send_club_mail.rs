@@ -7,7 +7,7 @@ use crate::{
     club_mails::{self, Access, ClubMailInput, SentClubMail},
     competition::Features,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
-    mailer::MailHandle,
+    mailer::Mailer,
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -34,12 +34,12 @@ use crate::{
 #[axum::debug_handler]
 pub async fn send_club_mail(
     Extension(db): Extension<ReloadableSqlite>,
-    Extension(mailer): Extension<Arc<MailHandle>>,
     granted: Granted<permit::MailClubs>,
+    mailer: Mailer,
     Json(input): Json<ClubMailInput>,
 ) -> Result<Json<SentClubMail>, HttpError> {
-    // Without SMTP nothing is recorded as sent.
-    let mailer = Arc::new(mailer.mailer().await?);
+    // The extractor already refused without SMTP, so nothing is recorded as sent then.
+    let mailer = Arc::new(mailer);
     let db = db.get().await.clone();
     let features = Features::current(&db).await?;
     let prepared = club_mails::prepare(&db, &input, Access::of(&granted, features)).await?;
