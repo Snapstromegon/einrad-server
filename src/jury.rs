@@ -627,63 +627,96 @@ pub async fn list_ride_conflicts(
     conn: &mut sqlx::SqliteConnection,
     club_id: ClubId,
 ) -> sqlx::Result<Vec<RiderRideConflict>> {
-    let rides = heat_rides(conn, Some(club_id), None, None).await?;
-    let slots = feeding_heats(conn, None).await?;
-    let mut seen = std::collections::HashSet::new();
-    let mut conflicts = Vec::new();
-    for ride in rides {
-        conflicts.push(RiderRideConflict {
-            rider_id: ride.rider_id,
-            unit_id: JuryUnitId(ride.heat_id.0),
-            category: ride.category.clone(),
+    let heats = heat_rides(conn, Some(club_id), None, None).await?;
+    let finals = final_rides(conn, Some(club_id), None, None).await?;
+    Ok(heats
+        .into_iter()
+        .map(|ride| (ride.rider_id, JuryUnitId(ride.heat_id.0), ride))
+        .chain(
+            finals
+                .into_iter()
+                .map(|(final_id, ride)| (ride.rider_id, JuryUnitId(final_id.0), ride)),
+        )
+        .map(|(rider_id, unit_id, ride)| RiderRideConflict {
+            rider_id,
+            unit_id,
+            category: ride.category,
             replacement: ride.replacement,
-        });
-        for (final_id, _) in slots.iter().filter(|(_, heat)| *heat == ride.heat_id) {
-            if seen.insert((ride.rider_id, *final_id)) {
-                conflicts.push(RiderRideConflict {
-                    rider_id: ride.rider_id,
-                    unit_id: JuryUnitId(final_id.0),
-                    category: ride.category.clone(),
-                    replacement: ride.replacement,
-                });
-            }
-        }
-    }
-    Ok(conflicts)
+        })
+        .collect())
 }
 
-/// The (final, heat) pairs where the heat fills slots of the final; narrowed
-/// to one final when given.
-async fn feeding_heats(
+/// The finals riders could ride in (#408), one row per rider and final: the
+/// riders with a not withdrawn act in a category of a heat that fills slots of
+/// the final. Before the slots are filled that is all anybody knows, and a
+/// skipped Vorlauf puts its acts into the final for sure. The category shown
+/// is picked like in [`heat_rides`]. Each of `club_id`, `rider_id` and
+/// `final_id` narrows the rows when given.
+async fn final_rides(
     conn: &mut sqlx::SqliteConnection,
+    club_id: Option<ClubId>,
+    rider_id: Option<RiderId>,
     final_id: Option<FinalId>,
-) -> sqlx::Result<Vec<(FinalId, HeatId)>> {
+) -> sqlx::Result<Vec<(FinalId, HeatRide)>> {
     Ok(sqlx::query!(
-        r#"SELECT DISTINCT final_id as "final_id!: FinalId", heat_id as "heat_id!: HeatId"
-        FROM final_slots WHERE heat_id IS NOT NULL AND (?1 IS NULL OR final_id = ?1)"#,
+        r#"
+        SELECT rider_id as "rider_id!: RiderId", final_id as "final_id!: FinalId",
+            heat_id as "heat_id!: HeatId", category as "category!",
+            replacement as "replacement!: bool"
+        FROM (
+            SELECT
+                p.rider_id, fs.final_id, c.heat_id, c.name as category,
+                p.is_replacement as replacement,
+                ROW_NUMBER() OVER (
+                    PARTITION BY p.rider_id, fs.final_id
+                    ORDER BY p.is_replacement, c."order" IS NULL, c."order", c.name
+                ) as pick
+            FROM act_participants p
+            JOIN view_act a ON a.id = p.act_id
+            JOIN categories c ON c.id = a.category_id
+            JOIN rider r ON r.id = p.rider_id
+            JOIN (SELECT DISTINCT final_id, heat_id FROM final_slots WHERE heat_id IS NOT NULL) fs
+                ON fs.heat_id = c.heat_id
+            WHERE a.withdrawn_at IS NULL
+                AND (?1 IS NULL OR r.club_id = ?1)
+                AND (?2 IS NULL OR p.rider_id = ?2)
+                AND (?3 IS NULL OR fs.final_id = ?3)
+        )
+        WHERE pick = 1
+        "#,
+        club_id,
+        rider_id,
         final_id
     )
     .fetch_all(conn)
     .await?
     .into_iter()
-    .map(|row| (row.final_id, row.heat_id))
+    .map(|row| {
+        (
+            row.final_id,
+            HeatRide {
+                rider_id: row.rider_id,
+                heat_id: row.heat_id,
+                category: row.category,
+                replacement: row.replacement,
+            },
+        )
+    })
     .collect())
 }
 
 /// How `rider_id` could ride in the final `final_id` (#408): they ride in a
-/// heat feeding it. Before the slots are filled that is all anybody knows, and
-/// a skipped Vorlauf puts its acts into the final for sure.
+/// heat feeding it.
 pub async fn final_ride_conflict(
     conn: &mut sqlx::SqliteConnection,
     rider_id: RiderId,
     final_id: FinalId,
 ) -> sqlx::Result<Option<RideConflict>> {
-    let heats = feeding_heats(conn, Some(final_id)).await?;
-    Ok(heat_rides(conn, None, Some(rider_id), None)
+    Ok(final_rides(conn, None, Some(rider_id), Some(final_id))
         .await?
         .into_iter()
-        .find(|ride| heats.iter().any(|(_, heat)| *heat == ride.heat_id))
-        .map(|ride| RideConflict {
+        .next()
+        .map(|(_, ride)| RideConflict {
             category: ride.category,
             replacement: ride.replacement,
         }))
