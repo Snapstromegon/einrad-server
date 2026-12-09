@@ -275,7 +275,7 @@ async fn admin_and_support_are_refused_too() {
 }
 
 #[tokio::test]
-async fn a_final_is_not_checked() {
+async fn a_final_fed_by_the_riders_heat_is_refused() {
     let (app, admin, owner, club_id) = setup().await;
     let max = rider(&app, &owner, club_id, "Max", true, false, None).await;
     let response = app
@@ -298,8 +298,31 @@ async fn a_final_is_not_checked() {
     let final_unit = unit(&app, &admin, "Finale Erwachsene").await;
     assert_eq!(final_unit["kind"], "final");
 
-    // Finals are #408.
-    ok(&link_and_register(&app, &owner, club_id, max, &final_unit).await);
+    // The rider could ride in it (#408): they ride in the feeding heat.
+    let response = link_and_register(&app, &owner, club_id, max, &final_unit).await;
+    assert!(!response.status.is_success(), "{:?}", response.body);
+    let text = response.body.to_string();
+    assert!(
+        text.contains("Max Müller kann fahren in EWU23")
+            && text.contains("nicht für dieses Finale gemeldet"),
+        "{text}"
+    );
+    assert_eq!(judge_count(&app).await, 0);
+
+    // A rider without an act in the feeding heat may register.
+    let other = rider(&app, &owner, club_id, "Anna", false, false, None).await;
+    ok(&link_and_register(&app, &owner, club_id, other, &final_unit).await);
+
+    // The club's conflicts list the final next to the heat.
+    let listed = ride_conflicts(&app, &owner, club_id).await;
+    let units: Vec<_> = listed
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["unit_id"].clone())
+        .collect();
+    assert!(units.contains(&final_unit["id"]), "{units:?}");
 }
 
 #[tokio::test]
