@@ -65,9 +65,9 @@ pub async fn register(
     cookies: CookieJar,
     capabilities: Capabilities,
     Extension(db): Extension<ReloadableSqlite>,
-    Extension(mailer): Extension<Arc<Mailer>>,
     Extension(jwt_config): Extension<Arc<JWTConfig>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
+    mailer: Mailer,
     Json(body): Json<RegisterBody>,
 ) -> Result<(CookieJar, Json<RegisterResponse>), HttpError> {
     if !capabilities.can_register {

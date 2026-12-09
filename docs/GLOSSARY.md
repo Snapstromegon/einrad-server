@@ -45,7 +45,7 @@ The short, editable form of a heat's or final's name, e.g. "E EM 1", for tight s
 _Avoid_: ID, key (for the code)
 
 **System config**:
-The settings of the server itself (address, database, SMTP, secrets), from the config file, environment variables and CLI flags, plus the **system settings** kept in the database; separate from the competition, which lives in the database.
+The settings of the server itself (address, database, SMTP, secrets), from the config file, environment variables and CLI flags, plus the **system settings** kept in the database (the JWT secret and optional SMTP settings; a configured SMTP replaces the stored one at startup, and mails only read the stored one); separate from the competition, which lives in the database.
 _Avoid_: Config (for the competition), settings (for the competition's)
 
 **System settings**:

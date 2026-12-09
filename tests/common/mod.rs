@@ -40,11 +40,11 @@ use einrad_server::{
     config::CompetitionFile,
     http_server::{HttpServerOptions, routes::get_api_router},
     jwt::JWTConfig,
-    mailer::Mailer,
     photos::{Photos, PhotosSettings},
     player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
     seed,
+    system_settings::{self, SmtpSettings},
     system_status::StatusOptions,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Validation};
@@ -139,6 +139,15 @@ pub fn closed_registration() -> StatusOptions {
 /// Seeds the competition, categories, finals and timeplan from
 /// `tests/fixtures/competition.toml` and sets the registration dates of the
 /// competition to `status`.
+/// SMTP settings for a server at `url`; the user is the sender.
+fn smtp(url: &str) -> Option<SmtpSettings> {
+    Some(SmtpSettings {
+        server: url.into(),
+        user: FROM_ADDRESS.into(),
+        password: "test".into(),
+    })
+}
+
 pub async fn seed_db(db: &SqlitePool, status: &StatusOptions) {
     let file = CompetitionFile::parse(include_str!("../fixtures/competition.toml")).unwrap();
     seed::apply(db, Some(&file), false).await.unwrap();
@@ -228,14 +237,26 @@ impl TestApp {
     pub async fn with_status(db: SqlitePool, status: StatusOptions) -> Self {
         seed_db(&db, &status).await;
         // Nothing listens on port 1, so any attempt to send a mail fails.
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
-        Self::build(db, mailer, None, None)
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build(db, smtp, None, None).await
+    }
+
+    /// App without any SMTP settings (CLI, environment, file or stored).
+    pub async fn without_smtp(db: SqlitePool) -> Self {
+        seed_db(&db, &open_registration()).await;
+        Self::build(db, None, None, None).await
+    }
+
+    /// App whose SMTP settings come from the CLI, environment or file.
+    pub async fn with_configured_smtp(db: SqlitePool, smtp: SmtpSettings) -> Self {
+        seed_db(&db, &open_registration()).await;
+        Self::build(db, Some(smtp), None, None).await
     }
 
     /// App without a competition: the server in setup mode.
     pub async fn without_competition(db: SqlitePool) -> Self {
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
-        Self::build(db, mailer, None, None)
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build(db, smtp, None, None).await
     }
 
     /// App whose competition turns the jury registration off, as release
@@ -243,8 +264,8 @@ impl TestApp {
     pub async fn without_jury_registration(db: SqlitePool) -> Self {
         seed_db(&db, &open_registration()).await;
         set_jury_registration(&db, Some(false)).await;
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
-        Self::build(db, mailer, None, None)
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build(db, smtp, None, None).await
     }
 
     /// App showing the photos of `photos` on the info board: the
@@ -252,62 +273,63 @@ impl TestApp {
     pub async fn with_photos(db: SqlitePool, photos: PhotosSettings) -> Self {
         seed_db(&db, &open_registration()).await;
         set_photos(&db, Some(&photos)).await;
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
-        Self::build(db, mailer, None, None)
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build(db, smtp, None, None).await
     }
 
     /// App sending mails to a dedicated Mailpit container.
     pub async fn with_mailpit(db: SqlitePool) -> Self {
         seed_db(&db, &open_registration()).await;
         let mailpit = Mailpit::start().await;
-        let mailer = mailpit.mailer();
-        Self::build(db, mailer, Some(mailpit), None)
+        let smtp = mailpit.smtp();
+        Self::build(db, smtp, Some(mailpit), None).await
     }
 
     /// App started with a competition file whose id is `file_id`.
     pub async fn started_with_competition_file(db: SqlitePool, file_id: &str) -> Self {
         seed_db(&db, &open_registration()).await;
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
-        Self::build(db, mailer, None, Some(file_id))
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build(db, smtp, None, Some(file_id)).await
     }
 
     /// App without a `reload_db_token`: the token path of `reload_db` is off.
     pub async fn without_reload_token(db: SqlitePool) -> Self {
         seed_db(&db, &open_registration()).await;
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
-        Self::build_with(db, mailer, None, None, None, "")
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build_with(db, smtp, None, None, None, "").await
     }
 
     /// App whose database file (as far as the server knows) is `db.sqlite`
     /// in `dir`, so backups land there. The pool itself stays in memory.
     pub async fn with_db_dir(db: SqlitePool, dir: &Path) -> Self {
         seed_db(&db, &open_registration()).await;
-        let mailer = Mailer::from_url("smtp://127.0.0.1:1", FROM_ADDRESS).unwrap();
+        let smtp = smtp("smtp://127.0.0.1:1");
         let url = format!("sqlite://{}", dir.join("db.sqlite").display());
-        Self::build_with(db, mailer, None, None, Some(RELOAD_DB_TOKEN), &url)
+        Self::build_with(db, smtp, None, None, Some(RELOAD_DB_TOKEN), &url).await
     }
 
-    fn build(
+    async fn build(
         db: SqlitePool,
-        mailer: Mailer,
+        smtp: Option<SmtpSettings>,
         mailpit: Option<Mailpit>,
         competition_file_id: Option<&str>,
     ) -> Self {
         Self::build_with(
             db,
-            mailer,
+            smtp,
             mailpit,
             competition_file_id,
             Some(RELOAD_DB_TOKEN),
             "",
         )
+        .await
     }
 
     /// `competition_file_id` the id in the competition file the server
     /// started with, `reload_db_token` the system config's token.
-    fn build_with(
+    async fn build_with(
         db: SqlitePool,
-        mailer: Mailer,
+        smtp: Option<SmtpSettings>,
         mailpit: Option<Mailpit>,
         competition_file_id: Option<&str>,
         reload_db_token: Option<&str>,
@@ -331,13 +353,16 @@ impl TestApp {
             metrics_token: Some(METRICS_TOKEN.into()),
             competition_file_id: competition_file_id.map(Into::into),
         };
+        // What a start does with SMTP from the CLI, environment or file.
+        system_settings::apply_configured_smtp(&db, smtp.as_ref())
+            .await
+            .unwrap();
         let reloadable = ReloadableSqlite::new(db.clone(), db_url.to_string());
         let player_hub = PlayerHub::new(reloadable.clone());
         let photos = Photos::new().unwrap();
         let router = get_api_router(
             Arc::new(options),
-            reloadable,
-            Arc::new(mailer),
+            reloadable.clone(),
             jwt.clone(),
             player_hub.clone(),
             photos.clone(),

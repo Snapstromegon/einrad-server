@@ -40,9 +40,9 @@ pub struct RequestPasswordResetBody {
 #[instrument(skip(mailer))]
 #[axum::debug_handler]
 pub async fn request_password_reset(
-    Extension(mailer): Extension<Arc<Mailer>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
     Extension(db): Extension<ReloadableSqlite>,
+    mailer: Mailer,
     Json(body): Json<RequestPasswordResetBody>,
 ) -> Result<Json<RequestPasswordResetResponse>, HttpError> {
     let db = db.get().await.clone();

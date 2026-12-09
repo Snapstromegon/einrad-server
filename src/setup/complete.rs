@@ -22,8 +22,9 @@ use super::{Handover, SetupState};
 use crate::{
     admin_user,
     config::{CliArgs, ConfigFile, DEFAULT_CONFIG_PATH, Settings, non_blank},
-    mailer::Mailer,
-    seed, startup, system_settings,
+    mailer::{build_mailer, scrub},
+    seed, startup,
+    system_settings::{self, SmtpSettings},
     utils::check_password,
 };
 
@@ -124,6 +125,9 @@ struct Snapshot {
     smtp_server: Source,
     smtp_user: Source,
     smtp_password: Source,
+    /// Whether CLI, environment or file provide all of the SMTP settings, so
+    /// the stored ones and the wizard's input aren't used.
+    smtp_configured: bool,
     jwt_secret: Source,
     reload_db_token: Source,
     metrics_token: Source,
@@ -138,10 +142,15 @@ impl Snapshot {
         let admin = admin_user::system_admin_exists(&env.db)
             .await
             .map_err(|e| format!("Couldn't read the database: {e}"))?;
-        let stored_jwt = system_settings::get(&env.db)
+        let stored = system_settings::get(&env.db)
             .await
-            .map_err(|e| format!("Couldn't read the database: {e}"))?
-            .jwt_secret;
+            .map_err(|e| format!("Couldn't read the database: {e}"))?;
+        let stored_jwt = stored.jwt_secret.clone();
+        let stored_smtp = stored.smtp().is_some();
+        let smtp_in = |c: &Option<String>, f: &Option<String>| nb(c) || nb(f);
+        let smtp_configured = smtp_in(&cli.smtp_server, &file.smtp.server)
+            && smtp_in(&cli.smtp_username, &file.smtp.user)
+            && smtp_in(&cli.smtp_password, &file.smtp.password);
         let mut effective = cli.clone();
         if !nb(&cli.jwt_secret) && !nb(&file.auth.jwt_secret) {
             effective.jwt_secret = non_blank(stored_jwt);
@@ -156,7 +165,13 @@ impl Snapshot {
         for_file_check
             .jwt_secret
             .get_or_insert_with(|| "pending".to_string());
-        let needs_file = Settings::resolve(for_file_check, file.clone()).is_err();
+        // SMTP is optional now, so it can't tell an incomplete config any more.
+        // What a first run always lacked still does: no SMTP and no base_url in
+        // the file. Then the wizard still asks for the base_url and the tokens
+        // and writes the file (without [smtp], #472).
+        let file_exists = env.config_path.exists();
+        let first_run = !smtp_configured && file.server.base_url.is_none();
+        let needs_file = first_run || Settings::resolve(for_file_check, file.clone()).is_err();
         // With a complete system config the setup writes nothing, so what
         // is unset stays unset instead of "missing".
         let unneeded = |s: Source| {
@@ -168,14 +183,18 @@ impl Snapshot {
         };
         Ok(Self {
             needs_file,
-            file_exists: env.config_path.exists(),
+            file_exists,
             base_url: unneeded(Source::of(
                 cli.base_url.is_some(),
                 file.server.base_url.is_some(),
             )),
-            smtp_server: Source::of(nb(&cli.smtp_server), nb(&file.smtp.server)),
-            smtp_user: Source::of(nb(&cli.smtp_username), nb(&file.smtp.user)),
-            smtp_password: Source::of(nb(&cli.smtp_password), nb(&file.smtp.password)),
+            smtp_server: Source::of(nb(&cli.smtp_server), nb(&file.smtp.server) || stored_smtp),
+            smtp_user: Source::of(nb(&cli.smtp_username), nb(&file.smtp.user) || stored_smtp),
+            smtp_password: Source::of(
+                nb(&cli.smtp_password),
+                nb(&file.smtp.password) || stored_smtp,
+            ),
+            smtp_configured,
             jwt_secret,
             reload_db_token: unneeded(Source::of(
                 nb(&cli.reload_db_token),
@@ -331,48 +350,6 @@ pub async fn test_mail(env: &SetupEnv, input: TestMailInput) -> Result<(), Strin
     }
 }
 
-/// `text` without credentials, for responses and logs: the userinfo of any
-/// URL (`scheme://user:password@host` becomes `scheme://***@host`), and every
-/// non-empty one of `secrets`.
-fn scrub(text: &str, secrets: &[&str]) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("://") {
-        let (head, tail) = rest.split_at(at + 3);
-        out.push_str(head);
-        // The userinfo ends at the last `@` before the path or whitespace.
-        let authority_end = tail
-            .find(|c: char| c == '/' || c == '?' || c == '#' || c.is_whitespace())
-            .unwrap_or(tail.len());
-        match tail[..authority_end].rfind('@') {
-            Some(i) => {
-                out.push_str("***");
-                rest = &tail[i..];
-            }
-            None => rest = tail,
-        }
-    }
-    out.push_str(rest);
-    for secret in secrets.iter().filter(|s| !s.is_empty()) {
-        out = out.replace(secret, "***");
-    }
-    out
-}
-
-/// The mailer the server builds from these settings (the sender is the SMTP
-/// user), checked so that it can't panic. The errors carry no credentials.
-fn build_mailer(server: &str, user: &str, password: &str) -> Result<Mailer, String> {
-    user.parse::<lettre::message::Mailbox>().map_err(|_| {
-        "The SMTP user isn't an email address, which mails need as sender.".to_string()
-    })?;
-    Mailer::try_new(server, user, password, user).map_err(|e| {
-        scrub(
-            &format!("The SMTP server setting is invalid: {e}"),
-            &[password],
-        )
-    })
-}
-
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct AdminInput {
@@ -435,9 +412,6 @@ pub enum CompleteError {
 #[derive(Default)]
 struct ToWrite {
     base_url: Option<String>,
-    smtp_server: Option<String>,
-    smtp_user: Option<String>,
-    smtp_password: Option<String>,
     reload_db_token: Option<String>,
     metrics_token: Option<String>,
 }
@@ -498,10 +472,11 @@ fn render(w: &ToWrite) -> String {
     out.push_str(
         "\n[database]\n# url = \"sqlite://./db.sqlite?mode=rwc\"              # DATABASE_URL\n",
     );
-    out.push_str("\n[smtp]\n");
-    line(&mut out, "server", &w.smtp_server);
-    line(&mut out, "user", &w.smtp_user);
-    line(&mut out, "password", &w.smtp_password);
+    // The wizard keeps SMTP in the database's system settings (ADR 0028).
+    out.push_str(
+        "\n# [smtp]                                            # SMTP_SERVER, SMTP_USER, SMTP_PASSWORD\n\
+         # (kept in the database; set it here only to override the stored settings)\n",
+    );
     // The JWT secret lives in the database's system settings (ADR 0028).
     out.push_str(
         "\n[auth]\n# jwt_secret = \"…\"                                   # JWT_SECRET (kept in the database)\n",
@@ -560,11 +535,9 @@ fn write_new_file(path: &Path, content: &str) -> Result<(), WriteError> {
 /// setting, a present competition file, and the photos client.
 async fn preflight(settings: &Settings) -> Vec<String> {
     let mut errors = Vec::new();
-    if let Err(e) = build_mailer(
-        &settings.smtp_server,
-        &settings.smtp_username,
-        &settings.smtp_password,
-    ) {
+    if let Some(smtp) = settings.smtp()
+        && let Err(e) = build_mailer(&smtp.server, &smtp.user, &smtp.password)
+    {
         errors.push(format!("smtp: {e}"));
     }
     if let Some(path) = &settings.competition_file
@@ -572,7 +545,13 @@ async fn preflight(settings: &Settings) -> Vec<String> {
     {
         errors.push(format!(
             "competition: {}",
-            scrub(&e, &[&settings.smtp_password, &settings.jwt_secret])
+            scrub(
+                &e,
+                &[
+                    settings.smtp_password.as_deref().unwrap_or_default(),
+                    &settings.jwt_secret
+                ]
+            )
         ));
     }
     if let Err(e) = crate::photos::Photos::new() {
@@ -613,56 +592,15 @@ pub async fn complete(
         if input.metrics {
             errors.push("metrics: not needed, the system config is already complete".to_string());
         }
-        let smtp = &input.smtp;
-        if [&smtp.server, &smtp.user, &smtp.password]
-            .iter()
-            .any(|v| !v.trim().is_empty())
-        {
-            errors.push("smtp: not needed, the system config is already complete".to_string());
-        }
         resolved = Settings::resolve(cli.clone(), snap.file.clone()).ok();
     }
     if snap.needs_file {
-        let text = |value: &str| non_blank(Some(value.trim().to_string()));
         if snap.base_url.missing() {
             match input.base_url.trim().parse::<Url>() {
                 Ok(url) if matches!(url.scheme(), "http" | "https") && url.has_host() => {
                     write.base_url = Some(url.to_string());
                 }
                 _ => errors.push("base_url: needs an http(s) URL".to_string()),
-            }
-        }
-        for (missing, value, slot, name) in [
-            (
-                snap.smtp_server,
-                &input.smtp.server,
-                &mut write.smtp_server,
-                "smtp.server",
-            ),
-            (
-                snap.smtp_user,
-                &input.smtp.user,
-                &mut write.smtp_user,
-                "smtp.user",
-            ),
-            (
-                snap.smtp_password,
-                &input.smtp.password,
-                &mut write.smtp_password,
-                "smtp.password",
-            ),
-        ] {
-            if missing.missing() {
-                // The password keeps its spaces.
-                let v = if name == "smtp.password" {
-                    non_blank(Some(value.clone()))
-                } else {
-                    text(value)
-                };
-                match v {
-                    Some(v) => *slot = Some(v),
-                    None => errors.push(format!("{name}: is required")),
-                }
             }
         }
         if snap.reload_db_token.missing() {
@@ -672,6 +610,39 @@ pub async fn complete(
             write.metrics_token = Some(random_token());
         }
     }
+    // SMTP is optional: no input at all skips it. What is given goes to the
+    // database, unless CLI, environment or file already provide it.
+    let smtp_to_store = {
+        let i = &input.smtp;
+        let given = [&i.server, &i.user, &i.password].map(|v| !v.trim().is_empty());
+        if !given.contains(&true) {
+            None
+        } else if snap.smtp_configured {
+            errors.push(
+                "smtp: not needed, the CLI, the environment or the config file set it".to_string(),
+            );
+            None
+        } else if given.contains(&false) {
+            errors.push(
+                "smtp: server, user and password are needed together, or none to skip".to_string(),
+            );
+            None
+        } else {
+            // The password keeps its spaces.
+            let smtp = SmtpSettings {
+                server: i.server.trim().to_string(),
+                user: i.user.trim().to_string(),
+                password: i.password.clone(),
+            };
+            match build_mailer(&smtp.server, &smtp.user, &smtp.password) {
+                Ok(_) => Some(smtp),
+                Err(e) => {
+                    errors.push(format!("smtp: {e}"));
+                    None
+                }
+            }
+        }
+    };
     let mut admin = None;
     if snap.admin.missing() {
         let a = &input.admin;
@@ -771,6 +742,13 @@ pub async fn complete(
         info!("Stored a generated JWT secret in the system settings");
     }
 
+    if let Some(smtp) = &smtp_to_store {
+        system_settings::set_smtp(&env.db, Some(smtp))
+            .await
+            .map_err(|e| CompleteError::Failed(format!("Couldn't store the SMTP settings: {e}")))?;
+        info!("Stored the SMTP settings in the system settings");
+    }
+
     // 3. The admin. A failure leaves what the trigger rule already covers:
     // the next start (or status) shows only the admin as missing.
     let mut admin_id = None;
@@ -828,7 +806,10 @@ async fn hand_over(
         .map_err(|e| format!("Couldn't read the system settings: {e}"))?;
     let settings = Settings::resolve(cli, file)?;
     // Errors and warnings may quote settings; they must not show secrets.
-    let secrets = [settings.smtp_password.clone(), settings.jwt_secret.clone()];
+    let secrets = [
+        settings.smtp_password.clone().unwrap_or_default(),
+        settings.jwt_secret.clone(),
+    ];
     let clean = |text: &str| scrub(text, &[&secrets[0], &secrets[1]]);
     for warning in &settings.warnings {
         warn!("{}", clean(warning));

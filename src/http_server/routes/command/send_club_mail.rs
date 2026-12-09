@@ -34,10 +34,12 @@ use crate::{
 #[axum::debug_handler]
 pub async fn send_club_mail(
     Extension(db): Extension<ReloadableSqlite>,
-    Extension(mailer): Extension<Arc<Mailer>>,
     granted: Granted<permit::MailClubs>,
+    mailer: Mailer,
     Json(input): Json<ClubMailInput>,
 ) -> Result<Json<SentClubMail>, HttpError> {
+    // The extractor already refused without SMTP, so nothing is recorded as sent then.
+    let mailer = Arc::new(mailer);
     let db = db.get().await.clone();
     let features = Features::current(&db).await?;
     let prepared = club_mails::prepare(&db, &input, Access::of(&granted, features)).await?;

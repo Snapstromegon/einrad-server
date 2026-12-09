@@ -431,7 +431,8 @@ async fn completion_writes_the_config_and_creates_the_admin() {
         Some(43)
     );
     assert_ne!(Some(&jwt_secret), file.server.reload_db_token.as_ref());
-    assert_eq!(file.smtp.password.as_deref(), Some(SMTP_PASSWORD));
+    // SMTP goes to the database, not the file (#472).
+    assert!(file.smtp.password.is_none() && !content.contains(SMTP_PASSWORD));
 
     // A restart with the file and the stored secret starts normally.
     let loaded = ConfigFile::load(Some(&path)).unwrap();
@@ -501,7 +502,7 @@ async fn values_set_by_the_environment_are_not_written() {
     assert!(file.smtp.server.is_none(), "{content}");
     assert!(file.auth.jwt_secret.is_none(), "{content}");
     assert!(file.server.base_url.is_none(), "{content}");
-    assert_eq!(file.smtp.user.as_deref(), Some("cup@example.org"));
+    assert!(file.smtp.user.is_none(), "{content}");
     assert!(file.server.reload_db_token.is_some());
     assert!(!content.contains("jwt-from-env"));
 }

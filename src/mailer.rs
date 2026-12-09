@@ -1,7 +1,9 @@
+use crate::system_settings;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::header::ContentType,
     transport::smtp::authentication::Credentials,
 };
+use sqlx::SqlitePool;
 
 pub struct Mailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -135,4 +137,73 @@ pub enum MailError {
     /// The mail server couldn't be reached or refused the mail.
     #[error(transparent)]
     Smtp(#[from] lettre::transport::smtp::Error),
+}
+
+/// `text` without credentials, for responses and logs: the userinfo of any
+/// URL (`scheme://user:password@host` becomes `scheme://***@host`), and every
+/// non-empty one of `secrets`.
+pub(crate) fn scrub(text: &str, secrets: &[&str]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        // The userinfo ends at the last `@` before the path or whitespace.
+        let authority_end = tail
+            .find(|c: char| c == '/' || c == '?' || c == '#' || c.is_whitespace())
+            .unwrap_or(tail.len());
+        match tail[..authority_end].rfind('@') {
+            Some(i) => {
+                out.push_str("***");
+                rest = &tail[i..];
+            }
+            None => rest = tail,
+        }
+    }
+    out.push_str(rest);
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        out = out.replace(secret, "***");
+    }
+    out
+}
+
+/// The mailer the server builds from these settings (the sender is the SMTP
+/// user), checked so that it can't panic. The errors carry no credentials.
+pub(crate) fn build_mailer(server: &str, user: &str, password: &str) -> Result<Mailer, String> {
+    user.parse::<lettre::message::Mailbox>().map_err(|_| {
+        "The SMTP user isn't an email address, which mails need as sender.".to_string()
+    })?;
+    Mailer::try_new(server, user, password, user).map_err(|e| {
+        scrub(
+            &format!("The SMTP server setting is invalid: {e}"),
+            &[password],
+        )
+    })
+}
+
+/// No mail can be sent. The messages are German and carry no credentials.
+#[derive(Debug, thiserror::Error)]
+pub enum MailUnavailable {
+    /// No SMTP settings anywhere.
+    #[error("Der Mailversand ist nicht eingerichtet.")]
+    NotConfigured,
+    /// The settings can't be used or can't be read.
+    #[error("Der Mailversand ist nicht nutzbar: {0}")]
+    Broken(String),
+}
+
+/// A [`Mailer`] built from the SMTP settings stored in the database (#472),
+/// read at the time of the call, so saved settings apply without a restart and
+/// several instances sharing the database agree. Settings from the CLI,
+/// environment or config file are written there at startup.
+///
+/// # Errors
+/// [`MailUnavailable::NotConfigured`] if nothing is stored.
+pub async fn mailer_from_db(db: &SqlitePool) -> Result<Mailer, MailUnavailable> {
+    let smtp = system_settings::get(db)
+        .await
+        .map_err(|e| MailUnavailable::Broken(e.to_string()))?
+        .smtp()
+        .ok_or(MailUnavailable::NotConfigured)?;
+    build_mailer(&smtp.server, &smtp.user, &smtp.password).map_err(MailUnavailable::Broken)
 }

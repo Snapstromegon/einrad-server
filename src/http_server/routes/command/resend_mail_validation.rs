@@ -37,10 +37,10 @@ pub struct ResendMailValidationBody {}
 #[instrument(skip(mailer))]
 #[axum::debug_handler]
 pub async fn resend_mail_validation(
-    Extension(mailer): Extension<Arc<Mailer>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
     Extension(db): Extension<ReloadableSqlite>,
     auth: Auth,
+    mailer: Mailer,
     Json(_body): Json<ResendMailValidationBody>,
 ) -> Result<Json<ResendMailValidationResponse>, HttpError> {
     let db = db.get().await.clone();
