@@ -15,6 +15,7 @@ mod get_smtp_configured;
 pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
+mod get_system_settings;
 mod get_system_status;
 mod juryplan;
 mod list_acts;
@@ -70,6 +71,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(list_missing_songs::list_missing_songs))
         .routes(routes!(whoami::whoami))
         .routes(routes!(get_system_status::get_system_status))
+        .routes(routes!(get_system_settings::get_system_settings))
         .routes(routes!(list_riders::list_riders))
         .routes(routes!(list_pair_requests::list_pair_requests))
         .routes(routes!(list_club_acts::list_club_acts))

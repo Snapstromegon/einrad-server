@@ -695,7 +695,7 @@ async fn a_normal_start_without_a_token_file_is_fine() {
 async fn a_start_in_first_run_setup_still_writes_a_fresh_token_file() {
     let s = Server::start(CliArgs::default()).await;
     s.state
-        .announce(&einrad_server::setup::PendingReason::NoAdmin);
+        .announce(&einrad_server::setup::PendingReason::NoSystemAdmin);
     let content =
         std::fs::read_to_string(s.dir.0.join(einrad_server::setup::TOKEN_FILE_NAME)).unwrap();
     assert_eq!(content.trim(), s.state.token());

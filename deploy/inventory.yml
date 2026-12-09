@@ -4,7 +4,7 @@ all:
   children:
     preview:
       hosts:
-        einrad-server:
+        einrad-server.rack:
     production:
       hosts:
         uberspace:
@@ -13,8 +13,8 @@ all:
     # The reverse proxy in front of the preview.
     proxy:
       hosts:
-        caddy:
-    # GitHub Actions reaches einrad-server and caddy through it (ProxyJump).
+        caddy.rack:
+    # GitHub Actions reaches einrad-server and caddy.rack through it (ProxyJump).
     # Only bootstrap.yml uses it: define the alias `jump` in ~/.ssh/config.
     jumphost:
       hosts:

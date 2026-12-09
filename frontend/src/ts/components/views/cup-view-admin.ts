@@ -13,7 +13,13 @@ import {
 } from "../../contexts/systemStatus";
 import { type User as CurrentUser, userContext } from "../../contexts/user";
 import { type PairCandidate, unconfirmedPairs } from "../../pairs";
-import { ROLES, type Role, roleLock, roleNames, withRole } from "../../roles";
+import {
+  type Role,
+  offeredRoles,
+  roleLock,
+  roleNames,
+  withRole,
+} from "../../roles";
 import type { PickerOption } from "../elements/cup-rider-picker";
 import "../elements/cup-rider-picker.js";
 import { linkPartners } from "../elements/club/club-actions";
@@ -693,7 +699,7 @@ export default class CupViewAdmin extends LitElement {
     const competition = this.systemStatus?.competition;
     const rows = buildClubRows(data, this.checkIns);
     const issues = buildIssues(data, rows, competition);
-    const roleHeaders = ROLES.map(
+    const roleHeaders = offeredRoles.map(
       (role) => html`<th class="role">${roleNames[role]}</th>`,
     );
     return html`
@@ -754,6 +760,11 @@ export default class CupViewAdmin extends LitElement {
                                   >unverifiziert</span
                                 >`
                           }
+                          ${
+                            u.roles.includes("system_admin")
+                              ? html`<span class="chip">Systemadmin</span>`
+                              : nothing
+                          }
                         </span>
                       </td>
                       ${this.renderRoleCells(u)}
@@ -767,10 +778,14 @@ export default class CupViewAdmin extends LitElement {
     `;
   }
 
-  /** A checkbox per role; locked where `roleLock` says so. */
+  get isSystemAdmin() {
+    return this.currentUser?.roles.includes("system_admin") ?? false;
+  }
+
+  /** A checkbox per offered role; locked where `roleLock` says so. */
   renderRoleCells(user: schemas.User) {
-    return ROLES.map((role) => {
-      const lock = roleLock(user, role, this.currentUser?.id);
+    const lock = roleLock(user, this.isSystemAdmin);
+    return offeredRoles.map((role) => {
       return html`<td class="role">
         <input
           type="checkbox"

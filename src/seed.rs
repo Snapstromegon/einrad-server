@@ -1066,7 +1066,7 @@ pub async fn create(db: &sqlx::SqlitePool, file: &CompetitionFile) -> Result<(),
 }
 
 /// The competition the server starts with, or `None` for setup mode:
-/// without a competition the server starts as long as an admin exists, who
+/// without a competition the server starts as long as a system admin exists, who
 /// imports one in the admin UI. Without either it refuses to start, as
 /// nobody could import one.
 pub async fn startup_competition(db: &sqlx::SqlitePool) -> Result<Option<Competition>, String> {
@@ -1075,16 +1075,16 @@ pub async fn startup_competition(db: &sqlx::SqlitePool) -> Result<Option<Competi
     }
     let admins = sqlx::query_scalar!(
         r#"SELECT COUNT(*) as "count!: i64" FROM user_roles WHERE role = ?"#,
-        Role::Admin
+        Role::SystemAdmin
     )
     .fetch_one(db)
     .await
     .map_err(db_error)?;
     if admins == 0 {
         return Err(
-            "No competition in the database and no admin to import one. Pass a \
+            "No competition in the database and no system admin to import one. Pass a \
              competition file with --competition or COMPETITION (see competition.example.toml), \
-             or an admin with --admin, ADMIN or [admin] to start in setup mode and import the \
+             or a system admin with --admin, ADMIN or [admin] to start in setup mode and import the \
              competition in the admin UI."
                 .to_string(),
         );

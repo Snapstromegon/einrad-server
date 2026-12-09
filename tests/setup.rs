@@ -49,7 +49,7 @@ async fn add_admin(db: &sqlx::SqlitePool) {
         .execute(db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users")
+    sqlx::query("INSERT INTO user_roles (user_id, role) SELECT id, 'system_admin' FROM users")
         .execute(db)
         .await
         .unwrap();
@@ -142,7 +142,7 @@ async fn no_admin_starts_the_setup_even_with_a_complete_config() {
     let reason = pending_reason(&resolve(COMPLETE_CONFIG), &db)
         .await
         .unwrap();
-    assert_eq!(reason, Some(PendingReason::NoAdmin));
+    assert_eq!(reason, Some(PendingReason::NoSystemAdmin));
 }
 
 #[tokio::test]
@@ -152,7 +152,7 @@ async fn an_existing_competition_without_an_admin_starts_the_setup() {
     let reason = pending_reason(&resolve(COMPLETE_CONFIG), &db)
         .await
         .unwrap();
-    assert_eq!(reason, Some(PendingReason::NoAdmin));
+    assert_eq!(reason, Some(PendingReason::NoSystemAdmin));
 }
 
 #[tokio::test]

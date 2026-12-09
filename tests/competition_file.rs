@@ -286,7 +286,7 @@ async fn without_a_competition_an_admin_lets_the_server_start_in_setup_mode() {
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users")
+    sqlx::query("INSERT INTO user_roles (user_id, role) SELECT id, 'system_admin' FROM users")
         .execute(&db)
         .await
         .unwrap();

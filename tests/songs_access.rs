@@ -17,9 +17,15 @@ async fn app_with_files() -> (TestApp, Uuid, Uuid) {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let (act, version) = (Uuid::now_v7(), Uuid::now_v7());
     let data = app.data_path();
-    std::fs::write(data.join(format!("{act}.mp3")), BYTES).unwrap();
-    std::fs::write(data.join(format!("{act}.wav")), BYTES).unwrap();
-    std::fs::write(data.join(format!("{act}.{version}.normalized.mp3")), BYTES).unwrap();
+    std::fs::create_dir_all(data.join("songs/uploaded")).unwrap();
+    std::fs::create_dir_all(data.join("songs/normalized")).unwrap();
+    std::fs::write(data.join(format!("songs/uploaded/{act}.mp3")), BYTES).unwrap();
+    std::fs::write(data.join(format!("songs/uploaded/{act}.wav")), BYTES).unwrap();
+    std::fs::write(
+        data.join(format!("songs/normalized/{act}.{version}.normalized.mp3")),
+        BYTES,
+    )
+    .unwrap();
     std::fs::write(data.join(format!("{act}.toml")), "x = 1").unwrap();
     std::fs::create_dir_all(data.join("remap")).unwrap();
     std::fs::write(

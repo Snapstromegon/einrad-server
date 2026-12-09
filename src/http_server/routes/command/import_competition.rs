@@ -5,7 +5,7 @@ use serde::Serialize;
 use tracing::{info, instrument};
 use utoipa::ToSchema;
 
-use super::preview_competition_import::{CompetitionFileBody, parse};
+use super::preview_competition_import::{CompetitionFileBody, parse, require_system_in_setup};
 use crate::{
     competition::Competition,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
@@ -55,12 +55,13 @@ pub struct ImportCompetitionResponse {
 pub async fn import_competition(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
-    _: Granted<permit::ManageCompetition>,
+    auth: Granted<permit::ManageCompetition>,
     Json(body): Json<CompetitionFileBody>,
 ) -> Result<Json<ImportCompetitionResponse>, HttpError> {
     let file = parse(&body)?;
     let reloadable = db.clone();
     let db = db.get().await.clone();
+    require_system_in_setup(&db, &auth).await?;
     let report = seed::apply(&db, Some(&file), true)
         .await
         .map_err(HttpError::ErrorMessages)?;

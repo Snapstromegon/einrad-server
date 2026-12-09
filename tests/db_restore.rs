@@ -203,7 +203,7 @@ async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
         .execute(&mut conn)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')")
+    sqlx::query("INSERT INTO user_roles (user_id, role) VALUES (?, 'system_admin')")
         .bind(id)
         .execute(&mut conn)
         .await
@@ -319,7 +319,7 @@ async fn the_player_state_is_reset_after_a_restore() {
 }
 
 #[tokio::test]
-async fn only_admins_can_restore_check_and_manage_missing_songs() {
+async fn only_system_admins_can_restore_check_and_manage_missing_songs() {
     let dir = TempDir::new();
     let app = app(&dir).await;
     let admin = app.create_admin().await;
@@ -328,9 +328,10 @@ async fn only_admins_can_restore_check_and_manage_missing_songs() {
         app.create_user_with_roles("Max Müller", &["treasurer"])
             .await,
     );
+    let organizer = app.create_organizer().await;
     let act = ActId::new();
 
-    for cookie in [Some(treasurer.as_str()), None] {
+    for cookie in [Some(treasurer.as_str()), Some(organizer.as_str()), None] {
         let expected = if cookie.is_some() {
             StatusCode::FORBIDDEN
         } else {
@@ -410,7 +411,14 @@ async fn missing_songs_are_reported_and_missing_normalized_files_requeued() {
     let lost = app.add_single_act(&cookie, club, "Erika").await;
     let kept = app.add_single_act(&cookie, club, "Anna").await;
     set_song(&app, lost, &format!("{lost}.mp3"), "Verloren.mp3", None).await;
-    std::fs::write(app.data_path().join(format!("{kept}.mp3")), b"song").unwrap();
+    std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
+    std::fs::write(
+        app.data_path()
+            .join("songs/uploaded")
+            .join(format!("{kept}.mp3")),
+        b"song",
+    )
+    .unwrap();
     set_song(
         &app,
         kept,

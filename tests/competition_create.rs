@@ -61,7 +61,7 @@ async fn in_setup_mode_creating_makes_the_competition_and_leaves_setup_mode() {
 }
 
 #[tokio::test]
-async fn only_admins_create() {
+async fn only_system_admins_create() {
     let (app, _) = setup_app().await;
     for roles in [&["jury_lead"][..], &["treasurer"], &[]] {
         let user = app
@@ -70,6 +70,11 @@ async fn only_admins_create() {
         let response = create(&app, &app.cookie_for(user), body()).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN);
     }
+    let organizer = app.create_organizer().await;
+    assert_eq!(
+        create(&app, &organizer, body()).await.status,
+        StatusCode::FORBIDDEN
+    );
     let response = app
         .post("/api/command/create_competition", body(), None)
         .await;

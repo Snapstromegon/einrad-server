@@ -101,7 +101,7 @@ impl Harness {
     async fn admins(&self) -> Vec<(String, String, bool)> {
         sqlx::query_as(
             "SELECT users.email, users.password, users.email_verified FROM users \
-             JOIN user_roles ON user_roles.user_id = users.id WHERE role = 'admin'",
+             JOIN user_roles ON user_roles.user_id = users.id WHERE role = 'system_admin'",
         )
         .fetch_all(&self.db)
         .await
@@ -823,7 +823,11 @@ async fn an_admin_from_the_config_is_inserted_even_without_the_rest() {
     .await
     .unwrap();
     assert!(inserted);
-    assert!(einrad_server::admin_user::admin_exists(&db).await.unwrap());
+    assert!(
+        einrad_server::admin_user::system_admin_exists(&db)
+            .await
+            .unwrap()
+    );
     let again = einrad_server::admin_user::insert_admin_user(
         &db,
         "Erika Beispiel",

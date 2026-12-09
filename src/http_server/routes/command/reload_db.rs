@@ -36,7 +36,8 @@ pub struct Upload {}
 
 /// Reload the database from disk, e.g. after `seed_demo` replaced it.
 ///
-/// Needs a login and the permission to manage users or the reload token.
+/// Needs a login and the system permission (Systemadmin), or a login and the
+/// reload token.
 #[utoipa::path(
     post,
     tags=["command", "club"],
@@ -54,18 +55,18 @@ pub async fn reload_db(
     Extension(db): Extension<ReloadableSqlite>,
     // A login is needed even with the token.
     _: Auth,
-    user_manager: Option<Granted<permit::ManageUsers>>,
+    system_admin: Option<Granted<permit::ManageSystem>>,
     Query(query): Query<ReloadDBQuery>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
 ) -> Result<Json<ReloadDBResponse>, HttpError> {
-    // Without a configured token, only admins can reload.
+    // Without a configured token, only the Systemadmin can reload.
     let token_matches = http_options.reload_db_token.as_ref().is_some_and(|token| {
         query
             .token
             .as_deref()
             .is_some_and(|given| constant_time_eq(given.as_bytes(), token.as_bytes()))
     });
-    if user_manager.is_none() && !token_matches {
+    if system_admin.is_none() && !token_matches {
         return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
     }
 

@@ -106,7 +106,7 @@ The system is designed to follow the German concept for joint competitions.
   background; the music players use it and can fall back to the original.
   Without ffmpeg the copies fail and the originals are played. Songs that have
   no copy yet are normalized when the server starts. A song ffmpeg can't read
-  at all is marked `invalid` (clubs and admins see a warning; the club has to
+  at all is marked `invalid` (clubs and the organizer team see a warning; the club has to
   upload another file), one that only fails to encode `failed` (the original
   plays). Uploads that are empty or don't start like an mp3 are refused
   right away.
@@ -145,7 +145,7 @@ without either, the server runs but can't send mails. There are no built-in secr
 (ADR 0028, a column of the single-row `system_settings` table): a configured value updates it, and without one the stored value is
 used. The first-run setup generates one if there is none. `reload_db_token`
 (`RELOAD_DB_TOKEN`) and `metrics_token` (`METRICS_TOKEN`) are optional: without them the token
-path of `reload_db` and `GET /metrics` are off (a logged-in admin can still
+path of `reload_db` and `GET /metrics` are off (a logged-in Systemadmin can still
 reload).
 
 The competition comes from a separate competition file, read from
@@ -194,18 +194,18 @@ the competition file only an import:
   There the jury lead registers each judge for a heat's Vorlauf or a final,
   or drops the registration. A file that doesn't change anything replaces
   nothing, so leaving the flag set doesn't drop the planning on every start.
-- "Wettkampf bearbeiten" in the admin UI ("Wettkampf", Admin only) changes the
+- "Wettkampf bearbeiten" in the admin UI ("Wettkampf", Organizer) changes the
   competition while the server runs, also while the registration is open:
   dates and deadlines, fees, payment details, jury rules, photos and
   features. It validates like the competition file and applies right away;
   the id never changes, the determining day not once categories exist.
-- The admin UI imports a competition file too ("Wettkampf", Admin only):
-  without a competition directly, over an existing one like
+- The admin UI imports a competition file too ("Wettkampf"):
+  without a competition directly (Systemadmin only), over an existing one (Organizer) like
   `--replace-competition`, after a preview of what it replaces and drops and a
   confirmation. Dropped judge registrations go on the unmapped list of the
   judges screen, the preview and the result count them. The new settings
   apply without a restart.
-- The export ("Wettkampf", Admin only) downloads the competition as a
+- The export ("Wettkampf", Organizer) downloads the competition as a
   competition file that the import and `--competition` take unchanged, e.g. to
   save a test instance's settings: the settings with the id, the features it
   sets, the photos with their password (share the file only in trusted
@@ -214,9 +214,9 @@ the competition file only an import:
   from the defaults) and the timeplan. Nothing clubs entered, no bookings, fee
   waivers, users, act order, progress, placements or jury plan.
 - **Setup mode:** without a competition in the database and without a
-  competition file, the server starts anyway if there is an admin (`[admin]`
-  / `ADMIN`, or one in the database). Admins see the import, everyone else a
-  "noch nicht eröffnet" page. Without an admin it refuses to start, as nobody
+  competition file, the server starts anyway if there is a Systemadmin (`[admin]`
+  / `ADMIN`, or one in the database). Systemadmins see the import, everyone else a
+  "noch nicht eröffnet" page. Without a Systemadmin it refuses to start, as nobody
   could import.
 
 Features that are still being refined are competition settings
@@ -241,7 +241,7 @@ The database migrations only create the schema and don't insert any data.
    competition, the categories, the finals and the timeplan.
 2. Start with a fresh database (archive the old `db.sqlite`).
 3. Start the server. It migrates the database and creates the competition from
-   the competition file. Or start it without one (setup mode, with an admin)
+   the competition file. Or start it without one (setup mode, with a Systemadmin)
    and import the file under "Wettkampf" in the admin UI.
 
 The migrations of the 2024–2026 seasons were squashed into one baseline
@@ -251,13 +251,14 @@ database created by those migrations can't be migrated with the baseline.
 ## Roles
 
 The organizer team works with roles ([ADR 0003](docs/adr/0003-fixed-roles-for-the-organizer-side.md)).
-A user can hold several; Admins grant them in the users table of the admin
-overview (`/admin`). The first Admin comes from the `ADMIN` setting. Roles
+A user can hold several; Organizers grant them (not Systemadmin) in the users table of the admin
+overview (`/admin`); Systemadmins grant Systemadmin in the users table of the System view (`/admin-system`). The first Systemadmin comes from the `ADMIN` setting or the first-run setup ([ADR 0031](docs/adr/0031-system-admin-on-top-of-the-fixed-organizer-roles.md)). Roles
 never open another club's registration: that stays with the club contact.
 
 | Role | Can |
 |---|---|
-| Admin | Everything, including granting roles |
+| Veranstalter (`organizer`) | Everything about the competition, including granting roles, but nothing only for the system |
+| Systemadmin (`system_admin`) | Everything, including what is only for the system: creating or importing the first competition, backups and reloading the database, the System view. Only a Systemadmin grants or takes this role; the last one stays |
 | Juryleitung | Jury units, judges, the jury plan, finals placements, the medals, the moderation screen |
 | Kasse | Payments, with the clubs, their contacts and riders |
 | Check-in | The check-in desk with birthdates and club balances, the medals |
@@ -293,7 +294,7 @@ The music control (Musiksteuerung role) can play the current act's song itself, 
 player on another device: the web player at `/player` (any browser, e.g. a
 laptop at the sound desk) or the server player, which plays on the server's own
 sound card. Players and the music control talk over a websocket
-(`/api/ws/player`); both need a login with the Musiksteuerung (or Admin) role.
+(`/api/ws/player`); both need a login with the Musiksteuerung (or Veranstalter) role.
 "Weiter" in the timeplan cues the
 next song on the active player but never starts it. The act timer starts with
 the act's music, not with "Weiter" (acts without music: with "Weiter"), and the
@@ -328,7 +329,7 @@ Event day setup:
    `INSECURE_COOKIES=true`, otherwise the login cookie is `Secure` and the
    browsers drop it.
 4. After the event, upload the database with `make sync-up` and make the
-   online server load it: log in as an admin and call `POST /api/command/reload_db`,
+   online server load it: log in as a Systemadmin and call `POST /api/command/reload_db`,
    or, if `RELOAD_DB_TOKEN` is set, as any logged-in user with
    `POST /api/command/reload_db?token=<RELOAD_DB_TOKEN>`.
 
@@ -340,7 +341,7 @@ Event day setup:
   timeplan entry it shows the entry's name and the clock, with photos unless
   the entry turns them off ("Fotos" in the admin timeplan).
 - **Internal timeplan entries** ("intern" in the admin timeplan): custom
-  entries only the organizer team sees, e.g. a jury meeting. Admin,
+  entries only the organizer team sees, e.g. a jury meeting. Veranstalter, Systemadmin,
   Juryleitung, Moderation and Musiksteuerung see them, marked "intern";
   everyone else, and always the info board, the startlist and its CSV, get a
   „Pause“ of the same length instead.
@@ -354,7 +355,7 @@ Event day setup:
   Kür auf dem Info-Board") and can hide it from the info board until the
   server restarts or the source changes.
 - **Moderation screen** (`/admin-moderation`, Moderation, Musiksteuerung,
-  Juryleitung or Admin role): the clock, the delay
+  Juryleitung, Veranstalter or Systemadmin role): the clock, the delay
   as a big timer, the current act with its riders, description and progress
   (the act time from the music start, and the song's waveform while it plays),
   what comes next, and the timeplan. It has no controls.
@@ -415,7 +416,7 @@ make prune-previews PR=12   # or KEEP=[12,14]: removes PR previews
 
 The hosts in [`deploy/inventory.yml`](deploy/inventory.yml) are SSH host
 aliases: the user, host name and key come from your `~/.ssh/config`. The
-preview logs in to `einrad-server` and `caddy` as `deploy` (see
+preview logs in to `einrad-server.rack` and `caddy.rack` as `deploy` (see
 [The deploy user](#the-deploy-user)) and needs `sudo` there.
 `ANSIBLE_ARGS="--check --diff"` shows what would change.
 
@@ -602,7 +603,7 @@ parallel deploys never edit the same file. The task files in
     caddy_site_content: |
       mail.einrad-server.home.hoeser.dev {
       	import authelia
-      	reverse_proxy "http://einrad-server:8025"
+      	reverse_proxy "http://einrad-server.rack:8025"
       }
 ```
 
@@ -626,7 +627,7 @@ idempotent and
   The mails are in the Docker volume `mailpit`; beyond 5000 the oldest go.
 - writes the site file `/etc/caddy/sites/mail.caddy` on `caddy` (see
   [Caddy site files](#caddy-site-files)), which puts `import authelia` in
-  front of `einrad-server:8025`.
+  front of `einrad-server.rack:8025`.
 
 The image is the `FROM` line of
 [`deploy/mailpit/Dockerfile`](deploy/mailpit/Dockerfile), which only exists
@@ -743,7 +744,7 @@ migrations against an empty database:
   preview removes the token from the env file.
 - **Not behind Authelia:** like every preview, the site is served by caddy
   without Authelia, so for now the token is the only protection of the clean
-  instance's wizard: whoever knows it can create its admin. Anything the
+  instance's wizard: whoever knows it can create its Systemadmin. Anything the
   testers enter there lands on a public URL, so use no real data.
 
 [`deploy/preview-prune.yml`](deploy/preview-prune.yml) removes previews,
@@ -834,15 +835,15 @@ your own, to deploy the preview by hand); they replace `deploy`'s
 
 - **Jumphost** (inventory group `jumphost`): the host `jump` is an alias you
   define in your `~/.ssh/config`; its real name stays out of the repository.
-  `deploy` gets no shell, and its keys may only forward to `einrad-server:22`
-  and `caddy:22` (`restrict,port-forwarding,permitopen=…`), which is all
+  `deploy` gets no shell, and its keys may only forward to `einrad-server.rack:22`
+  and `caddy.rack:22` (`restrict,port-forwarding,permitopen=…`), which is all
   `ProxyJump` needs. The jumphost resolves these names, so clients must jump
   to exactly them. If sshd doesn't allow `deploy` TCP forwarding, a
   `Match User deploy` block at the end of `/etc/ssh/sshd_config` does; if
   `AllowUsers`, `AllowGroups`, `DenyUsers`, `DenyGroups` or
   `DisableForwarding` lock it out, the playbook stops and you fix that by
   hand.
-- **`einrad-server` and `caddy`:** `deploy` with the keys and passwordless
+- **`einrad-server.rack` and `caddy.rack`:** `deploy` with the keys and passwordless
   `sudo` (`/etc/sudoers.d/deploy`, checked with `visudo`).
 
 On `einrad-server`, the services run as `deploy` from its home directory:
@@ -874,12 +875,12 @@ deploy/setup-wizard.sh
    own public key too.
 3. **Jumphost and host keys:** asks for the jumphost's host name and port and
    scans the host keys of the jumphost (named `jump`, the `HostKeyAlias`) and
-   of `einrad-server` and `caddy` (at the `HostName` your `~/.ssh/config`
+   of `einrad-server.rack` and `caddy.rack` (at the `HostName` your `~/.ssh/config`
    gives them), for you to compare.
 4. **GitHub:** creates the environment `home` (no reviewers) and sets its
    secrets, asking before it replaces one.
-5. **Check:** logs in like CI, as `deploy` through `jump` to `einrad-server`
-   and `caddy`, without your `~/.ssh/config`.
+5. **Check:** logs in like CI, as `deploy` through `jump` to `einrad-server.rack`
+   and `caddy.rack`, without your `~/.ssh/config`.
 6. **Authelia:** how to check that `access_control` covers
    `mail.einrad-server.home.hoeser.dev`, and the rule to add if not.
 7. **Cleanup:** deletes the new private key; CI has it in `HOME_SSH_KEY`.
@@ -900,13 +901,13 @@ It needs these secrets in the `production` environment:
 - `UBERSPACE_KNOWN_HOSTS`: the host's line from `ssh-keyscan <host>`.
 
 GitHub's runners reach the preview's hosts through the jumphost
-(`ProxyJump jump`, to exactly `einrad-server` and `caddy`), with these
+(`ProxyJump jump`, to exactly `einrad-server.rack` and `caddy.rack`), with these
 secrets in the `home` environment, which the
 [setup wizard](#the-setup-wizard) sets:
 
 - `HOME_SSH_KEY`: the private key of `deploy`.
 - `HOME_KNOWN_HOSTS`: host keys of `jump` (the jumphost, looked up with
-  `HostKeyAlias jump`), `einrad-server` and `caddy`.
+  `HostKeyAlias jump`), `einrad-server.rack` and `caddy.rack`.
 - `HOME_JUMPHOST`, `HOME_JUMPHOST_PORT`: the jumphost's host name and SSH
   port, as reachable from the internet.
 
@@ -916,7 +917,7 @@ secrets in the `home` environment, which the
 
 Workflows set up SSH with the
 [`home-ssh`](.github/actions/home-ssh/action.yml) action, after which `ssh
-einrad-server`, `ssh caddy` and Ansible with `deploy/inventory.yml` work.
+einrad-server`, `ssh caddy.rack` and Ansible with `deploy/inventory.yml` work.
 [`check-home-ssh.yml`](.github/workflows/check-home-ssh.yml) (Actions → Check
 home SSH → Run workflow) checks the secrets: it connects to both hosts as
 `deploy` and runs `sudo`. [`preview.yml`](.github/workflows/preview.yml)

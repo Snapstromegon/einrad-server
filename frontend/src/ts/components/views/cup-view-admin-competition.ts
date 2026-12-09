@@ -8,6 +8,8 @@ import {
   type SystemStatus,
   systemStatusContext,
 } from "../../contexts/systemStatus";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import "../elements/cup-competition-create.js";
 import "../elements/cup-competition-form.js";
@@ -56,6 +58,9 @@ export default class CupViewAdminCompetition extends LitElement {
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
+  @consume({ context: userContext, subscribe: true })
+  user: User | null = null;
+
   /** Setup mode: which way to a competition shows. */
   @state() private setupChoice: "import" | "create" = "import";
   @state() private busy = false;
@@ -95,7 +100,11 @@ export default class CupViewAdminCompetition extends LitElement {
                   >
                 </div>
               </section>`
-          : html`<div class="info-banner" role="status">
+          : !can(this.user, "manage_system")
+            ? html`<div class="info-banner" role="status">
+                Noch nicht eröffnet: Ein Systemadmin muss den Wettkampf anlegen.
+              </div>`
+            : html`<div class="info-banner" role="status">
               Noch kein Wettkampf: Die Anmeldung ist geschlossen, bis du eine
               Wettkampfdatei importierst oder einen Wettkampf neu anlegst.
             </div>
@@ -119,12 +128,14 @@ export default class CupViewAdminCompetition extends LitElement {
             </div>`
       }
       ${
-        !competition && this.setupChoice === "create"
-          ? html`<section>
+        !competition && !can(this.user, "manage_system")
+          ? nothing
+          : !competition && this.setupChoice === "create"
+            ? html`<section>
               <h2>Wettkampf neu anlegen</h2>
               <cup-competition-create></cup-competition-create>
             </section>`
-          : this.renderImportSection(competition)
+            : this.renderImportSection(competition)
       }
     </div>`;
   }
