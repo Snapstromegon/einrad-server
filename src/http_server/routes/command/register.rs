@@ -16,7 +16,7 @@ use crate::{
     competition::Competition,
     http_server::{ClientError, HttpError, HttpServerOptions},
     jwt::JWTConfig,
-    mailer::MailHandle,
+    mailer::Mailer,
     reloadable_sqlite::ReloadableSqlite,
     system_status::Capabilities,
     templates::VerifyMail,
@@ -65,9 +65,9 @@ pub async fn register(
     cookies: CookieJar,
     capabilities: Capabilities,
     Extension(db): Extension<ReloadableSqlite>,
-    Extension(mailer): Extension<Arc<MailHandle>>,
     Extension(jwt_config): Extension<Arc<JWTConfig>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
+    mailer: Mailer,
     Json(body): Json<RegisterBody>,
 ) -> Result<(CookieJar, Json<RegisterResponse>), HttpError> {
     if !capabilities.can_register {
@@ -115,8 +115,6 @@ pub async fn register(
 
     let event_name = Competition::event_name(&db).await?;
     mailer
-        .mailer()
-        .await?
         .send_text(
             &body.email,
             &format!("{event_name} - Email bestätigen"),

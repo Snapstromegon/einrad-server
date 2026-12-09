@@ -1,12 +1,7 @@
-use std::sync::Arc;
-
-use axum::{Extension, Json};
+use axum::Json;
 use tracing::instrument;
 
-use crate::{
-    http_server::{ClientError, HttpError},
-    mailer::MailHandle,
-};
+use crate::http_server::{ClientError, HttpError, extractor::mail::MailConfigured};
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct SmtpConfigured {
@@ -26,11 +21,9 @@ pub struct SmtpConfigured {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(mailer))]
+#[instrument]
 pub async fn get_smtp_configured(
-    Extension(mailer): Extension<Arc<MailHandle>>,
+    MailConfigured(configured): MailConfigured,
 ) -> Result<Json<SmtpConfigured>, HttpError> {
-    Ok(Json(SmtpConfigured {
-        configured: mailer.effective().await?.is_some(),
-    }))
+    Ok(Json(SmtpConfigured { configured }))
 }
