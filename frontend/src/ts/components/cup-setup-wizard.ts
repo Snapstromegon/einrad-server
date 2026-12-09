@@ -12,6 +12,7 @@ import {
   isInsecureBaseUrl,
   serverErrors,
   stepViews,
+  smtpMode,
   submitLabel,
   validateForm,
   type ConflictBody,
@@ -613,8 +614,9 @@ export class CupSetupWizard extends LitElement {
     </fieldset>`;
   }
 
-  private renderTest(views: ReturnType<typeof stepViews>) {
-    if (!views.testMail.needed) return nothing;
+  private renderTest(views: ReturnType<typeof stepViews>, status: SetupStatus) {
+    // The endpoint needs all three fields, so only a filled form can be tested.
+    if (smtpMode(status, this.form) !== "full") return nothing;
     if (!views.testMail.available) {
       return html`<p class="hint">${views.testMail.reason}</p>`;
     }
@@ -653,13 +655,18 @@ export class CupSetupWizard extends LitElement {
   private renderSmtp(status: SetupStatus, views: ReturnType<typeof stepViews>) {
     const s = views.smtp;
     return html`<fieldset>
-      <legend>SMTP (Mailversand)</legend>
+      <legend>SMTP (Mailversand, optional)</legend>
       ${
         status.steps.smtp.state === "missing"
           ? html`${s.server.editable ? this.renderInput("smtp.server", "SMTP-Server (Host oder smtp://- bzw. smtps://-Adresse)", "text", "off", this.form.smtp.server) : this.renderFixed("SMTP-Server", s.server)}
             ${s.user.editable ? this.renderInput("smtp.user", "SMTP-Benutzer (E-Mail-Adresse, zugleich Absender)", "text", "off", this.form.smtp.user) : this.renderFixed("SMTP-Benutzer", s.user)}
             ${s.password.editable ? this.renderInput("smtp.password", "SMTP-Passwort", "password", "new-password", this.form.smtp.password) : this.renderFixed("SMTP-Passwort", s.password)}
-            ${this.renderTest(views)}`
+            <p class="hint">Alle drei Felder leer lassen, um den Mailversand zu überspringen.</p>
+            <p class="box" role="note">
+              Ohne SMTP-Angaben ist der Mailversand aus: Passwort zurücksetzen,
+              Vereinsmails und weitere Mail-Funktionen sind ausgeblendet.
+            </p>
+            ${this.renderTest(views, status)}`
           : html`<p>${this.labelOf(views, "smtp")}</p>`
       }
     </fieldset>`;
@@ -755,8 +762,9 @@ export class CupSetupWizard extends LitElement {
   private renderForm(status: SetupStatus) {
     const views = stepViews(status);
     const saving = this.phase === "saving";
+    const mode = smtpMode(status, this.form);
     const label = submitLabel({
-      smtpMissing: views.testMail.needed,
+      smtp: mode,
       test: this.test,
     });
     return html`<h2 tabindex="-1" data-focus>Server einrichten</h2>
@@ -767,7 +775,7 @@ export class CupSetupWizard extends LitElement {
         ${this.renderBaseUrl(status, views)} ${this.renderSmtp(status, views)}
         ${this.renderSecrets(views)} ${this.renderAdmin(status, views)}
         ${
-          views.testMail.needed && this.test !== "ok"
+          mode === "full" && this.test !== "ok"
             ? html`<p class="hint">
                 ${this.test === "failed" ? "Die Testmail ist fehlgeschlagen." : "Die SMTP-Angaben wurden noch nicht mit einer Testmail geprüft."}
               </p>`
