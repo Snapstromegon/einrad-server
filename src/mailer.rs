@@ -1,11 +1,9 @@
-use crate::{
-    reloadable_sqlite::ReloadableSqlite,
-    system_settings::{self, SmtpSettings},
-};
+use crate::system_settings;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::header::ContentType,
     transport::smtp::authentication::Credentials,
 };
+use sqlx::SqlitePool;
 
 pub struct Mailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -183,16 +181,6 @@ pub(crate) fn build_mailer(server: &str, user: &str, password: &str) -> Result<M
     })
 }
 
-/// Hands out a [`Mailer`] built from the SMTP settings in use at the time of
-/// the call: the CLI/environment/config ones, else the stored ones (#472).
-/// It keeps no mailer, so saved settings apply without a restart and several
-/// instances sharing the database agree.
-#[derive(Clone)]
-pub struct MailHandle {
-    db: ReloadableSqlite,
-    configured: Option<SmtpSettings>,
-}
-
 /// No mail can be sent. The messages are German and carry no credentials.
 #[derive(Debug, thiserror::Error)]
 pub enum MailUnavailable {
@@ -204,32 +192,18 @@ pub enum MailUnavailable {
     Broken(String),
 }
 
-impl MailHandle {
-    /// `configured` are the SMTP settings from the CLI, environment or file.
-    #[must_use]
-    pub fn new(db: ReloadableSqlite, configured: Option<SmtpSettings>) -> Self {
-        Self { db, configured }
-    }
-
-    /// The SMTP settings in use right now, if any.
-    ///
-    /// # Errors
-    /// If the database can't be read.
-    pub async fn effective(&self) -> sqlx::Result<Option<SmtpSettings>> {
-        let db = self.db.get().await.clone();
-        system_settings::effective_smtp(&db, self.configured.as_ref()).await
-    }
-
-    /// A mailer for the settings in use.
-    ///
-    /// # Errors
-    /// [`MailUnavailable::NotConfigured`] if nothing is set.
-    pub async fn mailer(&self) -> Result<Mailer, MailUnavailable> {
-        let smtp = self
-            .effective()
-            .await
-            .map_err(|e| MailUnavailable::Broken(e.to_string()))?
-            .ok_or(MailUnavailable::NotConfigured)?;
-        build_mailer(&smtp.server, &smtp.user, &smtp.password).map_err(MailUnavailable::Broken)
-    }
+/// A [`Mailer`] built from the SMTP settings stored in the database (#472),
+/// read at the time of the call, so saved settings apply without a restart and
+/// several instances sharing the database agree. Settings from the CLI,
+/// environment or config file are written there at startup.
+///
+/// # Errors
+/// [`MailUnavailable::NotConfigured`] if nothing is stored.
+pub async fn mailer_from_db(db: &SqlitePool) -> Result<Mailer, MailUnavailable> {
+    let smtp = system_settings::get(db)
+        .await
+        .map_err(|e| MailUnavailable::Broken(e.to_string()))?
+        .smtp()
+        .ok_or(MailUnavailable::NotConfigured)?;
+    build_mailer(&smtp.server, &smtp.user, &smtp.password).map_err(MailUnavailable::Broken)
 }

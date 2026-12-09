@@ -7,7 +7,7 @@ mod common;
 use common::{TestApp, in_memory_migrated};
 use einrad_server::{
     config::{CliArgs, ConfigFile},
-    mailer::{MailHandle, MailUnavailable},
+    mailer::{MailUnavailable, mailer_from_db},
     reloadable_sqlite::ReloadableSqlite,
     system_settings::{self, SmtpSettings},
 };
@@ -184,65 +184,49 @@ async fn the_debug_output_hides_the_smtp_password() {
 }
 
 #[tokio::test]
-async fn configured_smtp_beats_stored_beats_unset() {
+async fn configured_smtp_updates_the_stored_settings_and_nothing_configured_keeps_them() {
     let db = in_memory_migrated().await;
-    let configured = smtp("smtp.config.example", "from-config");
-    // Unset.
-    assert_eq!(
-        system_settings::effective_smtp(&db, None).await.unwrap(),
-        None
-    );
-    // Stored.
-    let stored = smtp("smtp.stored.example", "from-db");
-    system_settings::set_smtp(&db, Some(&stored)).await.unwrap();
-    assert_eq!(
-        system_settings::effective_smtp(&db, None).await.unwrap(),
-        Some(stored.clone())
-    );
-    // Configured wins, and nothing is copied into the database.
-    assert_eq!(
-        system_settings::effective_smtp(&db, Some(&configured))
-            .await
-            .unwrap(),
-        Some(configured)
-    );
-    assert_eq!(
-        system_settings::get(&db).await.unwrap().smtp(),
-        Some(stored)
-    );
+    let stored = |db| async move { system_settings::get(&db).await.unwrap().smtp() };
+    // Nothing configured, nothing stored.
+    system_settings::apply_configured_smtp(&db, None)
+        .await
+        .unwrap();
+    assert_eq!(stored(db.clone()).await, None);
+    // Configured settings are written to the database.
+    let first = smtp("smtp.config.example", "from-config");
+    system_settings::apply_configured_smtp(&db, Some(&first))
+        .await
+        .unwrap();
+    assert_eq!(stored(db.clone()).await, Some(first.clone()));
+    // A changed configured value replaces the stored one.
+    let second = smtp("smtp.other.example", "changed");
+    system_settings::apply_configured_smtp(&db, Some(&second))
+        .await
+        .unwrap();
+    assert_eq!(stored(db.clone()).await, Some(second.clone()));
+    // Removing it from the config later keeps what was in use.
+    system_settings::apply_configured_smtp(&db, None)
+        .await
+        .unwrap();
+    assert_eq!(stored(db).await, Some(second));
 }
 
 #[tokio::test]
-async fn the_mail_handle_follows_the_stored_settings_without_a_restart() {
+async fn mails_follow_the_stored_settings_without_a_restart() {
     let db = in_memory_migrated().await;
-    let handle = MailHandle::new(ReloadableSqlite::new(db.clone(), String::new()), None);
     assert!(matches!(
-        handle.mailer().await,
+        mailer_from_db(&db).await,
         Err(MailUnavailable::NotConfigured)
     ));
     system_settings::set_smtp(&db, Some(&smtp("smtp://127.0.0.1:1", "x")))
         .await
         .unwrap();
-    assert!(handle.mailer().await.is_ok());
+    assert!(mailer_from_db(&db).await.is_ok());
     system_settings::set_smtp(&db, None).await.unwrap();
     assert!(matches!(
-        handle.mailer().await,
+        mailer_from_db(&db).await,
         Err(MailUnavailable::NotConfigured)
     ));
-}
-
-#[tokio::test]
-async fn the_mail_handle_prefers_the_configured_settings() {
-    let db = in_memory_migrated().await;
-    system_settings::set_smtp(&db, Some(&smtp("smtp.stored.example", "db")))
-        .await
-        .unwrap();
-    let configured = smtp("smtp.config.example", "cfg");
-    let handle = MailHandle::new(
-        ReloadableSqlite::new(db, String::new()),
-        Some(configured.clone()),
-    );
-    assert_eq!(handle.effective().await.unwrap(), Some(configured));
 }
 
 #[tokio::test]
@@ -287,15 +271,13 @@ async fn a_mail_without_smtp_fails_with_a_clear_message_and_no_secret() {
 }
 
 mod extractors {
-    use std::sync::Arc;
-
     use axum::{
         Extension, Router,
         body::Body,
         http::{Request, StatusCode},
         routing::get,
     };
-    use einrad_server::mailer::{MailHandle, Mailer};
+    use einrad_server::mailer::Mailer;
     use tower::ServiceExt;
 
     use super::*;
@@ -309,11 +291,10 @@ mod extractors {
     }
 
     async fn call(db: &sqlx::SqlitePool, path: &str) -> (StatusCode, String) {
-        let handle = MailHandle::new(ReloadableSqlite::new(db.clone(), String::new()), None);
         let router = Router::new()
             .route("/needs", get(needs_mail))
             .route("/may", get(may_have_mail))
-            .layer(Extension(Arc::new(handle)));
+            .layer(Extension(ReloadableSqlite::new(db.clone(), String::new())));
         let reply = router
             .oneshot(Request::get(path).body(Body::empty()).unwrap())
             .await

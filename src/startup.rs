@@ -13,13 +13,12 @@ use crate::{
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
-    mailer::MailHandle,
     normalize,
     photos::Photos,
     player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
     seed::{self, Report},
-    setup,
+    setup, system_settings,
 };
 
 /// The normal-mode server, ready to serve.
@@ -66,8 +65,10 @@ pub async fn build(
         settings.insecure_cookies,
     ));
 
+    // SMTP from the CLI, environment or file is written to the database, which
+    // the mail extractors read (ADR 0028); without it the stored one stays.
+    system_settings::apply_configured_smtp(&db, settings.smtp().as_ref()).await?;
     let db = ReloadableSqlite::new(db, settings.database_url.clone());
-    let mailer = MailHandle::new(db.clone(), settings.smtp());
     // Songs uploaded while the server was down or before normalization existed.
     normalize::resume(&db, &settings.data_path).await?;
 
@@ -94,7 +95,6 @@ pub async fn build(
         },
         db,
         jwt.clone(),
-        Arc::new(mailer),
         player_hub,
         photos,
     );

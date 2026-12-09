@@ -5,8 +5,7 @@ use serde::Serialize;
 use tracing::{error, info};
 
 use crate::{
-    jwt::JWTConfig, mailer::MailHandle, photos::Photos, player::PlayerHub,
-    reloadable_sqlite::ReloadableSqlite,
+    jwt::JWTConfig, photos::Photos, player::PlayerHub, reloadable_sqlite::ReloadableSqlite,
 };
 
 pub mod extractor;
@@ -175,7 +174,6 @@ impl std::fmt::Debug for HttpServerOptions {
 
 pub struct HttpServer {
     db: ReloadableSqlite,
-    mailer: Arc<MailHandle>,
     jwt: Arc<JWTConfig>,
     options: Arc<HttpServerOptions>,
     player_hub: Arc<PlayerHub>,
@@ -187,13 +185,11 @@ impl HttpServer {
         options: HttpServerOptions,
         db: ReloadableSqlite,
         jwt: Arc<JWTConfig>,
-        mailer: Arc<MailHandle>,
         player_hub: Arc<PlayerHub>,
         photos: Arc<Photos>,
     ) -> Self {
         Self {
             db,
-            mailer,
             options: Arc::new(options),
             jwt,
             player_hub,
@@ -206,7 +202,6 @@ impl HttpServer {
         routes::get_router(
             self.options.clone(),
             self.db.clone(),
-            self.mailer.clone(),
             self.jwt.clone(),
             self.player_hub.clone(),
             self.photos.clone(),

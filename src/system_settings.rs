@@ -117,20 +117,23 @@ pub async fn set_smtp(db: &SqlitePool, value: Option<&SmtpSettings>) -> sqlx::Re
     Ok(())
 }
 
-/// The SMTP settings in use, read at the time of use: `configured` (CLI,
-/// environment or config file) wins, then the stored ones, else `None`.
-/// Nothing is copied into the database, so a change takes effect at once.
+/// Writes SMTP settings from the CLI, environment or config file to the
+/// database when they differ from the stored ones, so the database holds the
+/// value in use (ADR 0028). Without configured settings nothing changes and
+/// the stored ones stay.
 ///
 /// # Errors
-/// If the database can't be read.
-pub async fn effective_smtp(
+/// If the database can't be read or written.
+pub async fn apply_configured_smtp(
     db: &SqlitePool,
     configured: Option<&SmtpSettings>,
-) -> sqlx::Result<Option<SmtpSettings>> {
-    match configured {
-        Some(c) => Ok(Some(c.clone())),
-        None => Ok(get(db).await?.smtp()),
+) -> sqlx::Result<()> {
+    if let Some(configured) = configured
+        && get(db).await?.smtp().as_ref() != Some(configured)
+    {
+        set_smtp(db, Some(configured)).await?;
     }
+    Ok(())
 }
 
 /// Returns `cli` with the JWT secret in use: the CLI/environment value, else
