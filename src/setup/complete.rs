@@ -165,7 +165,13 @@ impl Snapshot {
         for_file_check
             .jwt_secret
             .get_or_insert_with(|| "pending".to_string());
-        let needs_file = Settings::resolve(for_file_check, file.clone()).is_err();
+        // SMTP is optional now, so it can't tell an incomplete config any more.
+        // What a first run always lacked still does: no SMTP and no base_url in
+        // the file. Then the wizard still asks for the base_url and the tokens
+        // and writes the file (without [smtp], #472).
+        let file_exists = env.config_path.exists();
+        let first_run = !smtp_configured && file.server.base_url.is_none();
+        let needs_file = first_run || Settings::resolve(for_file_check, file.clone()).is_err();
         // With a complete system config the setup writes nothing, so what
         // is unset stays unset instead of "missing".
         let unneeded = |s: Source| {
@@ -177,7 +183,7 @@ impl Snapshot {
         };
         Ok(Self {
             needs_file,
-            file_exists: env.config_path.exists(),
+            file_exists,
             base_url: unneeded(Source::of(
                 cli.base_url.is_some(),
                 file.server.base_url.is_some(),
