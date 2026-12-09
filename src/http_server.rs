@@ -5,7 +5,7 @@ use serde::Serialize;
 use tracing::{error, info};
 
 use crate::{
-    jwt::JWTConfig, mailer::Mailer, photos::Photos, player::PlayerHub,
+    jwt::JWTConfig, mailer::MailHandle, photos::Photos, player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
 };
 
@@ -35,6 +35,8 @@ pub enum HttpError {
     #[error("Mail error: {0}")]
     MailError(#[from] crate::mailer::MailError),
     #[error("{0}")]
+    MailUnavailable(#[from] crate::mailer::MailUnavailable),
+    #[error("{0}")]
     ErrorMessages(String),
     /// The request clashes with the current state (409), with a German
     /// message for the user.
@@ -54,6 +56,7 @@ impl IntoResponse for HttpError {
             HttpError::TemplateError(e) => error!("Template error: {e:?}"),
             HttpError::DBError(e) => error!("Database error: {e:?}"),
             HttpError::MailError(e) => error!("Mail error: {e:?}"),
+            HttpError::MailUnavailable(e) => error!("Mail unavailable: {e}"),
             _ => {}
         }
         ClientError::from(self).into_response()
@@ -99,6 +102,14 @@ impl From<HttpError> for ClientError {
             HttpError::InternalServerError => ClientError::InternalServerError,
             HttpError::DBError(_) => ClientError::InternalServerError,
             HttpError::MailError(_) => ClientError::Generic(
+                "Die E-Mail konnte nicht gesendet werden. Bitte später erneut versuchen."
+                    .to_string(),
+            ),
+            // The reason stays in the log; the German messages carry no secrets.
+            HttpError::MailUnavailable(crate::mailer::MailUnavailable::NotConfigured) => {
+                ClientError::Generic("Der Mailversand ist nicht eingerichtet.".to_string())
+            }
+            HttpError::MailUnavailable(_) => ClientError::Generic(
                 "Die E-Mail konnte nicht gesendet werden. Bitte später erneut versuchen."
                     .to_string(),
             ),
@@ -164,7 +175,7 @@ impl std::fmt::Debug for HttpServerOptions {
 
 pub struct HttpServer {
     db: ReloadableSqlite,
-    mailer: Arc<Mailer>,
+    mailer: Arc<MailHandle>,
     jwt: Arc<JWTConfig>,
     options: Arc<HttpServerOptions>,
     player_hub: Arc<PlayerHub>,
@@ -176,7 +187,7 @@ impl HttpServer {
         options: HttpServerOptions,
         db: ReloadableSqlite,
         jwt: Arc<JWTConfig>,
-        mailer: Arc<Mailer>,
+        mailer: Arc<MailHandle>,
         player_hub: Arc<PlayerHub>,
         photos: Arc<Photos>,
     ) -> Self {

@@ -11,6 +11,7 @@ mod get_competition_settings;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
+mod get_smtp_configured;
 pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
@@ -50,6 +51,7 @@ pub fn get_query_router() -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(get_act::get_act))
         .routes(routes!(get_song::get_song))
+        .routes(routes!(get_smtp_configured::get_smtp_configured))
         .routes(routes!(get_act_song_download::get_act_song_download))
         .routes(routes!(get_club::get_club))
         .routes(routes!(get_competition_images::get_competition_images))

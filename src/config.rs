@@ -25,6 +25,7 @@ use crate::{
     logo::SvgLogo,
     photos::PhotosSettings,
     redacted::Redacted,
+    system_settings::SmtpSettings,
     timeplan::EntryKind,
 };
 
@@ -1186,9 +1187,11 @@ fn datetime_option_to_toml<S: Serializer>(
 pub struct Settings {
     pub base_url: Url,
     pub http_address: String,
-    pub smtp_server: String,
-    pub smtp_username: String,
-    pub smtp_password: String,
+    /// SMTP from the CLI, environment or file; all `None` if not configured.
+    /// Then the stored settings apply, else there is no mail (#472).
+    pub smtp_server: Option<String>,
+    pub smtp_username: Option<String>,
+    pub smtp_password: Option<String>,
     pub database_url: String,
     pub data_path: PathBuf,
     pub jwt_secret: String,
@@ -1306,6 +1309,17 @@ pub(crate) fn non_blank(value: Option<String>) -> Option<String> {
 }
 
 impl Settings {
+    /// The configured SMTP settings; `None` unless server, user and password
+    /// are all set.
+    #[must_use]
+    pub fn smtp(&self) -> Option<SmtpSettings> {
+        Some(SmtpSettings {
+            server: self.smtp_server.clone()?,
+            user: self.smtp_username.clone()?,
+            password: self.smtp_password.clone()?,
+        })
+    }
+
     /// Merges CLI/env values, the config file and the defaults. Fails with one message listing every missing required value.
     ///
     /// ```
@@ -1326,8 +1340,8 @@ impl Settings {
     /// let cli = CliArgs { smtp_password: Some("from-env".into()), ..Default::default() };
     ///
     /// let settings = Settings::resolve(cli, file).unwrap();
-    /// assert_eq!(settings.smtp_password, "from-env");
-    /// assert_eq!(settings.smtp_server, "smtp.example.org");
+    /// assert_eq!(settings.smtp_password.as_deref(), Some("from-env"));
+    /// assert_eq!(settings.smtp_server.as_deref(), Some("smtp.example.org"));
     /// assert_eq!(settings.http_address, "127.0.0.1:3000");
     /// // jwt_secret is required; reload_db_token is optional (off without it).
     /// assert!(settings.reload_db_token.is_none());
@@ -1344,18 +1358,9 @@ impl Settings {
             })
         };
 
-        let smtp_server = required(
-            non_blank(cli.smtp_server).or(non_blank(file.smtp.server)),
-            "SMTP server (--smtp-server, SMTP_SERVER or [smtp] server)",
-        );
-        let smtp_username = required(
-            non_blank(cli.smtp_username).or(non_blank(file.smtp.user)),
-            "SMTP user (--smtp-username, SMTP_USER or [smtp] user)",
-        );
-        let smtp_password = required(
-            non_blank(cli.smtp_password).or(non_blank(file.smtp.password)),
-            "SMTP password (--smtp-password, SMTP_PASSWORD or [smtp] password)",
-        );
+        let smtp_server = non_blank(cli.smtp_server).or(non_blank(file.smtp.server));
+        let smtp_username = non_blank(cli.smtp_username).or(non_blank(file.smtp.user));
+        let smtp_password = non_blank(cli.smtp_password).or(non_blank(file.smtp.password));
         let jwt_secret = required(
             non_blank(cli.jwt_secret).or(non_blank(file.auth.jwt_secret)),
             "JWT secret (--jwt-secret, JWT_SECRET or [auth] jwt_secret)",
@@ -1371,6 +1376,19 @@ impl Settings {
             ));
         }
 
+        let smtp_set = [&smtp_server, &smtp_username, &smtp_password]
+            .iter()
+            .filter(|v| v.is_some())
+            .count();
+        let warnings = if smtp_set == 0 || smtp_set == 3 {
+            Vec::new()
+        } else {
+            vec![
+                "SMTP is only partly configured (server, user and password are needed \
+                 together), so it is ignored and the stored SMTP settings apply."
+                    .to_string(),
+            ]
+        };
         let reload_db_token =
             non_blank(cli.reload_db_token).or(non_blank(file.server.reload_db_token));
 
@@ -1398,7 +1416,7 @@ impl Settings {
                 .filter(|name| !name.trim().is_empty()),
             competition_file,
             replace_competition: cli.replace_competition,
-            warnings: Vec::new(),
+            warnings,
         })
     }
 }
@@ -1486,13 +1504,33 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_smtp_setting_counts_as_missing() {
+    fn a_blank_smtp_setting_counts_as_unset() {
         let cli = CliArgs {
             smtp_server: Some("  ".into()),
             ..Default::default()
         };
-        let err = resolve(cli, "[auth]\njwt_secret = \"s\"").unwrap_err();
-        assert!(err.contains("SMTP server"), "{err}");
+        let settings = resolve(cli, "[auth]\njwt_secret = \"s\"\n[database]\nurl = \"x\"").unwrap();
+        assert_eq!(settings.smtp_server, None);
+        assert_eq!(settings.smtp(), None);
+    }
+
+    #[test]
+    fn smtp_is_optional_and_a_partial_one_is_ignored_with_a_warning() {
+        let none = resolve(
+            CliArgs::default(),
+            "[auth]\njwt_secret = \"s\"\n[database]\nurl = \"x\"",
+        )
+        .unwrap();
+        assert_eq!(none.smtp(), None);
+        assert!(none.warnings.is_empty());
+        let partly = resolve(
+            CliArgs::default(),
+            "[smtp]\nserver = \"s\"\n[auth]\njwt_secret = \"s\"\n[database]\nurl = \"x\"",
+        )
+        .unwrap();
+        assert_eq!(partly.smtp(), None);
+        assert_eq!(partly.warnings.len(), 1);
+        assert!(resolve(CliArgs::default(), SMTP).unwrap().smtp().is_some());
     }
 
     #[test]
@@ -1508,9 +1546,7 @@ mod tests {
     #[test]
     fn all_missing_required_values_are_reported() {
         let err = resolve(CliArgs::default(), "").unwrap_err();
-        assert!(err.contains("SMTP server"), "{err}");
-        assert!(err.contains("SMTP user"), "{err}");
-        assert!(err.contains("SMTP password"), "{err}");
+        assert!(!err.contains("SMTP"), "{err}");
         assert!(err.contains("JWT_SECRET"), "{err}");
     }
 

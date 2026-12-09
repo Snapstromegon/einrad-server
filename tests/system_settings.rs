@@ -4,10 +4,12 @@
 
 mod common;
 
-use common::in_memory_migrated;
+use common::{TestApp, in_memory_migrated};
 use einrad_server::{
     config::{CliArgs, ConfigFile},
-    system_settings,
+    mailer::{MailHandle, MailUnavailable},
+    reloadable_sqlite::ReloadableSqlite,
+    system_settings::{self, SmtpSettings},
 };
 
 async fn stored(db: &sqlx::SqlitePool) -> Option<String> {
@@ -129,4 +131,157 @@ async fn there_can_only_be_one_settings_row() {
         .execute(&db)
         .await;
     assert!(second.is_err());
+}
+
+// SMTP settings (#472): stored, with config/env first, else unset.
+
+const STORED_PASSWORD: &str = "stored-smtp-password-that-must-not-leak";
+
+fn smtp(server: &str, password: &str) -> SmtpSettings {
+    SmtpSettings {
+        server: server.into(),
+        user: "cup@example.org".into(),
+        password: password.into(),
+    }
+}
+
+#[tokio::test]
+async fn smtp_settings_can_be_stored_replaced_and_cleared() {
+    let db = in_memory_migrated().await;
+    assert_eq!(system_settings::get(&db).await.unwrap().smtp(), None);
+    system_settings::set_smtp(&db, Some(&smtp("smtp.one.example", "a")))
+        .await
+        .unwrap();
+    system_settings::set_smtp(&db, Some(&smtp("smtp.two.example", "b")))
+        .await
+        .unwrap();
+    assert_eq!(
+        system_settings::get(&db).await.unwrap().smtp(),
+        Some(smtp("smtp.two.example", "b"))
+    );
+    system_settings::set_smtp(&db, None).await.unwrap();
+    assert_eq!(system_settings::get(&db).await.unwrap().smtp(), None);
+}
+
+#[tokio::test]
+async fn the_database_refuses_partly_set_smtp_settings() {
+    let db = in_memory_migrated().await;
+    let partly = sqlx::query("UPDATE system_settings SET smtp_server = 'smtp.example.org'")
+        .execute(&db)
+        .await;
+    assert!(partly.is_err());
+}
+
+#[tokio::test]
+async fn the_debug_output_hides_the_smtp_password() {
+    let db = in_memory_migrated().await;
+    system_settings::set_smtp(&db, Some(&smtp("smtp.example.org", STORED_PASSWORD)))
+        .await
+        .unwrap();
+    let settings = system_settings::get(&db).await.unwrap();
+    assert!(!format!("{settings:?}").contains(STORED_PASSWORD));
+    assert!(!format!("{:?}", settings.smtp()).contains(STORED_PASSWORD));
+}
+
+#[tokio::test]
+async fn configured_smtp_beats_stored_beats_unset() {
+    let db = in_memory_migrated().await;
+    let configured = smtp("smtp.config.example", "from-config");
+    // Unset.
+    assert_eq!(
+        system_settings::effective_smtp(&db, None).await.unwrap(),
+        None
+    );
+    // Stored.
+    let stored = smtp("smtp.stored.example", "from-db");
+    system_settings::set_smtp(&db, Some(&stored)).await.unwrap();
+    assert_eq!(
+        system_settings::effective_smtp(&db, None).await.unwrap(),
+        Some(stored.clone())
+    );
+    // Configured wins, and nothing is copied into the database.
+    assert_eq!(
+        system_settings::effective_smtp(&db, Some(&configured))
+            .await
+            .unwrap(),
+        Some(configured)
+    );
+    assert_eq!(
+        system_settings::get(&db).await.unwrap().smtp(),
+        Some(stored)
+    );
+}
+
+#[tokio::test]
+async fn the_mail_handle_follows_the_stored_settings_without_a_restart() {
+    let db = in_memory_migrated().await;
+    let handle = MailHandle::new(ReloadableSqlite::new(db.clone(), String::new()), None);
+    assert!(matches!(
+        handle.mailer().await,
+        Err(MailUnavailable::NotConfigured)
+    ));
+    system_settings::set_smtp(&db, Some(&smtp("smtp://127.0.0.1:1", "x")))
+        .await
+        .unwrap();
+    assert!(handle.mailer().await.is_ok());
+    system_settings::set_smtp(&db, None).await.unwrap();
+    assert!(matches!(
+        handle.mailer().await,
+        Err(MailUnavailable::NotConfigured)
+    ));
+}
+
+#[tokio::test]
+async fn the_mail_handle_prefers_the_configured_settings() {
+    let db = in_memory_migrated().await;
+    system_settings::set_smtp(&db, Some(&smtp("smtp.stored.example", "db")))
+        .await
+        .unwrap();
+    let configured = smtp("smtp.config.example", "cfg");
+    let handle = MailHandle::new(
+        ReloadableSqlite::new(db, String::new()),
+        Some(configured.clone()),
+    );
+    assert_eq!(handle.effective().await.unwrap(), Some(configured));
+}
+
+#[tokio::test]
+async fn the_query_says_whether_smtp_is_configured_and_nothing_else() {
+    let db = in_memory_migrated().await;
+    let app = TestApp::without_smtp(db.clone()).await;
+    let unset = app.get("/api/query/get_smtp_configured", None).await;
+    assert_eq!(unset.body, serde_json::json!({ "configured": false }));
+
+    system_settings::set_smtp(&db, Some(&smtp("smtp.example.org", STORED_PASSWORD)))
+        .await
+        .unwrap();
+    let stored = app.get("/api/query/get_smtp_configured", None).await;
+    assert_eq!(stored.body, serde_json::json!({ "configured": true }));
+    assert!(!stored.body.to_string().contains(STORED_PASSWORD));
+    let status = app.get("/api/query/get_system_status", None).await;
+    assert!(!status.body.to_string().contains(STORED_PASSWORD));
+
+    let configured = TestApp::with_configured_smtp(
+        in_memory_migrated().await,
+        smtp("smtp.example.org", "from-config"),
+    )
+    .await;
+    let reply = configured.get("/api/query/get_smtp_configured", None).await;
+    assert_eq!(reply.body, serde_json::json!({ "configured": true }));
+}
+
+#[tokio::test]
+async fn a_mail_without_smtp_fails_with_a_clear_message_and_no_secret() {
+    let db = in_memory_migrated().await;
+    let app = TestApp::without_smtp(db).await;
+    app.create_user("Max Müller", false).await;
+    let reply = app
+        .post(
+            "/api/command/request_password_reset",
+            serde_json::json!({ "email": common::email_for("Max Müller") }),
+            None,
+        )
+        .await;
+    assert!(reply.status.is_server_error(), "{:?}", reply.body);
+    assert!(reply.body.to_string().contains("nicht eingerichtet"));
 }

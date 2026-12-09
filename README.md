@@ -138,8 +138,9 @@ token file, which only says that the token comes from `SETUP_TOKEN`. A blank
 value counts as unset; there is no minimum length, so choose a long random one.
 Prefer the environment variable: a command line flag is visible in the process list.
 
-The SMTP settings are required: the server doesn't start normally without them
-and names what is missing. There are no built-in secrets. The `jwt_secret`
+The SMTP settings are optional: `SMTP_SERVER`, `SMTP_USER` and `SMTP_PASSWORD` (or
+`[smtp]`) win over the ones stored in the database (ADR 0028, set by the first-run setup);
+without either, the server runs but can't send mails. There are no built-in secrets. The `jwt_secret`
 (`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database
 (ADR 0028, a column of the single-row `system_settings` table): a configured value updates it, and without one the stored value is
 used. The first-run setup generates one if there is none. `reload_db_token`

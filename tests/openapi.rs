@@ -115,6 +115,7 @@ const QUERIES: &[&str] = &[
     "get_photos",
     "get_playback",
     "get_rider_delete_impact",
+    "get_smtp_configured",
     "get_song",
     "get_act_song_download",
     "get_startlist_csv",

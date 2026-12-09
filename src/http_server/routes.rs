@@ -27,7 +27,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::{
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
-    mailer::Mailer,
+    mailer::MailHandle,
     metrics,
     photos::Photos,
     player::{self, PlayerHub},
@@ -123,7 +123,7 @@ fn status_description(status: &str) -> &'static str {
 pub fn get_api_router(
     http_options: Arc<HttpServerOptions>,
     db: ReloadableSqlite,
-    mailer: Arc<Mailer>,
+    mailer: Arc<MailHandle>,
     jwt_config: Arc<JWTConfig>,
     player_hub: Arc<PlayerHub>,
     photos: Arc<Photos>,
@@ -165,7 +165,7 @@ pub fn get_api_openapi() -> OpenApi {
 pub fn get_router(
     http_options: Arc<HttpServerOptions>,
     db: ReloadableSqlite,
-    mailer: Arc<Mailer>,
+    mailer: Arc<MailHandle>,
     jwt_config: Arc<JWTConfig>,
     player_hub: Arc<PlayerHub>,
     photos: Arc<Photos>,

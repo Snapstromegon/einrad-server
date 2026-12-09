@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     competition::Competition,
     http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Auth},
-    mailer::Mailer,
+    mailer::MailHandle,
     reloadable_sqlite::ReloadableSqlite,
     templates::VerifyMail,
 };
@@ -37,7 +37,7 @@ pub struct ResendMailValidationBody {}
 #[instrument(skip(mailer))]
 #[axum::debug_handler]
 pub async fn resend_mail_validation(
-    Extension(mailer): Extension<Arc<Mailer>>,
+    Extension(mailer): Extension<Arc<MailHandle>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
     Extension(db): Extension<ReloadableSqlite>,
     auth: Auth,
@@ -75,6 +75,8 @@ pub async fn resend_mail_validation(
         .to_string();
     let event_name = Competition::event_name(&db).await?;
     mailer
+        .mailer()
+        .await?
         .send_text(
             &auth.email,
             &format!("{event_name} - Email bestätigen"),

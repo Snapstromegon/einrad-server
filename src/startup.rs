@@ -13,7 +13,7 @@ use crate::{
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
-    mailer::Mailer,
+    mailer::MailHandle,
     normalize,
     photos::Photos,
     player::PlayerHub,
@@ -30,12 +30,12 @@ pub struct NormalMode {
 }
 
 /// Everything a normal start does after the competition file was applied:
-/// mailer, the competition (or setup mode when there is none), JWT keys,
+/// the competition (or setup mode when there is none), JWT keys,
 /// player hub and background jobs. Nothing is bound or served yet. A setup
 /// token file left in `config_dir` is removed: the setup isn't needed.
 ///
 /// # Errors
-/// If the mailer's SMTP server setting is invalid or a component can't start.
+/// If a component can't start.
 pub async fn build(
     db: SqlitePool,
     settings: Settings,
@@ -43,15 +43,6 @@ pub async fn build(
     config_dir: &std::path::Path,
 ) -> eyre::Result<NormalMode> {
     setup::remove_stale_token_file(config_dir);
-    info!("Build Mail client");
-    let mailer = Mailer::try_new(
-        &settings.smtp_server,
-        &settings.smtp_username,
-        &settings.smtp_password,
-        &settings.smtp_username,
-    )
-    .map_err(|e| eyre!("The SMTP server setting is invalid: {e}"))?;
-
     match seed::startup_competition(&db).await.map_err(|e| eyre!(e))? {
         Some(competition) => info!(
             "Running competition {} ({})",
@@ -75,7 +66,8 @@ pub async fn build(
         settings.insecure_cookies,
     ));
 
-    let db = ReloadableSqlite::new(db, settings.database_url);
+    let db = ReloadableSqlite::new(db, settings.database_url.clone());
+    let mailer = MailHandle::new(db.clone(), settings.smtp());
     // Songs uploaded while the server was down or before normalization existed.
     normalize::resume(&db, &settings.data_path).await?;
 

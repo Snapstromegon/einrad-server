@@ -549,6 +549,67 @@ async fn completion_rejects_smtp_input_when_the_config_is_complete() {
     assert_eq!(users, 0);
 }
 
+async fn stored_smtp(s: &Server) -> Option<einrad_server::system_settings::SmtpSettings> {
+    einrad_server::system_settings::get(&s.db)
+        .await
+        .unwrap()
+        .smtp()
+}
+
+fn without_smtp(mut body: Value) -> Value {
+    body["smtp"] = json!({ "server": "", "user": "", "password": "" });
+    body
+}
+
+#[tokio::test]
+async fn completion_stores_the_smtp_input_in_the_database_not_the_config_file() {
+    let s = Server::start(CliArgs::default()).await;
+    let done = s.complete(complete_body("smtp://localhost:1025")).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    let stored = stored_smtp(&s).await.expect("stored");
+    assert_eq!(stored.server, "smtp://localhost:1025");
+    assert_eq!(stored.password, "smtp-pw");
+    let config = std::fs::read_to_string(s.config_path()).unwrap();
+    assert!(
+        !config.contains("smtp-pw") && !config.contains("smtp://localhost"),
+        "{config}"
+    );
+    assert!(!done.body.to_string().contains("smtp-pw"));
+    let configured = s
+        .api(Method::GET, "/api/query/get_smtp_configured", None, None)
+        .await;
+    assert_eq!(configured.body, json!({ "configured": true }));
+}
+
+#[tokio::test]
+async fn completion_without_smtp_input_skips_it() {
+    let s = Server::start(CliArgs::default()).await;
+    let done = s.complete(without_smtp(complete_body(""))).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    assert_eq!(stored_smtp(&s).await, None);
+    let configured = s
+        .api(Method::GET, "/api/query/get_smtp_configured", None, None)
+        .await;
+    assert_eq!(configured.body, json!({ "configured": false }));
+}
+
+#[tokio::test]
+async fn completion_with_a_partial_smtp_input_is_a_422_and_saves_nothing() {
+    let s = Server::start(CliArgs::default()).await;
+    let mut body = complete_body("smtp://localhost:1025");
+    body["smtp"]["password"] = json!("");
+    let done = s.complete(body).await;
+    assert_eq!(
+        done.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        done.body
+    );
+    assert!(done.body["errors"].to_string().contains("smtp"));
+    assert_eq!(stored_smtp(&s).await, None);
+    assert!(!s.config_path().exists());
+}
+
 const LEAKY_PASSWORD: &str = "hunter2-do-not-leak";
 
 #[tokio::test]

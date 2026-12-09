@@ -26,6 +26,8 @@
 # writes DATABASE_URL to .env.
 # url = "sqlite://./db.sqlite?mode=rwc"              # DATABASE_URL
 
+# Optional. Wins over the SMTP settings stored in the database (first-run setup);
+# without either, the server can't send mails.
 [smtp]
 # server = "smtp.example.org"                        # SMTP_SERVER (or smtp://host:port)
 # For an SMTP URL, put relay credentials in the URL if it requires them.
