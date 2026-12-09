@@ -690,7 +690,7 @@ ansible-playbook -i deploy/inventory.yml deploy/preview-pr.yml \
 - **Config:** `~/previews/pr-12/env`, rendered from
   [`templates/preview-pr.env.j2`](deploy/templates/preview-pr.env.j2)
   without secrets: `DATABASE_URL`, `BASE_URL`, `HTTP_ADDRESS` and SMTP to Mailpit
-  (`smtp://127.0.0.1:1025`). `secrets.env` next to it holds the required `JWT_SECRET` and
+  (`smtp://127.0.0.1:1025`; a clean preview has no SMTP, so the setup asks for it). `secrets.env` next to it holds the required `JWT_SECRET` and
   the optional `RELOAD_DB_TOKEN`, generated with `openssl rand` on the first deploy and
   kept, so logins survive a deploy. No `config.toml` or `competition.toml`.
 - **Demo data:** every run stops the instance and recreates its database
@@ -727,8 +727,9 @@ migrations against an empty database:
   (`config.toml`, `competition.toml`, the setup token file, `.env`). There is
   no `seed_demo`, no `demo-data.toml`, no song cache and no ffmpeg or curl
   install.
-- **Config:** the env file holds only `SMTP_*` (Mailpit), `HTTP_ADDRESS`,
-  `BASE_URL`, `DATABASE_URL` and `SETUP_TOKEN`. There is no `secrets.env` (the
+- **Config:** the env file holds only `HTTP_ADDRESS`, `BASE_URL`, `DATABASE_URL`
+  and `SETUP_TOKEN`. There is no `SMTP_*`, so the setup asks for SMTP (enter the
+  VM's Mailpit, `smtp://127.0.0.1:1025`, to try the mail features). There is no `secrets.env` (the
   wizard generates the JWT secret into the database), no `RELOAD_DB_TOKEN` and
   no metrics. As the unit template wants `secrets.env`, a clean instance gets a
   systemd drop-in (`einrad-server@pr-<n>.service.d/clean.conf`) that loads the
