@@ -54,6 +54,37 @@ pub enum Role {
     Photographer,
 }
 
+impl Role {
+    /// Every role. Each one needs a demo user in `demo-data.toml` (ADR 0034).
+    pub const ALL: [Role; 10] = [
+        Role::Organizer,
+        Role::SystemAdmin,
+        Role::Support,
+        Role::JuryLead,
+        Role::Treasurer,
+        Role::CheckIn,
+        Role::MusicControl,
+        Role::Moderation,
+        Role::MusicCheck,
+        Role::Photographer,
+    ];
+}
+
+// Never called: it stops compiling when a role is added, as the reminder to
+// list the role in `Role::ALL` and to give it a demo user (ADR 0034).
+const _: fn(Role) = |role| match role {
+    Role::Organizer
+    | Role::SystemAdmin
+    | Role::Support
+    | Role::JuryLead
+    | Role::Treasurer
+    | Role::CheckIn
+    | Role::MusicControl
+    | Role::Moderation
+    | Role::MusicCheck
+    | Role::Photographer => {}
+};
+
 pub trait Permit {
     const PERMISSION: Permission;
 }

@@ -1120,6 +1120,17 @@ mod tests {
         assert!(err.contains("use `organizer`"), "{err}");
     }
 
+    #[test]
+    fn every_role_has_a_demo_user() {
+        let demo = DemoData::parse(DEMO).unwrap();
+        for role in crate::roles::Role::ALL {
+            assert!(
+                demo.users.iter().any(|user| user.roles.contains(&role)),
+                "no demo user has the role {role:?}: add one to demo-data.toml (ADR 0034)"
+            );
+        }
+    }
+
     /// The timeplan has a second day (so the ride warnings can show that
     /// they stop at a day boundary), and the competition dates match it.
     #[tokio::test]
