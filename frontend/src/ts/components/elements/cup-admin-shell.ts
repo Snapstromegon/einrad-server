@@ -4,7 +4,6 @@ import { customElement, property, query } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { client } from "../../apiClient";
-import { smtpConfiguredContext } from "../../contexts/smtpConfigured";
 import {
   type SystemStatus,
   systemStatusContext,
@@ -298,9 +297,6 @@ export default class CupAdminShell extends LitElement {
   @consume({ context: userContext, subscribe: true })
   user: User | null = null;
 
-  @consume({ context: smtpConfiguredContext, subscribe: true })
-  smtpConfigured: boolean | null = null;
-
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
@@ -366,7 +362,7 @@ export default class CupAdminShell extends LitElement {
   private renderNav() {
     const path = location.pathname;
     const jury = !!this.systemStatus?.jury_registration;
-    const mail = this.smtpConfigured === true;
+    const mail = !!this.systemStatus?.smtp_configured;
     const permissions = this.user?.permissions ?? [];
     const opens = (link: NavLink) => canOpen(link.href, permissions);
     return html`<nav aria-label="Adminbereich">

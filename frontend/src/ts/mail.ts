@@ -8,7 +8,7 @@ export type EmailVerification = schemas.User["email_verification"];
  */
 export const awaitsVerification = (
   status: EmailVerification,
-  smtpConfigured: boolean | null,
+  smtpConfigured: boolean | undefined,
 ) => status === "pending" && smtpConfigured === true;
 
 /** The chip for a user's verification status in the user list. */

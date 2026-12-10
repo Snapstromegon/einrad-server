@@ -9,7 +9,7 @@ describe("awaitsVerification", () => {
 
   test("asks nobody without SMTP or while it is unknown", () => {
     assert.equal(awaitsVerification("pending", false), false);
-    assert.equal(awaitsVerification("pending", null), false);
+    assert.equal(awaitsVerification("pending", undefined), false);
   });
 
   test("never asks verified or skipped users", () => {

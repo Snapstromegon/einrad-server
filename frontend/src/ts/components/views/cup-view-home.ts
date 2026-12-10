@@ -3,7 +3,6 @@ import { Task } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { errorMessage, unwrap } from "../../api";
-import { smtpConfiguredContext } from "../../contexts/smtpConfigured";
 import { awaitsVerification } from "../../mail";
 import { client } from "../../apiClient";
 import {
@@ -186,9 +185,6 @@ export default class CupViewHome extends LitElement {
     `,
   ];
 
-  @consume({ context: smtpConfiguredContext, subscribe: true })
-  smtpConfigured: boolean | null = null;
-
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
@@ -336,7 +332,10 @@ export default class CupViewHome extends LitElement {
         </p>
       </div>
       ${
-        awaitsVerification(this.user.email_verification, this.smtpConfigured)
+        awaitsVerification(
+          this.user.email_verification,
+          this.systemStatus?.smtp_configured,
+        )
           ? this.renderVerifyMail()
           : this.renderCreateClub()
       }
