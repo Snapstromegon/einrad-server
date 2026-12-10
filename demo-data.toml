@@ -29,6 +29,7 @@
 # - musiksteuerung@example.org    Musiksteuerung, e.g. for players
 # - moderation@example.org        Moderation
 # - musikpruefung@example.org     Musikprüfung
+# - fotograf@example.org          Fotograf
 #
 # Links with the fixed tokens below:
 # - /verify_email?token=00000000-0000-4000-8000-000000000001
@@ -122,6 +123,12 @@ name = "Musikprüfung"
 email = "musikpruefung@example.org"
 password = "musikpruefung"
 roles = ["music_check"]
+
+[[users]]
+name = "Fotograf"
+email = "fotograf@example.org"
+password = "fotograf"
+roles = ["photographer"]
 
 [[users]]
 name = "Maria Wagner"
