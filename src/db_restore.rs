@@ -445,7 +445,7 @@ mod tests {
 
     async fn add_admin(pool: &SqlitePool, name: &str) {
         let id = UserId::new();
-        sqlx::query("INSERT INTO users (id, email, email_verified, name, password) VALUES (?, ?, true, ?, 'x')")
+        sqlx::query("INSERT INTO users (id, email, email_verification, name, password) VALUES (?, ?, 'verified', ?, 'x')")
             .bind(id)
             .bind(format!("{id}@example.org"))
             .bind(name)

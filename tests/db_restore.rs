@@ -198,7 +198,7 @@ async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
         .unwrap();
     older.run(&mut conn).await.unwrap();
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'old@example.org', true, 'Alter Admin', 'x')")
+    sqlx::query("INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'old@example.org', 'verified', 'Alter Admin', 'x')")
         .bind(id)
         .execute(&mut conn)
         .await

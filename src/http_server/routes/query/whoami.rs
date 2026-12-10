@@ -1,3 +1,4 @@
+use crate::email_verification::EmailVerification;
 use crate::ids::{ClubId, UserId};
 use axum::{Extension, Json};
 use tracing::instrument;
@@ -28,7 +29,7 @@ pub async fn whoami(
     let db = db.get().await.clone();
     let user = sqlx::query!(
         r#"
-        SELECT id as "id!: UserId", name, email, email_verified, club_id as "club_id: ClubId" FROM users WHERE id = ?
+        SELECT id as "id!: UserId", name, email, email_verification as "email_verification: EmailVerification", club_id as "club_id: ClubId" FROM users WHERE id = ?
         "#,
         auth.user_id
     )
@@ -39,7 +40,8 @@ pub async fn whoami(
             id: user.id,
             name: user.name,
             email: user.email,
-            email_verified: user.email_verified,
+            email_verified: user.email_verification.is_verified(),
+            email_verification: user.email_verification,
             roles: auth.roles.clone(),
             club_id: user.club_id,
         },

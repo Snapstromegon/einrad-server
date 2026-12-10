@@ -4,6 +4,7 @@
 
 mod common;
 
+use axum::http::StatusCode;
 use common::{TestApp, in_memory_migrated};
 use einrad_server::{
     config::{CliArgs, ConfigFile},
@@ -266,8 +267,11 @@ async fn a_mail_without_smtp_fails_with_a_clear_message_and_no_secret() {
             None,
         )
         .await;
-    assert!(reply.status.is_server_error(), "{:?}", reply.body);
-    assert!(reply.body.to_string().contains("nicht eingerichtet"));
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        reply.body["message"],
+        "Der Mailversand ist nicht eingerichtet."
+    );
 }
 
 mod extractors {

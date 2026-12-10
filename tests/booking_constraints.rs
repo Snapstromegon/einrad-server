@@ -12,7 +12,7 @@ const BEFORE: i64 = 20261201120000;
 async fn club(db: &SqlitePool) -> ClubId {
     let owner = UserId::new();
     sqlx::query(
-        "INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'max@cup.test', true, 'Max Müller', 'x')",
+        "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'max@cup.test', 'verified', 'Max Müller', 'x')",
     )
     .bind(owner)
     .execute(db)

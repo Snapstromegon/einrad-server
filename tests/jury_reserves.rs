@@ -34,7 +34,7 @@ async fn before() -> (SqlitePool, sqlx::migrate::Migrator) {
     migrator.run_to(BEFORE, &db).await.unwrap();
     for sql in [
         format!("INSERT INTO heats (id, name, code) VALUES ({HEAT}, 'Einzel EM', 'E EM')"),
-        "INSERT INTO users (id, email, email_verified, name, password) VALUES (x'11', 'owner@example.com', TRUE, 'Owner', 'x')".to_string(),
+        "INSERT INTO users (id, email, email_verification, name, password) VALUES (x'11', 'owner@example.com', 'verified', 'Owner', 'x')".to_string(),
         "INSERT INTO clubs (id, name, owner_id) VALUES (x'10', 'RSV', x'11')".to_string(),
         "INSERT INTO judge (id, club_id, firstname, lastname, birthdate, is_trained) VALUES \
          (x'20', x'10', 'Max', 'Müller', '1990-01-01T00:00:00Z', TRUE), \

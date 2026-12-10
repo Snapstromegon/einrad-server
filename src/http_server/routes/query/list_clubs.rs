@@ -82,7 +82,7 @@ pub async fn list_clubs(
             clubs.fee_waiver,
             users.name as owner_name,
             users.email as owner_email,
-            users.email_verified as owner_email_verified,
+            users.email_verification = 'verified' as "owner_email_verified!: bool",
             COALESCE(clubs.responsible_name, users.name) as "responsible_name!: String",
             COALESCE(clubs.responsible_email, users.email) as "responsible_email!: String"
         FROM clubs

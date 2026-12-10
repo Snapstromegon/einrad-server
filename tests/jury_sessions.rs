@@ -57,7 +57,7 @@ async fn before() -> (SqlitePool, sqlx::migrate::Migrator) {
          (x'04040404040404040404040404040404', 'Ohne', 'pair', FALSE, NULL)"),
         format!("INSERT INTO final_slots (id, final_id, position, number, heat_id) VALUES \
          (x'a1', {FINAL_EM}, 1, 1, {HEAT_EM})"),
-        "INSERT INTO users (id, email, email_verified, name, password) VALUES (x'11', 'owner@example.com', TRUE, 'Owner', 'x')".to_string(),
+        "INSERT INTO users (id, email, email_verification, name, password) VALUES (x'11', 'owner@example.com', 'verified', 'Owner', 'x')".to_string(),
         "INSERT INTO clubs (id, name, owner_id) VALUES (x'10', 'RSV', x'11')".to_string(),
         "INSERT INTO judge (id, club_id, firstname, lastname, birthdate, is_trained) VALUES \
          (x'20', x'10', 'Max', 'Müller', '1990-01-01T00:00:00Z', TRUE), \

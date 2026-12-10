@@ -54,8 +54,8 @@ async fn before() -> (sqlx::SqlitePool, sqlx::migrate::Migrator) {
     .await;
     exec(
         &db,
-        "INSERT INTO users (id, email, email_verified, name, password) \
-         VALUES (x'11', 'owner@example.com', TRUE, 'Owner', 'x')",
+        "INSERT INTO users (id, email, email_verification, name, password) \
+         VALUES (x'11', 'owner@example.com', 'verified', 'Owner', 'x')",
     )
     .await;
     exec(

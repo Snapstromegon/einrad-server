@@ -290,7 +290,7 @@ impl Metrics {
         };
 
         let users = sqlx::query!(
-            r#"SELECT email_verified as "verified!: bool", COUNT(*) as "count!: i64" FROM users GROUP BY email_verified"#
+            r#"SELECT email_verification = 'verified' as "verified!: bool", COUNT(*) as "count!: i64" FROM users GROUP BY 1"#
         )
         .fetch_all(db)
         .await?;

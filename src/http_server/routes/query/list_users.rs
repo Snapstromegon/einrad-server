@@ -1,3 +1,4 @@
+use crate::email_verification::EmailVerification;
 use crate::ids::{ClubId, UserId};
 use axum::{Extension, Json};
 use tracing::instrument;
@@ -29,7 +30,7 @@ pub async fn list_users(
     let mut roles = roles::all_roles(&db).await?;
     let users = sqlx::query!(
         r#"
-        SELECT id as "id!: UserId", club_id as "club_id: ClubId", name, email, email_verified FROM users
+        SELECT id as "id!: UserId", club_id as "club_id: ClubId", name, email, email_verification as "email_verification: EmailVerification" FROM users
         "#
     )
     .fetch_all(&db)
@@ -41,7 +42,8 @@ pub async fn list_users(
             id: user.id,
             name: user.name,
             email: user.email,
-            email_verified: user.email_verified,
+            email_verified: user.email_verification.is_verified(),
+            email_verification: user.email_verification,
             roles,
             club_id: user.club_id,
         }

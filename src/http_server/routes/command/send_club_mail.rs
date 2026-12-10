@@ -27,6 +27,7 @@ use crate::{
         (status=401, content_type="application/json", body=ClientError),
         (status=403, content_type="application/json", body=ClientError),
         (status=404, content_type="application/json", body=ClientError),
+        (status=503, content_type="application/json", body=ClientError, description="SMTP is not set"),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]

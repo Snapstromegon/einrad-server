@@ -65,7 +65,7 @@ pub async fn verify_email(
     info!("User ID: {:?}", user);
     if let Some(user) = user {
         sqlx::query!(
-            r#"UPDATE users SET email_verified = true WHERE id = ?"#,
+            r#"UPDATE users SET email_verification = 'verified' WHERE id = ?"#,
             user.user_id
         )
         .execute(&db)

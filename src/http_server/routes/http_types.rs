@@ -1,3 +1,4 @@
+use crate::email_verification::EmailVerification;
 use crate::ids::{ActId, CategoryId, ClubId, RiderId, UserId};
 use crate::{
     act_type::ActType,
@@ -10,7 +11,10 @@ pub struct User {
     pub id: UserId,
     pub name: String,
     pub email: String,
+    /// Whether the email is verified; the same as `email_verification` being
+    /// `verified`.
     pub email_verified: bool,
+    pub email_verification: EmailVerification,
     /// Sorted.
     pub roles: Vec<Role>,
     pub club_id: Option<ClubId>,

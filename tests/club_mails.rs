@@ -95,6 +95,27 @@ async fn a_club_mail_goes_to_the_club_contact_and_the_representative() {
     );
 }
 
+#[tokio::test]
+async fn without_smtp_sending_is_unavailable_and_nothing_is_recorded() {
+    let app = TestApp::without_smtp(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (_, club_id) = club(&app, "Max Mustermann", "RSV Muster", None).await;
+
+    let response = send(
+        &app,
+        &admin,
+        json!({ "subject": "Hallo", "body": "Text", "club_ids": [club_id] }),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        response.body["message"],
+        "Der Mailversand ist nicht eingerichtet."
+    );
+    assert!(sent_mails(&app, &admin).await.is_empty());
+}
+
 /// Asserts the mail was refused with a message containing `message`.
 fn assert_refused(response: &TestResponse, message: &str) {
     assert_eq!(

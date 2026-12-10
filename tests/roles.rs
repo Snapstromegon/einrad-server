@@ -31,7 +31,7 @@ async fn admins_from_before_roles_become_admins() {
     let user = UserId::new();
     for (id, name, is_admin) in [(admin, "Admin", true), (user, "Alex", false)] {
         sqlx::query(
-            "INSERT INTO users (id, email, email_verified, name, password, is_admin) VALUES (?, ?, true, ?, 'x', ?)",
+            "INSERT INTO users (id, email, email_verification, name, password, is_admin) VALUES (?, ?, 'verified', ?, 'x', ?)",
         )
         .bind(id)
         .bind(email_for(name))

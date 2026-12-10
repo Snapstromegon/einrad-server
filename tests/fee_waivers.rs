@@ -402,7 +402,7 @@ async fn the_migration_keeps_waived_acts_with_a_reason() {
         .unwrap();
     let owner = UserId::new();
     sqlx::query(
-        "INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'max@cup.test', true, 'Max', 'x')",
+        "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'max@cup.test', 'verified', 'Max', 'x')",
     )
     .bind(owner)
     .execute(&db)
