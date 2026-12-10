@@ -48,8 +48,8 @@ async fn the_migration_maps_jury_categories_only_where_the_match_is_unambiguous(
     .await;
     exec(
         &db,
-        "INSERT INTO users (id, email, email_verification, name, password) \
-         VALUES (x'11', 'owner@example.com', 'verified', 'Owner', 'x')",
+        "INSERT INTO users (id, email, email_verified, name, password) \
+         VALUES (x'11', 'owner@example.com', TRUE, 'Owner', 'x')",
     )
     .await;
     exec(

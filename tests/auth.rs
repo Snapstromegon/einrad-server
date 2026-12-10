@@ -98,11 +98,14 @@ async fn the_mail_endpoints_are_unavailable_without_smtp() {
             "Der Mailversand ist nicht eingerichtet."
         );
     }
-    let resets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM password_resets")
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-    assert_eq!(resets, 0);
+    for table in ["password_resets", "mail_verification"] {
+        let rows: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
 }
 
 #[tokio::test]

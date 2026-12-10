@@ -198,7 +198,7 @@ async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
         .unwrap();
     older.run(&mut conn).await.unwrap();
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'old@example.org', 'verified', 'Alter Admin', 'x')")
+    sqlx::query("INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'old@example.org', true, 'Alter Admin', 'x')")
         .bind(id)
         .execute(&mut conn)
         .await
@@ -251,6 +251,12 @@ async fn an_older_backup_needs_force_and_is_migrated_without_another_backup() {
     assert_eq!(forced.status, StatusCode::OK, "{:?}", forced.body);
     assert_eq!(user_names(&db).await, ["Alter Admin"]);
     let mut conn = open(&db).await;
+    // The boolean of the old backup became the status.
+    let status: String = sqlx::query_scalar("SELECT email_verification FROM users")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(status, "verified");
     let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
         .fetch_one(&mut conn)
         .await

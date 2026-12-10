@@ -252,7 +252,7 @@ async fn the_migration_turns_paid_totals_into_bookings() {
     migrator.run_to(BOOKINGS_MIGRATION - 1, &db).await.unwrap();
     let owner = UserId::new();
     sqlx::query(
-        "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'max@cup.test', 'verified', 'Max', 'x')",
+        "INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'max@cup.test', true, 'Max', 'x')",
     )
     .bind(owner)
     .execute(&db)
