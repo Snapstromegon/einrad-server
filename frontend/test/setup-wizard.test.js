@@ -6,6 +6,7 @@ import {
   conflictView,
   isInsecureBaseUrl,
   serverErrors,
+  smtpMode,
   stepViews,
   submitLabel,
   tokenFromInput,
@@ -144,6 +145,11 @@ describe("step views", () => {
     assert.equal(v.smtp.password.text, "durch Umgebung gesetzt ✓");
     assert.equal(v.testMail.available, true);
   });
+  test("an unset smtp step reads as optional and the test needs no smtp", () => {
+    const v = stepViews(bare());
+    assert.equal(v.steps.find((x) => x.id === "smtp").label, "SMTP: optional");
+    assert.equal("needed" in v.testMail, false);
+  });
   test("a mixed smtp step edits only the missing fields", () => {
     const s = bare();
     s.steps.smtp = {
@@ -267,14 +273,40 @@ describe("form validation", () => {
       ],
     );
   });
-  test("smtp needs server, an email as user, and a password", () => {
-    const e = validateForm(
-      bare(),
-      form({ smtp: { server: "", user: "cup", password: "" } }),
-    );
-    assert.ok(e["smtp.server"]);
-    assert.ok(e["smtp.user"]);
-    assert.ok(e["smtp.password"]);
+  test("empty smtp is a skip without errors", () => {
+    const empty = { server: "", user: "", password: "" };
+    assert.deepEqual(validateForm(bare(), form({ smtp: empty })), {});
+    assert.equal(smtpMode(bare(), form({ smtp: empty })), "skip");
+  });
+  test("partly filled smtp asks for the empty fields", () => {
+    const f = form({
+      smtp: { server: "mail.example.org", user: "", password: "" },
+    });
+    assert.equal(smtpMode(bare(), f), "partial");
+    const e = validateForm(bare(), f);
+    assert.equal(e["smtp.user"], "Pflichtfeld.");
+    assert.equal(e["smtp.password"], "Pflichtfeld.");
+    assert.equal(e["smtp.server"], undefined);
+  });
+  test("a password alone counts as filled, spaces included", () => {
+    const f = form({ smtp: { server: "", user: "", password: " " } });
+    assert.equal(smtpMode(bare(), f), "partial");
+    assert.ok(validateForm(bare(), f)["smtp.server"]);
+  });
+  test("filled smtp needs an email as user", () => {
+    const f = form({
+      smtp: { server: "mail.example.org", user: "cup", password: "pw" },
+    });
+    assert.equal(smtpMode(bare(), f), "full");
+    assert.deepEqual(Object.keys(validateForm(bare(), f)), ["smtp.user"]);
+    assert.deepEqual(validateForm(bare(), form()), {});
+  });
+  test("smtp from the environment is no mode and no error", () => {
+    const s = bare();
+    s.steps.smtp = { state: "env" };
+    const f = form({ smtp: { server: "", user: "", password: "" } });
+    assert.equal(smtpMode(s, f), "none");
+    assert.deepEqual(validateForm(s, f), {});
   });
   test("only what the status misses is validated", () => {
     const s = bare();
@@ -294,6 +326,13 @@ describe("form validation", () => {
 });
 
 describe("completion payload", () => {
+  test("a skipped smtp is sent empty", () => {
+    const p = completePayload(
+      bare(),
+      form({ smtp: { server: "", user: "", password: "" } }),
+    );
+    assert.deepEqual(p.smtp, { server: "", user: "", password: "" });
+  });
   test("sends everything the status misses", () => {
     const p = completePayload(bare(), form({ metrics: true }));
     assert.equal(p.base_url, "https://cup.example.org");
@@ -405,25 +444,37 @@ describe("409 content", () => {
 });
 
 describe("submit button", () => {
+  test("skipping smtp is called that", () => {
+    for (const test of ["none", "ok", "failed", "sending"]) {
+      assert.equal(
+        submitLabel({ smtp: "skip", test }),
+        "Ohne Mailversand abschließen",
+      );
+    }
+  });
   test("says what saving without a good test means", () => {
     assert.equal(
-      submitLabel({ smtpMissing: true, test: "ok" }),
+      submitLabel({ smtp: "full", test: "ok" }),
       "Einrichtung abschließen",
     );
     assert.equal(
-      submitLabel({ smtpMissing: false, test: "none" }),
+      submitLabel({ smtp: "none", test: "none" }),
       "Einrichtung abschließen",
     );
     assert.equal(
-      submitLabel({ smtpMissing: true, test: "none" }),
+      submitLabel({ smtp: "partial", test: "none" }),
+      "Einrichtung abschließen",
+    );
+    assert.equal(
+      submitLabel({ smtp: "full", test: "none" }),
       "Ohne Testmail speichern",
     );
     assert.equal(
-      submitLabel({ smtpMissing: true, test: "failed" }),
+      submitLabel({ smtp: "full", test: "failed" }),
       "Trotzdem speichern",
     );
     assert.equal(
-      submitLabel({ smtpMissing: true, test: "sending" }),
+      submitLabel({ smtp: "full", test: "sending" }),
       "Ohne Testmail speichern",
     );
   });

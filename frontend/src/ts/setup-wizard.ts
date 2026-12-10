@@ -109,7 +109,7 @@ export interface StepViews {
   smtp: { server: FieldView; user: FieldView; password: FieldView };
   secrets: { jwt_secret: FieldView; reload_db_token: FieldView };
   metrics: FieldView;
-  testMail: { needed: boolean; available: boolean; reason: string };
+  testMail: { available: boolean; reason: string };
 }
 
 const field = (state: Source | undefined, whenMissing = ""): FieldView => {
@@ -140,7 +140,7 @@ export function stepViews(status: SetupStatus): StepViews {
       id: "smtp",
       title: "SMTP",
       state: smtp.state,
-      label: `SMTP: ${text(smtp.state, "noch einzugeben")}`,
+      label: `SMTP: ${text(smtp.state, "optional")}`,
     },
     {
       id: "secrets",
@@ -189,7 +189,6 @@ export function stepViews(status: SetupStatus): StepViews {
       editable: sf(secrets, "metrics_token") === "missing",
     },
     testMail: {
-      needed: smtp.state === "missing",
       available: !mixed,
       reason: mixed
         ? "Der Server ist noch nicht gesetzt, Benutzer oder Passwort aber schon. Ein Test ist so nicht möglich."
@@ -231,6 +230,24 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+export type SmtpMode = "none" | "skip" | "partial" | "full";
+
+/**
+ * What the typed SMTP input means: `none` when the status leaves nothing to
+ * type, `skip` when all editable fields are empty, `full` when all are filled.
+ */
+export function smtpMode(status: SetupStatus, form: WizardForm): SmtpMode {
+  const v = stepViews(status).smtp;
+  const filled = [
+    [v.server, form.smtp.server.trim()],
+    [v.user, form.smtp.user.trim()],
+    [v.password, form.smtp.password],
+  ].filter(([f]) => (f as FieldView).editable) as [FieldView, string][];
+  if (filled.length === 0) return "none";
+  const n = filled.filter(([, value]) => value !== "").length;
+  return n === 0 ? "skip" : n === filled.length ? "full" : "partial";
+}
+
 /** Errors per field key (`admin.email`, `smtp.server`, …), for what the status misses. */
 export function validateForm(
   status: SetupStatus,
@@ -242,19 +259,23 @@ export function validateForm(
   if (base_url.state === "missing" && !isHttpUrl(form.base_url)) {
     errors["base_url"] = "Es wird eine http(s)-Adresse benötigt.";
   }
-  if (views.smtp.server.editable && !form.smtp.server.trim()) {
-    errors["smtp.server"] = "Pflichtfeld.";
-  }
-  if (views.smtp.user.editable) {
-    if (!form.smtp.user.trim()) {
-      errors["smtp.user"] = "Pflichtfeld.";
-    } else if (!looksLikeEmail(form.smtp.user)) {
+  // Empty smtp is a skip; only a partly filled one needs the rest.
+  const mode = smtpMode(status, form);
+  if (mode === "partial" || mode === "full") {
+    const need = (editable: boolean, empty: boolean, key: string) => {
+      if (editable && empty) errors[key] = "Pflichtfeld.";
+    };
+    need(views.smtp.server.editable, !form.smtp.server.trim(), "smtp.server");
+    need(views.smtp.user.editable, !form.smtp.user.trim(), "smtp.user");
+    need(views.smtp.password.editable, !form.smtp.password, "smtp.password");
+    if (
+      views.smtp.user.editable &&
+      form.smtp.user.trim() &&
+      !looksLikeEmail(form.smtp.user)
+    ) {
       errors["smtp.user"] =
         "Der Benutzer muss eine E-Mail-Adresse sein, sie ist der Absender der Mails.";
     }
-  }
-  if (views.smtp.password.editable && !form.smtp.password) {
-    errors["smtp.password"] = "Pflichtfeld.";
   }
   if (admin.state === "missing") {
     const a = form.admin;
@@ -380,12 +401,11 @@ export function conflictView(body: ConflictBody): ConflictView {
 
 export type TestState = "none" | "sending" | "ok" | "failed";
 
-/** The submit button: saving without a successful test is called what it is. */
-export function submitLabel(args: {
-  smtpMissing: boolean;
-  test: TestState;
-}): string {
-  if (!args.smtpMissing || args.test === "ok") return "Einrichtung abschließen";
+/** The submit button: skipping and saving without a good test are called what they are. */
+export function submitLabel(args: { smtp: SmtpMode; test: TestState }): string {
+  if (args.smtp === "skip") return "Ohne Mailversand abschließen";
+  if (args.smtp !== "full" || args.test === "ok")
+    return "Einrichtung abschließen";
   return args.test === "failed"
     ? "Trotzdem speichern"
     : "Ohne Testmail speichern";
