@@ -140,7 +140,7 @@ Prefer the environment variable: a command line flag is visible in the process l
 
 The SMTP settings are optional: `SMTP_SERVER`, `SMTP_USER` and `SMTP_PASSWORD` (or
 `[smtp]`) replace the ones stored in the database at startup (ADR 0028; the first-run setup stores them too);
-without either, the server runs but can't send mails. There are no built-in secrets. The `jwt_secret`
+without either, the server runs but can't send mails: password reset and club mails answer 503, the UI hides them, and users who register get their email verification skipped (ADR 0033). There are no built-in secrets. The `jwt_secret`
 (`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database
 (ADR 0028, a column of the single-row `system_settings` table): a configured value updates it, and without one the stored value is
 used. The first-run setup generates one if there is none. `reload_db_token`
