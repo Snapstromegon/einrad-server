@@ -42,7 +42,6 @@ pub async fn list_users(
             id: user.id,
             name: user.name,
             email: user.email,
-            email_verified: user.email_verification.is_verified(),
             email_verification: user.email_verification,
             roles,
             club_id: user.club_id,

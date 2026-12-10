@@ -33,7 +33,6 @@ async fn register_creates_unverified_user_logs_in_and_sends_mail() {
     assert_eq!(whoami.status, StatusCode::OK);
     assert_eq!(whoami.body["id"], user_id);
     assert_eq!(whoami.body["email"], email_for("Alex"));
-    assert_eq!(whoami.body["email_verified"], false);
     assert_eq!(whoami.body["email_verification"], "pending");
     assert_eq!(whoami.body["roles"], serde_json::json!([]));
 
@@ -71,7 +70,6 @@ async fn register_without_smtp_skips_the_verification_and_sends_no_mail() {
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let cookie = response.jwt_cookie().expect("register sets jwt cookie");
     let whoami = app.get("/api/query/whoami", Some(&cookie)).await;
-    assert_eq!(whoami.body["email_verified"], false);
     assert_eq!(whoami.body["email_verification"], "skipped");
     let tokens: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mail_verification")
         .fetch_one(&app.db)
@@ -241,7 +239,7 @@ async fn verify_email_marks_user_verified_and_consumes_token() {
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let cookie = response.jwt_cookie().expect("verify_email sets jwt cookie");
     let whoami = app.get("/api/query/whoami", Some(&cookie)).await;
-    assert_eq!(whoami.body["email_verified"], true);
+    assert_eq!(whoami.body["email_verification"], "verified");
     assert_eq!(whoami.body["email_verification"], "verified");
 
     let reused = app

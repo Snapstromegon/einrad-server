@@ -12,7 +12,12 @@ pub enum EmailVerification {
 }
 
 impl EmailVerification {
-    pub fn is_verified(self) -> bool {
-        self == Self::Verified
+    /// The name in the API and the `status` label of the users metric.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Verified => "verified",
+            Self::Skipped => "skipped",
+        }
     }
 }

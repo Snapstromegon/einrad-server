@@ -33,6 +33,7 @@ use tracing::error;
 
 use crate::{
     competition::{Competition, Features},
+    email_verification::EmailVerification,
     fees,
     http_server::{HttpServerOptions, routes::query::predict_timeplan::predict},
     reloadable_sqlite::ReloadableSqlite,
@@ -135,7 +136,11 @@ impl Metrics {
             "Version of the running server",
             Info::new(labels([("version", env!("CARGO_PKG_VERSION"))])),
         );
-        registry.register("users", "Registered users", m.users.clone());
+        registry.register(
+            "users",
+            "Registered users by email verification status (pending, verified, skipped)",
+            m.users.clone(),
+        );
         registry.register("clubs", "Registered clubs", m.clubs.clone());
         registry.register("riders", "Registered riders", m.riders.clone());
         registry.register(
@@ -290,7 +295,7 @@ impl Metrics {
         };
 
         let users = sqlx::query!(
-            r#"SELECT email_verification = 'verified' as "verified!: bool", COUNT(*) as "count!: i64" FROM users GROUP BY 1"#
+            r#"SELECT email_verification as "status: EmailVerification", COUNT(*) as "count!: i64" FROM users GROUP BY 1"#
         )
         .fetch_all(db)
         .await?;
@@ -298,7 +303,18 @@ impl Metrics {
             &self.users,
             users
                 .into_iter()
-                .map(|r| (labels([("verified", &r.verified.to_string())]), r.count))
+                .map(|r| {
+                    // `verified` is kept for dashboards from before the status
+                    // existed; it is `status="verified"` as a bool.
+                    let verified = r.status == EmailVerification::Verified;
+                    (
+                        labels([
+                            ("verified", &verified.to_string()),
+                            ("status", r.status.as_str()),
+                        ]),
+                        r.count,
+                    )
+                })
                 .collect(),
         );
 

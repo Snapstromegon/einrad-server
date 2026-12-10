@@ -1,4 +1,7 @@
-use crate::ids::{ClubId, UserId};
+use crate::{
+    email_verification::EmailVerification,
+    ids::{ClubId, UserId},
+};
 use axum::{Extension, Json};
 use tracing::instrument;
 
@@ -42,7 +45,7 @@ pub struct ClubContacts {
     /// the club.
     contact_name: String,
     contact_email: String,
-    contact_email_verified: bool,
+    contact_email_verification: EmailVerification,
     /// The club representative (Vereinsverantwortliche/r); the club contact
     /// unless the club named someone else.
     representative_name: String,
@@ -82,7 +85,7 @@ pub async fn list_clubs(
             clubs.fee_waiver,
             users.name as owner_name,
             users.email as owner_email,
-            users.email_verification = 'verified' as "owner_email_verified!: bool",
+            users.email_verification as "owner_email_verification: EmailVerification",
             COALESCE(clubs.responsible_name, users.name) as "responsible_name!: String",
             COALESCE(clubs.responsible_email, users.email) as "responsible_email!: String"
         FROM clubs
@@ -112,7 +115,7 @@ pub async fn list_clubs(
                 contacts: contacts.then_some(ClubContacts {
                     contact_name: row.owner_name,
                     contact_email: row.owner_email,
-                    contact_email_verified: row.owner_email_verified,
+                    contact_email_verification: row.owner_email_verification,
                     representative_name: row.responsible_name,
                     representative_email: row.responsible_email,
                 }),

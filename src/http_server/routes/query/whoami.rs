@@ -40,7 +40,6 @@ pub async fn whoami(
             id: user.id,
             name: user.name,
             email: user.email,
-            email_verified: user.email_verification.is_verified(),
             email_verification: user.email_verification,
             roles: auth.roles.clone(),
             club_id: user.club_id,
