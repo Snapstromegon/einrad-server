@@ -237,7 +237,7 @@ async fn metrics_show_the_deadlines() {
 }
 
 #[tokio::test]
-async fn users_are_counted_by_verification_status_and_by_the_old_verified_flag() {
+async fn users_are_counted_by_verification_status() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::without_smtp(db).await;
     app.create_user("Max Müller", false).await;
@@ -256,12 +256,8 @@ async fn users_are_counted_by_verification_status_and_by_the_old_verified_flag()
 
     let body = scrape(&app).await;
 
-    for (verified, status) in [
-        ("true", "verified"),
-        ("false", "pending"),
-        ("false", "skipped"),
-    ] {
-        let line = format!("einrad_server_users{{verified=\"{verified}\",status=\"{status}\"}} 1");
+    for status in ["verified", "pending", "skipped"] {
+        let line = format!("einrad_server_users{{status=\"{status}\"}} 1");
         assert!(has_line(&body, &line), "{line}\n{body}");
     }
 }

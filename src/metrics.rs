@@ -303,18 +303,7 @@ impl Metrics {
             &self.users,
             users
                 .into_iter()
-                .map(|r| {
-                    // `verified` is kept for dashboards from before the status
-                    // existed; it is `status="verified"` as a bool.
-                    let verified = r.status == EmailVerification::Verified;
-                    (
-                        labels([
-                            ("verified", &verified.to_string()),
-                            ("status", r.status.as_str()),
-                        ]),
-                        r.count,
-                    )
-                })
+                .map(|r| (labels([("status", r.status.as_str())]), r.count))
                 .collect(),
         );
 
