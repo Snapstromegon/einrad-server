@@ -3,6 +3,7 @@ import { provide } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { client } from "../../apiClient.js";
+import { smtpConfiguredContext } from "../../contexts/smtpConfigured.js";
 import { type User, userContext } from "../../contexts/user.js";
 import "./cup-centered-icon-box.js";
 import {
@@ -13,6 +14,9 @@ import { competitionName } from "../../utils.js";
 
 @customElement("cup-context-user")
 export default class CupContextUser extends LitElement {
+  @consume({ context: smtpConfiguredContext, subscribe: true })
+  smtpConfigured: boolean | null = null;
+
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
@@ -148,9 +152,13 @@ export default class CupContextUser extends LitElement {
               <a href="/register" id="register">
                 <i class="material-icon">app_registration</i> Registrieren
               </a>
-              <a href="/request_password_reset" id="pw-reset">
-                <i class="material-icon">key_off</i> Passwort Vergessen
-              </a>
+              ${
+                this.smtpConfigured
+                  ? html`<a href="/request_password_reset" id="pw-reset">
+                      <i class="material-icon">key_off</i> Passwort Vergessen
+                    </a>`
+                  : nothing
+              }
             </div>
           </form>
         </cup-centered-icon-box>`;

@@ -4,6 +4,7 @@ import { customElement, property, query } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { client } from "../../apiClient";
+import { smtpConfiguredContext } from "../../contexts/smtpConfigured";
 import {
   type SystemStatus,
   systemStatusContext,
@@ -25,6 +26,8 @@ interface NavLink {
   icon?: string;
   /** Only while the jury registration is on. */
   jury?: boolean;
+  /** Only while the server can send mails. */
+  mail?: boolean;
 }
 
 const adminLinks: NavLink[] = [
@@ -41,7 +44,7 @@ const adminLinks: NavLink[] = [
   { href: "/admin-awards", label: "Siegerehrung" },
   { href: "/admin-medals", label: "Medaillen" },
   { href: "/admin-judges", label: "Jury", jury: true },
-  { href: "/admin-mails", label: "Rundmail" },
+  { href: "/admin-mails", label: "Rundmail", mail: true },
   { href: "/admin-backups", label: "Backups" },
   { href: "/admin-system", label: "System" },
 ];
@@ -295,6 +298,9 @@ export default class CupAdminShell extends LitElement {
   @consume({ context: userContext, subscribe: true })
   user: User | null = null;
 
+  @consume({ context: smtpConfiguredContext, subscribe: true })
+  smtpConfigured: boolean | null = null;
+
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
@@ -360,11 +366,15 @@ export default class CupAdminShell extends LitElement {
   private renderNav() {
     const path = location.pathname;
     const jury = !!this.systemStatus?.jury_registration;
+    const mail = this.smtpConfigured === true;
     const permissions = this.user?.permissions ?? [];
     const opens = (link: NavLink) => canOpen(link.href, permissions);
     return html`<nav aria-label="Adminbereich">
         ${repeat(
-          adminLinks.filter((link) => (!link.jury || jury) && opens(link)),
+          adminLinks.filter(
+            (link) =>
+              (!link.jury || jury) && (!link.mail || mail) && opens(link),
+          ),
           (link) => link.href,
           (link) =>
             html`<a

@@ -3,6 +3,7 @@ import { html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
 import { unwrap } from "../../api";
 import { client } from "../../apiClient.js";
+import { smtpConfiguredContext } from "../../contexts/smtpConfigured.js";
 import {
   SYSTEM_STATUS_CHANGED,
   type SystemStatus,
@@ -30,10 +31,17 @@ const SETUP_PAGES = [
 export default class CupContextSystemStatus extends LitElement {
   @provide({ context: systemStatusContext }) systemStatus: SystemStatus | null =
     null;
+  @provide({ context: smtpConfiguredContext }) smtpConfigured: boolean | null =
+    null;
 
   SystemStatusTask = new Task(this, {
     task: async () => {
-      this.systemStatus = await unwrap(client.getSystemStatus());
+      const [status, smtp] = await Promise.all([
+        unwrap(client.getSystemStatus()),
+        unwrap(client.getSmtpConfigured()),
+      ]);
+      this.systemStatus = status;
+      this.smtpConfigured = smtp.configured;
       return this.systemStatus;
     },
     args: () => [],

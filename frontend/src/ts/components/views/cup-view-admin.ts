@@ -6,6 +6,7 @@ import { ifDefined } from "lit/directives/if-defined.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
+import { verificationChip } from "../../mail";
 import { renderContact } from "../elements/club-contact";
 import {
   type SystemStatus,
@@ -753,13 +754,10 @@ export default class CupViewAdmin extends LitElement {
                       <td><a href="mailto:${u.email}">${u.email}</a></td>
                       <td>
                         <span class="chips">
-                          ${
-                            u.email_verified
-                              ? html`<span class="chip ok">verifiziert</span>`
-                              : html`<span class="chip warn"
-                                  >unverifiziert</span
-                                >`
-                          }
+                          ${html`<span
+                              class="chip ${verificationChip(u.email_verification).tone}"
+                              >${verificationChip(u.email_verification).label}</span
+                            >`}
                           ${
                             u.roles.includes("system_admin")
                               ? html`<span class="chip">Systemadmin</span>`
@@ -802,7 +800,9 @@ export default class CupViewAdmin extends LitElement {
   }
 
   renderKpis(data: DashboardData, rows: ClubRow[]) {
-    const unverified = data.users.filter((u) => !u.email_verified).length;
+    const unverified = data.users.filter(
+      (u) => u.email_verification === "pending",
+    ).length;
     const sum = (f: (row: ClubRow) => number) =>
       rows.reduce((total, row) => total + f(row), 0);
     const groupStarts = (type: Act["act_type"]) =>
