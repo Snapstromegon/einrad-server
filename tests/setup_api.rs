@@ -100,7 +100,7 @@ impl Harness {
 
     async fn admins(&self) -> Vec<(String, String, bool)> {
         sqlx::query_as(
-            "SELECT users.email, users.password, users.email_verified FROM users \
+            "SELECT users.email, users.password, users.email_verification = 'verified' FROM users \
              JOIN user_roles ON user_roles.user_id = users.id WHERE role = 'system_admin'",
         )
         .fetch_all(&self.db)
@@ -705,7 +705,7 @@ async fn invalid_input_writes_nothing() {
 #[tokio::test]
 async fn an_email_used_by_another_user_is_rejected_before_anything_is_written() {
     let h = harness(CliArgs::default(), None).await;
-    sqlx::query("INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'max@example.org', true, 'Erika Beispiel', 'x')")
+    sqlx::query("INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'max@example.org', 'verified', 'Erika Beispiel', 'x')")
         .bind(uuid::Uuid::now_v7())
         .execute(&h.db)
         .await

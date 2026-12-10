@@ -617,7 +617,7 @@ impl TestApp {
     pub async fn create_user_with_roles(&self, name: &str, roles: &[&str]) -> UserId {
         let id = UserId::new();
         sqlx::query(
-            "INSERT INTO users (id, email, email_verified, name, password) VALUES (?, ?, true, ?, ?)",
+            "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, ?, 'verified', ?, ?)",
         )
         .bind(id)
         .bind(email_for(name))

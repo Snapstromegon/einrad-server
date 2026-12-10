@@ -534,7 +534,7 @@ mod tests {
     async fn insert_club(db: &SqlitePool, name: &str) -> ClubId {
         let owner_id = UserId::new();
         sqlx::query(
-            "INSERT INTO users (id, email, email_verified, name, password) VALUES (?, ?, true, ?, 'x')",
+            "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, ?, 'verified', ?, 'x')",
         )
         .bind(owner_id)
         .bind(format!("{owner_id}@example.com"))

@@ -34,6 +34,7 @@ pub struct RequestPasswordResetBody {
     request_body=RequestPasswordResetBody,
     responses(
         (status=200, content_type="application/json", body=RequestPasswordResetResponse),
+        (status=503, content_type="application/json", body=ClientError, description="SMTP is not set"),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]

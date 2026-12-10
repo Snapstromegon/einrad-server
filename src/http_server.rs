@@ -85,6 +85,10 @@ pub enum ClientError {
     /// The request clashes with the current state; the message is German.
     #[error("{0}")]
     Conflict(String),
+    /// A feature that needs something the server doesn't have set up; the
+    /// message is German.
+    #[error("{0}")]
+    ServiceUnavailable(String),
     #[error("Status code: {0}")]
     StatusCode(u16),
 }
@@ -106,7 +110,9 @@ impl From<HttpError> for ClientError {
             ),
             // The reason stays in the log; the German messages carry no secrets.
             HttpError::MailUnavailable(crate::mailer::MailUnavailable::NotConfigured) => {
-                ClientError::Generic("Der Mailversand ist nicht eingerichtet.".to_string())
+                ClientError::ServiceUnavailable(
+                    "Der Mailversand ist nicht eingerichtet.".to_string(),
+                )
             }
             HttpError::MailUnavailable(_) => ClientError::Generic(
                 "Die E-Mail konnte nicht gesendet werden. Bitte später erneut versuchen."
@@ -130,6 +136,7 @@ impl IntoResponse for ClientError {
                 Self::InternalServerError => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 Self::Generic(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 Self::Conflict(_) => axum::http::StatusCode::CONFLICT,
+                Self::ServiceUnavailable(_) => axum::http::StatusCode::SERVICE_UNAVAILABLE,
                 Self::InvalidCredentials => axum::http::StatusCode::UNAUTHORIZED,
                 Self::StatusCode(code) => axum::http::StatusCode::from_u16(*code).unwrap(),
             },
@@ -303,6 +310,22 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body, serde_json::json!({ "type": "InternalServerError" }));
+    }
+
+    #[tokio::test]
+    async fn unset_smtp_becomes_503_with_a_german_message() {
+        let (status, body) = response_parts(HttpError::MailUnavailable(
+            crate::mailer::MailUnavailable::NotConfigured,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "type": "ServiceUnavailable",
+                "message": "Der Mailversand ist nicht eingerichtet."
+            })
+        );
     }
 
     #[tokio::test]

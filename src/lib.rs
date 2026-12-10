@@ -8,6 +8,7 @@ pub mod config;
 pub mod db_backup;
 pub mod db_restore;
 pub mod demo;
+pub mod email_verification;
 pub mod export;
 pub mod fee_waivers;
 pub mod fees;

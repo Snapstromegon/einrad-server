@@ -4,6 +4,7 @@
 
 mod common;
 
+use axum::http::StatusCode;
 use common::{TestApp, in_memory_migrated};
 use einrad_server::{
     config::{CliArgs, ConfigFile},
@@ -230,28 +231,26 @@ async fn mails_follow_the_stored_settings_without_a_restart() {
 }
 
 #[tokio::test]
-async fn the_query_says_whether_smtp_is_configured_and_nothing_else() {
+async fn the_system_status_says_whether_smtp_is_configured_and_nothing_else() {
     let db = in_memory_migrated().await;
     let app = TestApp::without_smtp(db.clone()).await;
-    let unset = app.get("/api/query/get_smtp_configured", None).await;
-    assert_eq!(unset.body, serde_json::json!({ "configured": false }));
+    let unset = app.get("/api/query/get_system_status", None).await;
+    assert_eq!(unset.body["smtp_configured"], false);
 
     system_settings::set_smtp(&db, Some(&smtp("smtp.example.org", STORED_PASSWORD)))
         .await
         .unwrap();
-    let stored = app.get("/api/query/get_smtp_configured", None).await;
-    assert_eq!(stored.body, serde_json::json!({ "configured": true }));
+    let stored = app.get("/api/query/get_system_status", None).await;
+    assert_eq!(stored.body["smtp_configured"], true);
     assert!(!stored.body.to_string().contains(STORED_PASSWORD));
-    let status = app.get("/api/query/get_system_status", None).await;
-    assert!(!status.body.to_string().contains(STORED_PASSWORD));
 
     let configured = TestApp::with_configured_smtp(
         in_memory_migrated().await,
         smtp("smtp.example.org", "from-config"),
     )
     .await;
-    let reply = configured.get("/api/query/get_smtp_configured", None).await;
-    assert_eq!(reply.body, serde_json::json!({ "configured": true }));
+    let reply = configured.get("/api/query/get_system_status", None).await;
+    assert_eq!(reply.body["smtp_configured"], true);
 }
 
 #[tokio::test]
@@ -266,8 +265,11 @@ async fn a_mail_without_smtp_fails_with_a_clear_message_and_no_secret() {
             None,
         )
         .await;
-    assert!(reply.status.is_server_error(), "{:?}", reply.body);
-    assert!(reply.body.to_string().contains("nicht eingerichtet"));
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        reply.body["message"],
+        "Der Mailversand ist nicht eingerichtet."
+    );
 }
 
 mod extractors {

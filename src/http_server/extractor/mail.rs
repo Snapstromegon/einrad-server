@@ -8,7 +8,6 @@ use crate::{
     http_server::HttpError,
     mailer::{MailUnavailable, Mailer, mailer_from_db},
     reloadable_sqlite::ReloadableSqlite,
-    system_settings,
 };
 
 // A missing database in the router is a wiring bug, not an unset SMTP.
@@ -48,21 +47,5 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for Mailer {
             Err(MailUnavailable::NotConfigured) => Ok(None),
             Err(e) => Err(e.into()),
         }
-    }
-}
-
-/// Whether SMTP is set, without building a mailer or exposing the settings.
-#[derive(Debug, Clone, Copy)]
-pub struct MailConfigured(pub bool);
-
-impl<S: Send + Sync> FromRequestParts<S> for MailConfigured {
-    type Rejection = HttpError;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let smtp = system_settings::get(&db(parts).await?)
-            .await
-            .map_err(|e| MailUnavailable::Broken(e.to_string()))?
-            .smtp();
-        Ok(Self(smtp.is_some()))
     }
 }

@@ -33,7 +33,7 @@ async fn register_creates_unverified_user_logs_in_and_sends_mail() {
     assert_eq!(whoami.status, StatusCode::OK);
     assert_eq!(whoami.body["id"], user_id);
     assert_eq!(whoami.body["email"], email_for("Alex"));
-    assert_eq!(whoami.body["email_verified"], false);
+    assert_eq!(whoami.body["email_verification"], "pending");
     assert_eq!(whoami.body["roles"], serde_json::json!([]));
 
     let mail = app.single_mail().await;
@@ -53,6 +53,57 @@ async fn register_creates_unverified_user_logs_in_and_sends_mail() {
         "{}",
         mail.link()
     );
+}
+
+#[tokio::test]
+async fn register_without_smtp_skips_the_verification_and_sends_no_mail() {
+    let app = TestApp::without_smtp(common::in_memory_migrated().await).await;
+
+    let response = app
+        .post(
+            "/api/command/register",
+            register_body("Alex", PASSWORD),
+            None,
+        )
+        .await;
+
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let cookie = response.jwt_cookie().expect("register sets jwt cookie");
+    let whoami = app.get("/api/query/whoami", Some(&cookie)).await;
+    assert_eq!(whoami.body["email_verification"], "skipped");
+    let tokens: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mail_verification")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(tokens, 0);
+}
+
+#[tokio::test]
+async fn the_mail_endpoints_are_unavailable_without_smtp() {
+    let app = TestApp::without_smtp(common::in_memory_migrated().await).await;
+    let cookie = app.cookie_for(app.create_user("Max Müller", false).await);
+    for (path, body) in [
+        (
+            "/api/command/request_password_reset",
+            json!({ "email": email_for("Max Müller") }),
+        ),
+        ("/api/command/resend_mail_validation", json!({})),
+    ] {
+        let response = app.post(path, body, Some(&cookie)).await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+        assert_eq!(
+            response.body["message"],
+            "Der Mailversand ist nicht eingerichtet."
+        );
+    }
+    for table in ["password_resets", "mail_verification"] {
+        let rows: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
 }
 
 #[tokio::test]
@@ -188,7 +239,8 @@ async fn verify_email_marks_user_verified_and_consumes_token() {
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let cookie = response.jwt_cookie().expect("verify_email sets jwt cookie");
     let whoami = app.get("/api/query/whoami", Some(&cookie)).await;
-    assert_eq!(whoami.body["email_verified"], true);
+    assert_eq!(whoami.body["email_verification"], "verified");
+    assert_eq!(whoami.body["email_verification"], "verified");
 
     let reused = app
         .post("/api/command/verify_email", json!({ "token": token }), None)

@@ -118,6 +118,10 @@ _Avoid_: Staff, Helfer (as a term in the tool)
 The organizer role for the person taking photos at the event: sees the internal timeplan, the acts and the live act, and links Kürfotos to acts.
 _Avoid_: Photographer (as a role name)
 
+**Email verification** (E-Mail-Bestätigung):
+Where a user's email address stands: _pending_ (a verification mail was sent and its link is not followed yet), _verified_, or _skipped_ (the user registered while no SMTP was set, so no mail could be sent). Skipped is not unverified: nothing is waiting, and no prompt asks for it (ADR 0033).
+_Avoid_: Email confirmed, activated
+
 ### Clubs and riders
 
 **Club** (Verein):

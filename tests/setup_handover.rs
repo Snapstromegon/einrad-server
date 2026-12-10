@@ -575,10 +575,10 @@ async fn completion_stores_the_smtp_input_in_the_database_not_the_config_file() 
         "{config}"
     );
     assert!(!done.body.to_string().contains("smtp-pw"));
-    let configured = s
-        .api(Method::GET, "/api/query/get_smtp_configured", None, None)
+    let status = s
+        .api(Method::GET, "/api/query/get_system_status", None, None)
         .await;
-    assert_eq!(configured.body, json!({ "configured": true }));
+    assert_eq!(status.body["smtp_configured"], true);
 }
 
 #[tokio::test]
@@ -587,10 +587,10 @@ async fn completion_without_smtp_input_skips_it() {
     let done = s.complete(without_smtp(complete_body(""))).await;
     assert_eq!(done.status, StatusCode::OK, "{}", done.body);
     assert_eq!(stored_smtp(&s).await, None);
-    let configured = s
-        .api(Method::GET, "/api/query/get_smtp_configured", None, None)
+    let status = s
+        .api(Method::GET, "/api/query/get_system_status", None, None)
         .await;
-    assert_eq!(configured.body, json!({ "configured": false }));
+    assert_eq!(status.body["smtp_configured"], false);
 }
 
 #[tokio::test]

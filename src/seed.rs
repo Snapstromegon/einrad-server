@@ -2269,7 +2269,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         let statements: Vec<sqlx::query::Query<'_, sqlx::Sqlite, _>> = vec![
-            sqlx::query("INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'max@example.org', true, 'Max', '')")
+            sqlx::query("INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'max@example.org', 'verified', 'Max', '')")
                 .bind(user),
             sqlx::query("INSERT INTO clubs (id, name, owner_id) VALUES (?, 'Club A', ?)")
                 .bind(club)

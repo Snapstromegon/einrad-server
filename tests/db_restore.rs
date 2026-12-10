@@ -251,6 +251,12 @@ async fn an_older_backup_needs_force_and_is_migrated_without_another_backup() {
     assert_eq!(forced.status, StatusCode::OK, "{:?}", forced.body);
     assert_eq!(user_names(&db).await, ["Alter Admin"]);
     let mut conn = open(&db).await;
+    // The boolean of the old backup became the status.
+    let status: String = sqlx::query_scalar("SELECT email_verification FROM users")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(status, "verified");
     let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
         .fetch_one(&mut conn)
         .await

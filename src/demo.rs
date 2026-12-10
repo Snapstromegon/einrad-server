@@ -24,6 +24,7 @@ use crate::{
         CategoryConfig, CompetitionConfig, CompetitionFile, FinalConfig, HeatConfig,
         TimeplanEntryConfig, toml_date, toml_date_option, toml_datetime_option,
     },
+    email_verification::EmailVerification,
     gender::Gender,
     groups,
     rider_registration::{self, Pair, PartnerClubs},
@@ -400,14 +401,19 @@ impl DemoData {
                 .or_insert_with(|| generate_hash(password))
                 .clone();
             let id = Uuid::now_v7();
+            let status = if user.email_verified {
+                EmailVerification::Verified
+            } else {
+                EmailVerification::Pending
+            };
             sqlx::query!(
                 r#"
-                INSERT INTO users (id, email, email_verified, name, password)
+                INSERT INTO users (id, email, email_verification, name, password)
                 VALUES (?, ?, ?, ?, ?)
                 "#,
                 id,
                 user.email,
-                user.email_verified,
+                status,
                 user.name,
                 hash,
             )
