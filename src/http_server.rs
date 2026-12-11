@@ -5,8 +5,7 @@ use serde::Serialize;
 use tracing::{error, info};
 
 use crate::{
-    jwt::JWTConfig, mailer::Mailer, photos::Photos, player::PlayerHub,
-    reloadable_sqlite::ReloadableSqlite,
+    jwt::JWTConfig, photos::Photos, player::PlayerHub, reloadable_sqlite::ReloadableSqlite,
 };
 
 pub mod extractor;
@@ -35,6 +34,8 @@ pub enum HttpError {
     #[error("Mail error: {0}")]
     MailError(#[from] crate::mailer::MailError),
     #[error("{0}")]
+    MailUnavailable(#[from] crate::mailer::MailUnavailable),
+    #[error("{0}")]
     ErrorMessages(String),
     /// The request clashes with the current state (409), with a German
     /// message for the user.
@@ -54,6 +55,7 @@ impl IntoResponse for HttpError {
             HttpError::TemplateError(e) => error!("Template error: {e:?}"),
             HttpError::DBError(e) => error!("Database error: {e:?}"),
             HttpError::MailError(e) => error!("Mail error: {e:?}"),
+            HttpError::MailUnavailable(e) => error!("Mail unavailable: {e}"),
             _ => {}
         }
         ClientError::from(self).into_response()
@@ -83,6 +85,10 @@ pub enum ClientError {
     /// The request clashes with the current state; the message is German.
     #[error("{0}")]
     Conflict(String),
+    /// A feature that needs something the server doesn't have set up; the
+    /// message is German.
+    #[error("{0}")]
+    ServiceUnavailable(String),
     #[error("Status code: {0}")]
     StatusCode(u16),
 }
@@ -99,6 +105,16 @@ impl From<HttpError> for ClientError {
             HttpError::InternalServerError => ClientError::InternalServerError,
             HttpError::DBError(_) => ClientError::InternalServerError,
             HttpError::MailError(_) => ClientError::Generic(
+                "Die E-Mail konnte nicht gesendet werden. Bitte später erneut versuchen."
+                    .to_string(),
+            ),
+            // The reason stays in the log; the German messages carry no secrets.
+            HttpError::MailUnavailable(crate::mailer::MailUnavailable::NotConfigured) => {
+                ClientError::ServiceUnavailable(
+                    "Der Mailversand ist nicht eingerichtet.".to_string(),
+                )
+            }
+            HttpError::MailUnavailable(_) => ClientError::Generic(
                 "Die E-Mail konnte nicht gesendet werden. Bitte später erneut versuchen."
                     .to_string(),
             ),
@@ -120,6 +136,7 @@ impl IntoResponse for ClientError {
                 Self::InternalServerError => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 Self::Generic(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 Self::Conflict(_) => axum::http::StatusCode::CONFLICT,
+                Self::ServiceUnavailable(_) => axum::http::StatusCode::SERVICE_UNAVAILABLE,
                 Self::InvalidCredentials => axum::http::StatusCode::UNAUTHORIZED,
                 Self::StatusCode(code) => axum::http::StatusCode::from_u16(*code).unwrap(),
             },
@@ -164,7 +181,6 @@ impl std::fmt::Debug for HttpServerOptions {
 
 pub struct HttpServer {
     db: ReloadableSqlite,
-    mailer: Arc<Mailer>,
     jwt: Arc<JWTConfig>,
     options: Arc<HttpServerOptions>,
     player_hub: Arc<PlayerHub>,
@@ -176,13 +192,11 @@ impl HttpServer {
         options: HttpServerOptions,
         db: ReloadableSqlite,
         jwt: Arc<JWTConfig>,
-        mailer: Arc<Mailer>,
         player_hub: Arc<PlayerHub>,
         photos: Arc<Photos>,
     ) -> Self {
         Self {
             db,
-            mailer,
             options: Arc::new(options),
             jwt,
             player_hub,
@@ -195,7 +209,6 @@ impl HttpServer {
         routes::get_router(
             self.options.clone(),
             self.db.clone(),
-            self.mailer.clone(),
             self.jwt.clone(),
             self.player_hub.clone(),
             self.photos.clone(),
@@ -297,6 +310,22 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body, serde_json::json!({ "type": "InternalServerError" }));
+    }
+
+    #[tokio::test]
+    async fn unset_smtp_becomes_503_with_a_german_message() {
+        let (status, body) = response_parts(HttpError::MailUnavailable(
+            crate::mailer::MailUnavailable::NotConfigured,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "type": "ServiceUnavailable",
+                "message": "Der Mailversand ist nicht eingerichtet."
+            })
+        );
     }
 
     #[tokio::test]

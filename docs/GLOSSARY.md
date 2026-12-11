@@ -45,7 +45,7 @@ The short, editable form of a heat's or final's name, e.g. "E EM 1", for tight s
 _Avoid_: ID, key (for the code)
 
 **System config**:
-The settings of the server itself (address, database, SMTP, secrets), from the config file, environment variables and CLI flags, plus the **system settings** kept in the database; separate from the competition, which lives in the database.
+The settings of the server itself (address, database, SMTP, secrets), from the config file, environment variables and CLI flags, plus the **system settings** kept in the database (the JWT secret and optional SMTP settings; a configured SMTP replaces the stored one at startup, and mails only read the stored one); separate from the competition, which lives in the database.
 _Avoid_: Config (for the competition), settings (for the competition's)
 
 **System settings**:
@@ -117,6 +117,10 @@ _Avoid_: Staff, Helfer (as a term in the tool)
 **Fotograf** (Fotograf, Fotografin):
 The organizer role for the person taking photos at the event: sees the internal timeplan, the acts and the live act, and links Kürfotos to acts.
 _Avoid_: Photographer (as a role name)
+
+**Email verification** (E-Mail-Bestätigung):
+Where a user's email address stands: _pending_ (a verification mail was sent and its link is not followed yet), _verified_, or _skipped_ (the user registered while no SMTP was set, so no mail could be sent). Skipped is not unverified: nothing is waiting, and no prompt asks for it (ADR 0033).
+_Avoid_: Email confirmed, activated
 
 ### Clubs and riders
 
@@ -399,6 +403,32 @@ An award for each rider of the first three places of a final, and for each group
 A photo linked to one act, shown on the info board during the award ceremonies.
 _Avoid_: Act photo, Bild
 
+### Audio setup
+
+**Player** (Player):
+A device that plays the music: the **Web player** (a browser tab, one stereo output), the server's own sound card, or the `cup-player` program. Only one player is active at a time.
+
+**Audio setup** (Audio-Setup):
+The admin view that configures outputs, their channels, levels and scenes for all players. See ADR 0032.
+
+**Source kind** (Quellenart):
+What is playing: act music, other music or an announcement. Routing is set per source kind, never per song.
+
+**Output** (Ausgang):
+A named mono or stereo destination such as "Act", shared by all players.
+
+**Output binding** (Kanalzuordnung):
+The physical channels of one player's device an **Output** plays on.
+
+**Mixer target** (Mischpult-Ziel):
+A named, controllable parameter of an audio interface's own mixer, such as a mic mute or a mix level; bound to a vendor control per player.
+
+**Mixer backend**:
+The player-side code that reads and writes one interface type's **Mixer targets** (ALSA first).
+
+**Scene** (Szene):
+A set of levels and mutes for **Outputs** and **Mixer targets**. A **State scene** (Zustandsszene) applies automatically while a **Source kind** plays or nothing does; a **Manual scene** (manuelle Szene) is triggered by hand and ends at the next change of state.
+
 ### Storage
 
 **Stored file**:
@@ -437,6 +467,8 @@ _Avoid_: Mapping, storage config
 - A **Booking** is a **Payment** of one **Club**, an **Unassigned booking** or an **Ignored booking**; a club's **Paid** amount is the sum of its payments, set against its **Amount due**.
 - A club's **Credited deployments** below its **Jury obligation** cost a **Jury fee** per missing **Jury deployment**.
 - A **Fee waiver** applies to a **Club**, a **Rider** or an **Act**; it lowers the **Amount due** but never the **Jury obligation**, except for a withdrawn act.
+- A **Source kind** is routed to a list of **Outputs**, each with a gain; an **Output** is bound to physical channels per **Player** by an **Output binding**.
+- A **Scene** sets levels and mutes on **Outputs** and **Mixer targets** and never changes routing; a **Manual scene** replaces the **State scene** until the state changes.
 
 ## Example dialogue
 

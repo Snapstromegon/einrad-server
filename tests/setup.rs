@@ -44,7 +44,7 @@ fn resolve(config: &str) -> Result<Settings, String> {
 }
 
 async fn add_admin(db: &sqlx::SqlitePool) {
-    sqlx::query("INSERT INTO users (id, email, email_verified, name, password) VALUES (?, 'admin@cup.test', true, 'Max Müller', 'x')")
+    sqlx::query("INSERT INTO users (id, email, email_verification, name, password) VALUES (?, 'admin@cup.test', 'verified', 'Max Müller', 'x')")
         .bind(uuid::Uuid::now_v7())
         .execute(db)
         .await
@@ -115,15 +115,11 @@ fn setup_cookie(response: &Response) -> String {
 // The trigger
 
 #[tokio::test]
-async fn missing_smtp_starts_the_setup() {
+async fn missing_smtp_does_not_start_the_setup() {
     let db = in_memory_migrated().await;
     add_admin(&db).await;
     let settings = resolve("[auth]\njwt_secret = \"a-long-random-secret\"");
-    let reason = pending_reason(&settings, &db).await.unwrap().unwrap();
-    match reason {
-        PendingReason::IncompleteConfig(missing) => assert!(missing.contains("SMTP"), "{missing}"),
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(pending_reason(&settings, &db).await.unwrap(), None);
 }
 
 #[tokio::test]

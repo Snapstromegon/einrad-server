@@ -3,6 +3,7 @@ import { Task } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { errorMessage, unwrap } from "../../api";
+import { awaitsVerification } from "../../mail";
 import { client } from "../../apiClient";
 import {
   type SystemStatus,
@@ -331,9 +332,12 @@ export default class CupViewHome extends LitElement {
         </p>
       </div>
       ${
-        this.user.email_verified
-          ? this.renderCreateClub()
-          : this.renderVerifyMail()
+        awaitsVerification(
+          this.user.email_verification,
+          this.systemStatus?.smtp_configured,
+        )
+          ? this.renderVerifyMail()
+          : this.renderCreateClub()
       }
     </cup-club-portal>`;
   }

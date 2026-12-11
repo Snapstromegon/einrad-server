@@ -24,7 +24,6 @@ pub struct Auth {
     /// Sorted.
     pub roles: Vec<Role>,
     pub club_id: Option<ClubId>,
-    pub email_verified: bool,
 }
 
 impl Auth {
@@ -139,7 +138,7 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for Auth {
             let db = parts.extensions.get::<ReloadableSqlite>().unwrap();
             let user = sqlx::query!(
                 r#"
-                SELECT email, name, club_id as "club_id: ClubId", email_verified FROM users WHERE id = ?
+                SELECT email, name, club_id as "club_id: ClubId" FROM users WHERE id = ?
                 "#,
                 user_id,
             )
@@ -162,7 +161,6 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for Auth {
                 name: user.name,
                 roles,
                 club_id: user.club_id,
-                email_verified: user.email_verified,
             }))
         } else {
             Ok(None)

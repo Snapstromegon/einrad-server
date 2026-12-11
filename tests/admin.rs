@@ -220,6 +220,7 @@ async fn system_status_reflects_open_registration() {
             "jury_registration": true,
             "moderation_input": false,
             "startlist_published": true,
+            "smtp_configured": true,
         })
     );
     assert_eq!(competition["name"], "Einradevent 2027 (Demo)");

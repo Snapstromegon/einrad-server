@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     competition::Competition,
+    email_verification::EmailVerification,
     http_server::{ClientError, HttpError, HttpServerOptions},
     jwt::JWTConfig,
     mailer::Mailer,
@@ -65,9 +66,9 @@ pub async fn register(
     cookies: CookieJar,
     capabilities: Capabilities,
     Extension(db): Extension<ReloadableSqlite>,
-    Extension(mailer): Extension<Arc<Mailer>>,
     Extension(jwt_config): Extension<Arc<JWTConfig>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
+    mailer: Option<Mailer>,
     Json(body): Json<RegisterBody>,
 ) -> Result<(CookieJar, Json<RegisterResponse>), HttpError> {
     if !capabilities.can_register {
@@ -78,54 +79,62 @@ pub async fn register(
     check_email_exists(&db, &body.email).await?;
     let user_id = UserId::new();
     let hashed_password = generate_hash(body.password);
+    // Without SMTP there is no mail to confirm with (ADR 0033).
+    let status = if mailer.is_some() {
+        EmailVerification::Pending
+    } else {
+        EmailVerification::Skipped
+    };
     sqlx::query!(
         r#"
-        INSERT INTO users (id, name, email, email_verified, password)
+        INSERT INTO users (id, name, email, email_verification, password)
         VALUES (?, ?, ?, ?, ?)
         "#,
         user_id,
         body.name,
         body.email,
-        false,
+        status,
         hashed_password,
     )
     .execute(&db)
     .await?;
 
-    // Create a token for email verification
-    let email_token = Uuid::new_v4();
-    let now = time::OffsetDateTime::now_utc();
-    sqlx::query!(
-        r#"
+    if let Some(mailer) = mailer {
+        // Create a token for email verification
+        let email_token = Uuid::new_v4();
+        let now = time::OffsetDateTime::now_utc();
+        sqlx::query!(
+            r#"
         INSERT INTO mail_verification (id, user_id, created_at)
         VALUES (?, ?, ?)
         "#,
-        email_token,
-        user_id,
-        now
-    )
-    .execute(&db)
-    .await?;
-
-    let verify_link = Url::parse(&http_options.base_url)
-        .expect("Invalid Base URL")
-        .join(&format!("/verify_email?token={}", email_token))
-        .expect("Invalid URL")
-        .to_string();
-
-    let event_name = Competition::event_name(&db).await?;
-    mailer
-        .send_text(
-            &body.email,
-            &format!("{event_name} - Email bestätigen"),
-            &VerifyMail {
-                event_name: &event_name,
-                name: &body.name,
-                verify_link: &verify_link,
-            }
-            .render()?,
+            email_token,
+            user_id,
+            now
         )
+        .execute(&db)
         .await?;
+
+        let verify_link = Url::parse(&http_options.base_url)
+            .expect("Invalid Base URL")
+            .join(&format!("/verify_email?token={}", email_token))
+            .expect("Invalid URL")
+            .to_string();
+
+        let event_name = Competition::event_name(&db).await?;
+        mailer
+            .send_text(
+                &body.email,
+                &format!("{event_name} - Email bestätigen"),
+                &VerifyMail {
+                    event_name: &event_name,
+                    name: &body.name,
+                    verify_link: &verify_link,
+                }
+                .render()?,
+            )
+            .await?;
+    }
 
     Ok((
         jwt_config.add_jwt_cookie(cookies, user_id).map_err(|e| {

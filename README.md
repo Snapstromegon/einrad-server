@@ -138,8 +138,9 @@ token file, which only says that the token comes from `SETUP_TOKEN`. A blank
 value counts as unset; there is no minimum length, so choose a long random one.
 Prefer the environment variable: a command line flag is visible in the process list.
 
-The SMTP settings are required: the server doesn't start normally without them
-and names what is missing. There are no built-in secrets. The `jwt_secret`
+The SMTP settings are optional: `SMTP_SERVER`, `SMTP_USER` and `SMTP_PASSWORD` (or
+`[smtp]`) replace the ones stored in the database at startup (ADR 0028; the first-run setup stores them too);
+without either, the server runs but can't send mails: password reset and club mails answer 503, the UI hides them, and users who register get their email verification skipped (ADR 0033). There are no built-in secrets. The `jwt_secret`
 (`--jwt-secret`, `JWT_SECRET`, `[auth] jwt_secret`) is kept in the database
 (ADR 0028, a column of the single-row `system_settings` table): a configured value updates it, and without one the stored value is
 used. The first-run setup generates one if there is none. `reload_db_token`
@@ -689,7 +690,7 @@ ansible-playbook -i deploy/inventory.yml deploy/preview-pr.yml \
 - **Config:** `~/previews/pr-12/env`, rendered from
   [`templates/preview-pr.env.j2`](deploy/templates/preview-pr.env.j2)
   without secrets: `DATABASE_URL`, `BASE_URL`, `HTTP_ADDRESS` and SMTP to Mailpit
-  (`smtp://127.0.0.1:1025`). `secrets.env` next to it holds the required `JWT_SECRET` and
+  (`smtp://127.0.0.1:1025`; a clean preview has no SMTP, so the setup asks for it). `secrets.env` next to it holds the required `JWT_SECRET` and
   the optional `RELOAD_DB_TOKEN`, generated with `openssl rand` on the first deploy and
   kept, so logins survive a deploy. No `config.toml` or `competition.toml`.
 - **Demo data:** every run stops the instance and recreates its database
@@ -726,8 +727,9 @@ migrations against an empty database:
   (`config.toml`, `competition.toml`, the setup token file, `.env`). There is
   no `seed_demo`, no `demo-data.toml`, no song cache and no ffmpeg or curl
   install.
-- **Config:** the env file holds only `SMTP_*` (Mailpit), `HTTP_ADDRESS`,
-  `BASE_URL`, `DATABASE_URL` and `SETUP_TOKEN`. There is no `secrets.env` (the
+- **Config:** the env file holds only `HTTP_ADDRESS`, `BASE_URL`, `DATABASE_URL`
+  and `SETUP_TOKEN`. There is no `SMTP_*`, so the setup asks for SMTP (enter the
+  VM's Mailpit, `smtp://127.0.0.1:1025`, to try the mail features). There is no `secrets.env` (the
   wizard generates the JWT secret into the database), no `RELOAD_DB_TOKEN` and
   no metrics. As the unit template wants `secrets.env`, a clean instance gets a
   systemd drop-in (`einrad-server@pr-<n>.service.d/clean.conf`) that loads the

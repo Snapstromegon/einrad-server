@@ -2,6 +2,7 @@
 // verified; "–" for whoever may not see club contacts.
 import { html, nothing } from "lit";
 import type { schemas } from "../../apiClient";
+import { verificationChip } from "../../mail";
 
 export const renderContact = (
   contacts: schemas.ClubContacts | null | undefined,
@@ -15,8 +16,11 @@ export const renderContact = (
           >${contacts.contact_email}</a
         >
         ${
-          contacts.contact_email_verified
+          contacts.contact_email_verification === "verified"
             ? nothing
-            : html`<span class="chip warn">unverifiziert</span>`
+            : html`<span
+                class="chip ${verificationChip(contacts.contact_email_verification).tone}"
+                >${verificationChip(contacts.contact_email_verification).label}</span
+              >`
         }`
     : "–";

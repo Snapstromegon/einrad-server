@@ -13,13 +13,12 @@ use crate::{
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
-    mailer::Mailer,
     normalize,
     photos::Photos,
     player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
     seed::{self, Report},
-    setup,
+    setup, system_settings,
 };
 
 /// The normal-mode server, ready to serve.
@@ -30,12 +29,12 @@ pub struct NormalMode {
 }
 
 /// Everything a normal start does after the competition file was applied:
-/// mailer, the competition (or setup mode when there is none), JWT keys,
+/// the competition (or setup mode when there is none), JWT keys,
 /// player hub and background jobs. Nothing is bound or served yet. A setup
 /// token file left in `config_dir` is removed: the setup isn't needed.
 ///
 /// # Errors
-/// If the mailer's SMTP server setting is invalid or a component can't start.
+/// If a component can't start.
 pub async fn build(
     db: SqlitePool,
     settings: Settings,
@@ -43,15 +42,6 @@ pub async fn build(
     config_dir: &std::path::Path,
 ) -> eyre::Result<NormalMode> {
     setup::remove_stale_token_file(config_dir);
-    info!("Build Mail client");
-    let mailer = Mailer::try_new(
-        &settings.smtp_server,
-        &settings.smtp_username,
-        &settings.smtp_password,
-        &settings.smtp_username,
-    )
-    .map_err(|e| eyre!("The SMTP server setting is invalid: {e}"))?;
-
     match seed::startup_competition(&db).await.map_err(|e| eyre!(e))? {
         Some(competition) => info!(
             "Running competition {} ({})",
@@ -75,6 +65,9 @@ pub async fn build(
         settings.insecure_cookies,
     ));
 
+    // SMTP from the CLI, environment or file is written to the database, which
+    // the mail extractors read (ADR 0028); without it the stored one stays.
+    system_settings::apply_configured_smtp(&db, settings.smtp().as_ref()).await?;
     let db = ReloadableSqlite::new(db, settings.database_url);
     ensure_data_folders(&settings.data_path)?;
     move_flat_songs(&db, &settings.data_path).await?;
@@ -103,7 +96,6 @@ pub async fn build(
         },
         db,
         jwt.clone(),
-        Arc::new(mailer),
         player_hub,
         photos,
     );

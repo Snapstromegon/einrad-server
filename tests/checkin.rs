@@ -316,7 +316,7 @@ async fn list_clubs_shows_clubs_with_owners_to_admins() {
             "contacts": {
                 "contact_name": "Owner",
                 "contact_email": "owner@cup.test",
-                "contact_email_verified": true,
+                "contact_email_verification": "verified",
                 "representative_name": "Owner",
                 "representative_email": "owner@cup.test",
             },

@@ -24,6 +24,7 @@ use crate::{
         CategoryConfig, CompetitionConfig, CompetitionFile, FinalConfig, HeatConfig,
         TimeplanEntryConfig, toml_date, toml_date_option, toml_datetime_option,
     },
+    email_verification::EmailVerification,
     gender::Gender,
     groups,
     rider_registration::{self, Pair, PartnerClubs},
@@ -400,14 +401,19 @@ impl DemoData {
                 .or_insert_with(|| generate_hash(password))
                 .clone();
             let id = Uuid::now_v7();
+            let status = if user.email_verified {
+                EmailVerification::Verified
+            } else {
+                EmailVerification::Pending
+            };
             sqlx::query!(
                 r#"
-                INSERT INTO users (id, email, email_verified, name, password)
+                INSERT INTO users (id, email, email_verification, name, password)
                 VALUES (?, ?, ?, ?, ?)
                 "#,
                 id,
                 user.email,
-                user.email_verified,
+                status,
                 user.name,
                 hash,
             )
@@ -1118,6 +1124,17 @@ mod tests {
         assert!(user("system_admin").is_ok());
         let err = user("admin").unwrap_err();
         assert!(err.contains("use `organizer`"), "{err}");
+    }
+
+    #[test]
+    fn every_role_has_a_demo_user() {
+        let demo = DemoData::parse(DEMO).unwrap();
+        for role in crate::roles::Role::ALL {
+            assert!(
+                demo.users.iter().any(|user| user.roles.contains(&role)),
+                "no demo user has the role {role:?}: add one to demo-data.toml (ADR 0034)"
+            );
+        }
     }
 
     /// The timeplan has a second day (so the ride warnings can show that

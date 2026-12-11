@@ -91,7 +91,7 @@ pub async fn create_admin_with_hash(
     }
     let id = UserId::new();
     sqlx::query!(
-        "INSERT INTO users (id, email, email_verified, name, password) VALUES (?, ?, true, ?, ?)",
+        "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, ?, 'verified', ?, ?)",
         id,
         email,
         name,

@@ -8,8 +8,8 @@ import { iconStyles, resetStyles } from "../../styles/base";
 
 type MissingSong = schemas.MissingSong;
 
-/** The server accepts song files up to 10 MiB. */
-const MAX_SONG_SIZE = 10 * 1024 * 1024;
+/** The server accepts song files up to 50 MiB. */
+const MAX_SONG_SIZE = 50 * 1024 * 1024;
 
 /**
  * The acts whose song file is missing from the data directory: the name, the

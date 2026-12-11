@@ -235,3 +235,29 @@ async fn metrics_show_the_deadlines() {
         "{body}"
     );
 }
+
+#[tokio::test]
+async fn users_are_counted_by_verification_status() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::without_smtp(db).await;
+    app.create_user("Max Müller", false).await;
+    for (name, status) in [("Erika Mustermann", "pending"), ("Anna Schmidt", "skipped")] {
+        sqlx::query(
+            "INSERT INTO users (id, email, email_verification, name, password) VALUES (?, ?, ?, ?, 'x')",
+        )
+        .bind(einrad_server::ids::UserId::new())
+        .bind(common::email_for(name))
+        .bind(status)
+        .bind(name)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+
+    let body = scrape(&app).await;
+
+    for status in ["verified", "pending", "skipped"] {
+        let line = format!("einrad_server_users{{status=\"{status}\"}} 1");
+        assert!(has_line(&body, &line), "{line}\n{body}");
+    }
+}

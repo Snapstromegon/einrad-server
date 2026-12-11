@@ -92,6 +92,14 @@ impl Mailpit {
         );
     }
 
+    pub fn smtp(&self) -> Option<einrad_server::system_settings::SmtpSettings> {
+        Some(einrad_server::system_settings::SmtpSettings {
+            server: self.smtp_url.clone(),
+            user: FROM_ADDRESS.into(),
+            password: "test".into(),
+        })
+    }
+
     pub fn mailer(&self) -> Mailer {
         Mailer::new(&self.smtp_url, "test", "test", FROM_ADDRESS)
     }

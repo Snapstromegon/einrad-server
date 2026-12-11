@@ -31,16 +31,17 @@ pub struct ResendMailValidationBody {}
     request_body=ResendMailValidationBody,
     responses(
         (status=200, content_type="application/json", body=ResendMailValidationResponse),
+        (status=503, content_type="application/json", body=ClientError, description="SMTP is not set"),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
 #[instrument(skip(mailer))]
 #[axum::debug_handler]
 pub async fn resend_mail_validation(
-    Extension(mailer): Extension<Arc<Mailer>>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
     Extension(db): Extension<ReloadableSqlite>,
     auth: Auth,
+    mailer: Mailer,
     Json(_body): Json<ResendMailValidationBody>,
 ) -> Result<Json<ResendMailValidationResponse>, HttpError> {
     let db = db.get().await.clone();

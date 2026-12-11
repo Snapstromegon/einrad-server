@@ -10,13 +10,22 @@
 
 use sqlx::SqlitePool;
 
-use crate::config::{CliArgs, ConfigFile, non_blank};
+use crate::{
+    config::{CliArgs, ConfigFile, non_blank},
+    redacted::Redacted,
+};
 
 /// The stored system settings; `None` means a setting is not set yet.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SystemSettings {
     /// The secret that signs the login cookies.
     pub jwt_secret: Option<String>,
+    /// The SMTP server; set together with the user and the password, or not
+    /// at all (a CHECK in the database).
+    pub smtp_server: Option<String>,
+    pub smtp_user: Option<String>,
+    /// Write-only: no response may carry it.
+    pub smtp_password: Option<String>,
     /// The federation's official video qualification form; unset means
     /// [`DEFAULT_OFFICIAL_VIDEO_FORM_URL`].
     pub official_video_form_url: Option<String>,
@@ -25,12 +34,53 @@ pub struct SystemSettings {
 /// The built-in official form URL, in use while the setting is unset.
 pub const DEFAULT_OFFICIAL_VIDEO_FORM_URL: &str = "https://einradverband.de/wp-content/uploads/2026/06/Antrag-auf-eine-Videoqualifikation-im-Einrad-Freestyle_2026.pdf";
 
+// No derive: the secrets must never be printed.
+impl std::fmt::Debug for SystemSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SystemSettings")
+            .field("jwt_secret", &Redacted(&self.jwt_secret))
+            .field("smtp_server", &self.smtp_server)
+            .field("smtp_user", &self.smtp_user)
+            .field("smtp_password", &Redacted(&self.smtp_password))
+            .field("official_video_form_url", &self.official_video_form_url)
+            .finish()
+    }
+}
+
+/// A complete set of SMTP settings. The user is also the sender address.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SmtpSettings {
+    pub server: String,
+    pub user: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for SmtpSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpSettings")
+            .field("server", &self.server)
+            .field("user", &self.user)
+            .field("password", &Redacted(&self.password))
+            .finish()
+    }
+}
+
 impl SystemSettings {
     /// The official form URL in use: the stored one, else the built-in default.
     pub fn official_video_form_url(&self) -> &str {
         self.official_video_form_url
             .as_deref()
             .unwrap_or(DEFAULT_OFFICIAL_VIDEO_FORM_URL)
+    }
+
+    /// The stored SMTP settings, if there are any.
+    #[must_use]
+    pub fn smtp(&self) -> Option<SmtpSettings> {
+        Some(SmtpSettings {
+            server: self.smtp_server.clone()?,
+            user: self.smtp_user.clone()?,
+            password: self.smtp_password.clone()?,
+        })
     }
 }
 
@@ -41,7 +91,7 @@ impl SystemSettings {
 pub async fn get(db: &SqlitePool) -> sqlx::Result<SystemSettings> {
     sqlx::query_as!(
         SystemSettings,
-        r#"SELECT jwt_secret, official_video_form_url FROM system_settings WHERE id = 1"#
+        r#"SELECT jwt_secret, smtp_server, smtp_user, smtp_password, official_video_form_url FROM system_settings WHERE id = 1"#
     )
     .fetch_one(db)
     .await
@@ -58,6 +108,45 @@ pub async fn set_jwt_secret(db: &SqlitePool, value: &str) -> sqlx::Result<()> {
     )
     .execute(db)
     .await?;
+    Ok(())
+}
+
+/// Stores the SMTP settings, replacing earlier ones; `None` clears them.
+///
+/// # Errors
+/// If the database can't be written.
+pub async fn set_smtp(db: &SqlitePool, value: Option<&SmtpSettings>) -> sqlx::Result<()> {
+    let (server, user, password) = match value {
+        Some(v) => (Some(&v.server), Some(&v.user), Some(&v.password)),
+        None => (None, None, None),
+    };
+    sqlx::query!(
+        "UPDATE system_settings SET smtp_server = ?, smtp_user = ?, smtp_password = ? WHERE id = 1",
+        server,
+        user,
+        password
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Writes SMTP settings from the CLI, environment or config file to the
+/// database when they differ from the stored ones, so the database holds the
+/// value in use (ADR 0028). Without configured settings nothing changes and
+/// the stored ones stay.
+///
+/// # Errors
+/// If the database can't be read or written.
+pub async fn apply_configured_smtp(
+    db: &SqlitePool,
+    configured: Option<&SmtpSettings>,
+) -> sqlx::Result<()> {
+    if let Some(configured) = configured
+        && get(db).await?.smtp().as_ref() != Some(configured)
+    {
+        set_smtp(db, Some(configured)).await?;
+    }
     Ok(())
 }
 
