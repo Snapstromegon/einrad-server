@@ -90,7 +90,7 @@ rodio = { version = "0.23.0", optional = true, default-features = false, feature
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 roxmltree = "0.21"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 # The command-line player's connection to the server (feature player-client).
 futures-util = { version = "0.3", optional = true, features = ["sink"] }
 tokio-tungstenite = { version = "0.30.0", optional = true, features = ["rustls-tls-native-roots"] }

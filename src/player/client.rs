@@ -26,7 +26,6 @@ use tokio_tungstenite::{
 };
 use tracing::{info, warn};
 use url::Url;
-use uuid::Uuid;
 
 use super::{PlaybackState, PlayerMessage, PlayerStatus, Song, ToPlayer, ws::REPLACED};
 
@@ -277,8 +276,6 @@ pub async fn run(
     output: std_mpsc::Sender<ToPlayer>,
     mut statuses: mpsc::UnboundedReceiver<PlayerStatus>,
 ) -> Result<(), String> {
-    // reqwest and the websocket use rustls with ring; the first call wins.
-    let _ = rustls::crypto::ring::default_provider().install_default();
     let http = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .build()
