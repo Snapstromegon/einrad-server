@@ -216,7 +216,7 @@ export const sameGroupName = (a: string, b: string) =>
   normalizeGroupName(b).toLocaleLowerCase("de");
 
 /** The server accepts song files up to 10 MiB. */
-export const MAX_SONG_SIZE = 10 * 1024 * 1024;
+export const MAX_SONG_SIZE = 50 * 1024 * 1024;
 
 /**
  * Throws with a German message if the server won't take `file` as music, so

@@ -712,13 +712,13 @@ async fn save_act_song_rejects_files_over_10_mib() {
     let (cookie, single, _) = club_with_acts(&app).await;
     let uri = format!("/api/command/save_act_song?act_id={single}");
 
-    let largest = common::fake_mp3_with(&vec![0u8; 10 * 1024 * 1024 - 4]);
+    let largest = common::fake_mp3_with(&vec![0u8; 50 * 1024 * 1024 - 4]);
     let response = app
         .post_file(&uri, "max.mp3", &largest, Some(&cookie))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
 
-    let too_large = common::fake_mp3_with(&vec![0u8; 10 * 1024 * 1024 - 3]);
+    let too_large = common::fake_mp3_with(&vec![0u8; 50 * 1024 * 1024 - 3]);
     let response = app
         .post_file(&uri, "big.mp3", &too_large, Some(&cookie))
         .await;
