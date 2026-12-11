@@ -706,7 +706,7 @@ async fn save_act_song_rejects_malformed_headers() {
 }
 
 #[tokio::test]
-async fn save_act_song_rejects_files_over_10_mib() {
+async fn save_act_song_rejects_files_over_50_mib() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let (cookie, single, _) = club_with_acts(&app).await;
@@ -724,7 +724,7 @@ async fn save_act_song_rejects_files_over_10_mib() {
         .await;
     assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
 
-    let far_too_large = common::fake_mp3_with(&vec![0u8; 12 * 1024 * 1024]);
+    let far_too_large = common::fake_mp3_with(&vec![0u8; 52 * 1024 * 1024]);
     let response = app
         .post_file(&uri, "huge.mp3", &far_too_large, Some(&cookie))
         .await;
