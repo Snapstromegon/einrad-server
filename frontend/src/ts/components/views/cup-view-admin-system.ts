@@ -40,6 +40,23 @@ export default class CupViewAdminSystem extends LitElement {
   @state() updating = new Set<string>();
   @state() error: string | null = null;
 
+  /** Saves the official video form URL; blank resets to the built-in default. */
+  async onSaveFormUrl(e: SubmitEvent) {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
+    this.error = null;
+    try {
+      await unwrap(
+        client.setOfficialVideoFormUrl({
+          body: { url: new FormData(form).get("url") as string },
+        }),
+      );
+    } catch (e) {
+      this.error = `Formular-URL konnte nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
   /** Sends the user's full role set, so only `system_admin` changes. */
   async onToggle(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -81,7 +98,21 @@ export default class CupViewAdminSystem extends LitElement {
               ([label, value]) => html`<dt>${label}</dt>
                 <dd>${value}</dd>`,
             )}
-          </dl>`,
+          </dl>
+          <form @submit=${this.onSaveFormUrl}>
+            <label
+              >Offizielles Videoqualifikations-Formular (URL)
+              <input
+                type="url"
+                name="url"
+                size="70"
+                .value=${s.official_video_form_url ?? ""}
+                placeholder=${s.official_video_form_url_default}
+              />
+            </label>
+            <button type="submit">Speichern</button>
+            <p class="muted">Leer lassen für den eingebauten Standard.</p>
+          </form>`,
       })}
       <h2>Nutzer</h2>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}

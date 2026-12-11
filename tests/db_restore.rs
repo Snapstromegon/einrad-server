@@ -180,18 +180,28 @@ async fn corrupt_adminless_and_newer_backups_are_refused_even_with_force() {
     assert_eq!(backup_files(&dir), files_before);
 }
 
-/// The database file at the schema before the latest migration, with an
+/// The first migration the old backup lacks: the email verification status
+/// (#474), so restoring it also converts the old boolean.
+const OLD_BACKUP_LACKS: i64 = 20261207120000;
+
+/// The up migrations an old backup still has to run.
+fn pending_for_old_backup() -> usize {
+    sqlx::migrate!("./migrations")
+        .iter()
+        .filter(|m| m.migration_type.is_up_migration() && m.version >= OLD_BACKUP_LACKS)
+        .count()
+}
+
+/// The database file at the schema before [`OLD_BACKUP_LACKS`], with an
 /// Admin user, as an older release would have written it.
 async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
-    let full = sqlx::migrate!("./migrations");
-    let ups: Vec<_> = full
-        .iter()
-        .filter(|m| m.migration_type.is_up_migration())
-        .cloned()
-        .collect();
-    let last = ups.last().unwrap().clone();
     let mut older = sqlx::migrate::Migrator::DEFAULT;
-    older.migrations = ups[..ups.len() - 1].to_vec().into();
+    older.migrations = sqlx::migrate!("./migrations")
+        .iter()
+        .filter(|m| m.migration_type.is_up_migration() && m.version < OLD_BACKUP_LACKS)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
     let path = dir.0.join(name);
     let mut conn = SqliteConnection::connect(&format!("sqlite://{}?mode=rwc", path.display()))
         .await
@@ -209,7 +219,6 @@ async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
         .await
         .unwrap();
     conn.close().await.unwrap();
-    let _ = last;
     name.to_string()
 }
 
@@ -232,7 +241,7 @@ async fn an_older_backup_needs_force_and_is_migrated_without_another_backup() {
     assert_eq!(check.body["blocking"], json!([]));
     assert_eq!(
         check.body["pending_migrations"].as_array().unwrap().len(),
-        1
+        pending_for_old_backup()
     );
 
     let without = restore(&app, &admin, &old, false).await;

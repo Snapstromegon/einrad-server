@@ -143,6 +143,10 @@ A short code identifying the club in bank transfer references, unchanged when th
 A mail the organizer team writes once and sends to selected clubs, each club getting its own copy with its own data, addressed to its club contact and club representative.
 _Avoid_: Newsletter, Massenmail, Serienbrief
 
+**Video qualification** (Videoqualifikation):
+The application of a club's act to qualify with a video instead of a competition result. Each competition has a **Video qualification mode**: `off` (default), `link_to_form`, `link_tracking`, `on` or `on_without_rep_mail`, each adding to the one before; changing it never deletes applications or media. Except in `off`, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, contacts, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder). The passwords are write-only. (ADR 0030)
+_Avoid_: Video application (for the setting)
+
 **Rider** (FahrerIn):
 A person of a club who rides in acts.
 _Avoid_: Starter, StarterIn, TeilnehmerIn, athlete
