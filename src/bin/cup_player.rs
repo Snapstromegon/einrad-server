@@ -63,6 +63,8 @@ async fn main() -> eyre::Result<()> {
         .with_max_level(tracing::Level::INFO)
         .init();
 
+    rustls::crypto::aws_lc_rs::default_provider().install_default().expect("Couldn't install crypto provider!");
+
     if args.list_devices {
         for device in audio::output_devices().map_err(|e| eyre!(e))? {
             println!("{device}");

@@ -35,7 +35,6 @@ use tokio_tungstenite::{
     },
 };
 use url::Url;
-use uuid::Uuid;
 
 /// Every wait fails after this instead of hanging.
 const TIMEOUT: Duration = Duration::from_secs(5);

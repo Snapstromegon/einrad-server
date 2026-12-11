@@ -259,8 +259,8 @@ pub struct Photos {
 impl Photos {
     /// No photos until [`Photos::configure`] sets a source.
     pub fn new() -> Result<Arc<Self>, String> {
-        // reqwest uses rustls with ring; the first install wins.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // reqwest uses rustls without a crypto provider of its own.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))

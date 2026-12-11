@@ -892,6 +892,7 @@ export default class CupClubPortal extends LitElement {
     };
     return html`<dl class="facts">
       ${deadline("Meldeschluss", competition.registration_end)}
+      ${deadline("Jury bis", competition.jury?.registration_end)}
       ${deadline("Musik bis", competition.music_upload_end)}
       ${deadline("Zahlung bis", competition.payment_deadline)}
     </dl>`;

@@ -70,8 +70,6 @@ pub struct ImageFetcher {
 
 impl ImageFetcher {
     fn new() -> Result<Self, String> {
-        // reqwest uses rustls with ring; the first install wins.
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(TIMEOUT)

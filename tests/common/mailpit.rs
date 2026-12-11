@@ -75,7 +75,7 @@ impl Mailpit {
             {
                 Ok(container) => {
                     // reqwest uses rustls without a crypto provider of its own.
-                    let _ = rustls::crypto::ring::default_provider().install_default();
+                    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                     return Self {
                         _container: container,
                         smtp_url: format!("smtp://127.0.0.1:{smtp_port}"),

@@ -11,7 +11,6 @@ use std::{
 use crate::ids::PlayerId;
 use rodio::Decoder;
 use tracing::{error, info};
-use uuid::Uuid;
 
 use super::{
     PlayerHub, PlayerKind, Song, ToPlayer,
