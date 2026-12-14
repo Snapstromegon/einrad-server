@@ -34,6 +34,7 @@ import {
   songProblem,
   countRiders,
   songUrl,
+  formatSongDuration,
 } from "../../../utils";
 import {
   checkSong,
@@ -1642,6 +1643,7 @@ export default class CupClubStepActs extends LitElement {
       act.song_file
         ? html`<p>
             <i class="material-icon inline">music_note</i> ${act.song_file_name}
+            (${formatSongDuration(act.song_duration_ms)})
           </p>
           ${
             act.song_file_normalized

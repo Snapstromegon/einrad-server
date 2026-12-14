@@ -711,6 +711,10 @@ export const formatDuration = (seconds: number | null | undefined) => {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 };
 
+/** The length of a song (`song_duration_ms`) as "m:ss", "–" while it is unknown. */
+export const formatSongDuration = (ms: number | null | undefined) =>
+  ms == null ? "–" : formatDuration(ms / 1000);
+
 /**
  * Parses a duration typed as "m:ss", "h:mm:ss" or plain seconds (the inverse
  * of `formatDuration`); `null` if it isn't one.

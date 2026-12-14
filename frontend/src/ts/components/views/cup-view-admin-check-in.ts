@@ -30,6 +30,7 @@ import {
   MIN_GROUP_SIZE,
   participantName,
   countRiders,
+  formatSongDuration,
 } from "../../utils";
 import { type Starts, withStarts } from "../../starts";
 
@@ -338,6 +339,11 @@ export default class CupViewAdminCheckIn extends LitElement {
       .start .lbl {
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      .start .dur {
+        color: var(--color-text-muted);
+        font-size: 0.9em;
       }
 
       .start .rep {
@@ -1072,6 +1078,12 @@ export default class CupViewAdminCheckIn extends LitElement {
             ></span>`
           : nothing
       }${start.replacement ? html`<span class="rep">Ersatz</span>` : nothing}${
+        act?.song_file
+          ? html`<span class="dur" title="Länge der Musik"
+              >${formatSongDuration(act.song_duration_ms)}</span
+            >`
+          : nothing
+      }${
         stats
           ? html`<span
               class=${classMap({

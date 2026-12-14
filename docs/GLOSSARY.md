@@ -153,6 +153,9 @@ _Avoid_: Starter, StarterIn, TeilnehmerIn, athlete
 One performance with music: a single, a pair, a small group or a large group.
 _Avoid_: Routine, performance, Start
 
+**Music length** (Musiklänge):
+How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.
+
 **Single** (Einzelkür):
 An act of one rider, ranked separately for women and men (Einzel weiblich / Einzel männlich).
 

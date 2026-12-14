@@ -16,6 +16,7 @@ import {
 import {
   breakEnd,
   formatDuration,
+  formatSongDuration,
   formatTime,
   isFinalist,
   isGroupActType,
@@ -454,7 +455,7 @@ export default class CupViewAdminModeration extends LitElement {
   private renderSong(live: Live, act: Act) {
     const playback = this.playback;
     if (!playback || playback.act_id !== act.id) {
-      return nothing;
+      return this.renderSongLength(act);
     }
     const file = songFile(act, playback.original);
     if (!file) {
@@ -468,6 +469,15 @@ export default class CupViewAdminModeration extends LitElement {
       .duration=${playback.duration ?? 0}
       .limit=${live.act?.act_duration_seconds ?? 0}
     ></cup-waveform>`;
+  }
+
+  /** The music's length, before any player has loaded the song. */
+  private renderSongLength(act: Act) {
+    return act.song_file
+      ? html`<span class="label"
+          >Musik ${formatSongDuration(act.song_duration_ms)}</span
+        >`
+      : nothing;
   }
 
   private renderNext(live: Live) {
@@ -508,7 +518,7 @@ export default class CupViewAdminModeration extends LitElement {
           ? html`<cup-act-participants
               layout="inline"
               .act=${act}
-            ></cup-act-participants>`
+            ></cup-act-participants>${this.renderSongLength(act)}`
           : nothing
       }
     </section>`;

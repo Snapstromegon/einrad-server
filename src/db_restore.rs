@@ -43,6 +43,8 @@ pub struct MissingSong {
     pub song_file_name: Option<String>,
     /// The expected file, relative to the data directory.
     pub song_file: String,
+    /// The length of the song in milliseconds, if it was measured.
+    pub song_duration_ms: Option<i64>,
 }
 
 #[derive(Debug, Error)]
@@ -171,18 +173,17 @@ async fn check_pool(pool: &SqlitePool, migrator: &Migrator) -> Result<BackupChec
     Ok(check)
 }
 
-/// Acts whose original song file doesn't exist in `data_path`.
-///
-/// Tries the club names of the current schema; a database with an older
-/// schema (a backup before its migrations) gets the names without clubs.
+/// Acts whose original song file doesn't exist in `data_path`. Needs the
+/// current schema: a backup goes through [`missing_songs_in_backup`].
 pub async fn missing_songs(
     pool: &SqlitePool,
     data_path: &Path,
 ) -> Result<Vec<MissingSong>, sqlx::Error> {
-    type Row = (ActId, String, Option<String>, Option<String>, String);
-    let rich = sqlx::query_as::<_, Row>(
+    let songs = sqlx::query_as!(
+        MissingSong,
         r#"
-        SELECT acts.id, COALESCE(acts.group_name, acts.name),
+        SELECT acts.id as "act_id!: ActId",
+            COALESCE(acts.group_name, acts.name) as "name!: String",
             COALESCE(
                 (SELECT clubs.name FROM clubs WHERE clubs.id = acts.owner_club_id),
                 (SELECT group_concat(DISTINCT clubs.name)
@@ -190,54 +191,73 @@ pub async fn missing_songs(
                  JOIN rider ON rider.id = ap.rider_id
                  JOIN clubs ON clubs.id = rider.club_id
                  WHERE ap.act_id = acts.id)
-            ),
-            acts.song_file_name, acts.song_file
+            ) as "club?: String",
+            acts.song_file_name, acts.song_file as "song_file!", acts.song_duration_ms
         FROM acts WHERE acts.song_file IS NOT NULL
         ORDER BY COALESCE(acts.group_name, acts.name)
         "#,
     )
     .fetch_all(pool)
-    .await;
-    let rows = match rich {
-        Ok(rows) => rows,
-        Err(_) => sqlx::query_as::<_, (ActId, String, Option<String>, String)>(
-            "SELECT id, COALESCE(group_name, name), song_file_name, song_file \
-             FROM acts WHERE song_file IS NOT NULL ORDER BY COALESCE(group_name, name)",
-        )
-        .fetch_all(pool)
-        .await?
+    .await?;
+    let uploaded = crate::song_files::uploaded_dir(data_path);
+    Ok(songs
         .into_iter()
-        .map(|(id, name, file_name, file)| (id, name, None, file_name, file))
-        .collect(),
-    };
-    Ok(rows
-        .into_iter()
-        .filter(|(.., song_file)| {
-            !crate::song_files::uploaded_dir(data_path)
-                .join(song_file)
-                .is_file()
-        })
-        .map(
-            |(act_id, name, club, song_file_name, song_file)| MissingSong {
-                act_id,
-                name,
-                club,
-                song_file_name,
-                song_file,
-            },
-        )
+        .filter(|song| !uploaded.join(&song.song_file).is_file())
         .collect())
 }
 
-/// [`missing_songs`] for the backup file, opened read-only.
+/// Why [`missing_songs_in_backup`] failed.
+#[derive(Debug, Error)]
+pub enum BackupSongsError {
+    /// The backup can't be brought to the current schema, so it can't be
+    /// restored either.
+    #[error("{0}")]
+    Migration(String),
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+}
+
+/// [`missing_songs`] for the backup file: on a temporary copy next to it,
+/// migrated like a restore would. The backup itself is never modified.
 pub async fn missing_songs_in_backup(
     path: &Path,
     data_path: &Path,
-) -> Result<Vec<MissingSong>, sqlx::Error> {
-    let pool = open_read_only(path).await?;
-    let result = missing_songs(&pool, data_path).await;
+    migrator: &Migrator,
+) -> Result<Vec<MissingSong>, BackupSongsError> {
+    let copy = TempCopy::of(path).map_err(|e| BackupSongsError::Migration(format!("copy: {e}")))?;
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&copy.0))
+        .await?;
+    let result = match migrator.run(&pool).await {
+        Ok(()) => missing_songs(&pool, data_path).await.map_err(Into::into),
+        Err(e) => Err(BackupSongsError::Migration(format!("migration: {e}"))),
+    };
     pool.close().await;
     result
+}
+
+/// A copy of a file that is deleted when dropped.
+struct TempCopy(PathBuf);
+
+impl TempCopy {
+    fn of(source: &Path) -> std::io::Result<Self> {
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // Not `.sqlite`, so it's never listed as a backup.
+        let copy =
+            Self(source.with_file_name(format!("{name}.{}.check-tmp", uuid::Uuid::now_v7())));
+        std::fs::copy(source, &copy.0)?;
+        Ok(copy)
+    }
+}
+
+impl Drop for TempCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// The outcome of a successful [`restore`].
@@ -473,6 +493,38 @@ mod tests {
         let mut migrator = Migrator::DEFAULT;
         migrator.migrations = migrations.into();
         migrator
+    }
+
+    #[tokio::test]
+    async fn songs_of_a_backup_come_from_a_migrated_copy_that_is_removed() {
+        let dir = TempDir::new();
+        let path = dir.0.join("db.sqlite");
+        let url = format!("sqlite://{}?mode=rwc", path.display());
+        let pool = reloadable_sqlite::connect(&url).await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let backup = db_backup::backup_path(&path, datetime!(2026-01-01 00:00:00));
+        db_backup::create_backup_at(&pool, &backup).await.unwrap();
+        let backup_bytes = std::fs::read(&backup).unwrap();
+        let files = || {
+            let mut names: Vec<_> = std::fs::read_dir(&dir.0)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = files();
+
+        let songs = missing_songs_in_backup(&backup, &dir.0, &sqlx::migrate!("./migrations")).await;
+        assert!(songs.unwrap().is_empty());
+        let broken = missing_songs_in_backup(&backup, &dir.0, &failing_migrator()).await;
+        assert!(
+            matches!(broken, Err(BackupSongsError::Migration(_))),
+            "{broken:?}"
+        );
+
+        assert_eq!(std::fs::read(&backup).unwrap(), backup_bytes);
+        assert_eq!(files(), before);
     }
 
     #[tokio::test]

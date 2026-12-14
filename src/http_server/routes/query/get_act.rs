@@ -57,6 +57,7 @@ pub async fn get_act(
             view_act.song_file_name,
             view_act.song_file_normalized,
             view_act.normalization_status as "normalization_status: NormalizationStatus",
+            view_act.song_duration_ms,
             view_act.act_type as "act_type!: ActType",
             view_act.max_age as "max_age: f64",
             view_act.participants as "participants!: sqlx::types::Json<Vec<ActParticipant>>",

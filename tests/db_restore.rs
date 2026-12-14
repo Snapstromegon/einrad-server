@@ -180,18 +180,22 @@ async fn corrupt_adminless_and_newer_backups_are_refused_even_with_force() {
     assert_eq!(backup_files(&dir), files_before);
 }
 
-/// The database file at the schema before the latest migration, with an
-/// Admin user, as an older release would have written it.
+/// The schema version of the older release (before the email verification
+/// status), fixed so that newer migrations don't change what the insert below
+/// is written against.
+const OLD_SCHEMA_BEFORE: i64 = 20261207120000;
+
+/// The database file at an older release's schema, with an Admin user, as
+/// that release would have written it.
 async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
     let full = sqlx::migrate!("./migrations");
-    let ups: Vec<_> = full
-        .iter()
-        .filter(|m| m.migration_type.is_up_migration())
-        .cloned()
-        .collect();
-    let last = ups.last().unwrap().clone();
     let mut older = sqlx::migrate::Migrator::DEFAULT;
-    older.migrations = ups[..ups.len() - 1].to_vec().into();
+    older.migrations = full
+        .iter()
+        .filter(|m| m.migration_type.is_up_migration() && m.version < OLD_SCHEMA_BEFORE)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
     let path = dir.0.join(name);
     let mut conn = SqliteConnection::connect(&format!("sqlite://{}?mode=rwc", path.display()))
         .await
@@ -209,7 +213,6 @@ async fn old_schema_backup(dir: &TempDir, name: &str) -> String {
         .await
         .unwrap();
     conn.close().await.unwrap();
-    let _ = last;
     name.to_string()
 }
 
@@ -230,9 +233,13 @@ async fn an_older_backup_needs_force_and_is_migrated_without_another_backup() {
         .await;
     assert_eq!(check.status, StatusCode::OK, "{:?}", check.body);
     assert_eq!(check.body["blocking"], json!([]));
+    let newer = sqlx::migrate!("./migrations")
+        .iter()
+        .filter(|m| m.migration_type.is_up_migration() && m.version >= OLD_SCHEMA_BEFORE)
+        .count();
     assert_eq!(
         check.body["pending_migrations"].as_array().unwrap().len(),
-        1
+        newer
     );
 
     let without = restore(&app, &admin, &old, false).await;
@@ -417,6 +424,11 @@ async fn missing_songs_are_reported_and_missing_normalized_files_requeued() {
     let lost = app.add_single_act(&cookie, club, "Erika").await;
     let kept = app.add_single_act(&cookie, club, "Anna").await;
     set_song(&app, lost, &format!("{lost}.mp3"), "Verloren.mp3", None).await;
+    sqlx::query("UPDATE acts SET song_duration_ms = 154000 WHERE id = ?")
+        .bind(lost)
+        .execute(&app.db)
+        .await
+        .unwrap();
     std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
     std::fs::write(
         app.data_path()
@@ -449,6 +461,7 @@ async fn missing_songs_are_reported_and_missing_normalized_files_requeued() {
     assert_eq!(missing[0]["club"], "Musterverein");
     assert_eq!(missing[0]["song_file_name"], "Verloren.mp3");
     assert_eq!(missing[0]["song_file"], format!("{lost}.mp3"));
+    assert_eq!(missing[0]["song_duration_ms"], 154000);
 
     let restored = restore(&app, &admin, &backup, false).await;
     assert_eq!(restored.status, StatusCode::OK, "{:?}", restored.body);
