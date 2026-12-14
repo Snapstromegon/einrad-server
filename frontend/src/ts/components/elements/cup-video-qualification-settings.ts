@@ -3,17 +3,18 @@ import { customElement, state } from "lit/decorators.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { toLocalInput, toOffsetTime } from "../../competition";
+import { text } from "../../form-data";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { videoModeUses } from "../../video-qualification";
+import "./cup-nextcloud-profiles.js";
+import "./cup-video-share-roots.js";
 
 type Loaded = schemas.VideoQualificationSettings;
 type Settings = Loaded["settings"];
 type Mode = Settings["mode"];
 type Source = NonNullable<Settings["form_source"]>;
 type ActType = Settings["eligible_act_types"][number];
-type Profile = Loaded["nextcloud_profiles"][number];
-type ShareRoot = Loaded["share_roots"][number];
 type Contact = Settings["event_contacts"][number];
 type ContactList = "eventContacts" | "stateRepresentatives";
 
@@ -39,18 +40,12 @@ const ACT_TYPES: [ActType, string][] = [
   ["group_large", "Großgruppe"],
 ];
 
-/** A form field's text, trimmed; empty if it's missing. */
-const text = (data: FormData, name: string) => {
-  const value = data.get(name);
-  return typeof value === "string" ? value.trim() : "";
-};
-
 /**
  * The event's video qualification settings (Admin, #415, ADR 0030): mode,
- * form source, instructions, contacts, eligible act types and deadline, plus
- * the Nextcloud profiles and share roots the videos are fetched from.
- * Passwords are write-only: the server never sends them, and an empty field
- * keeps the stored one.
+ * form source, instructions, contacts, eligible act types and deadline. In
+ * the modes that download videos it adds the Nextcloud profiles and share
+ * roots they are fetched from; their edits reload only those lists, so
+ * unsaved changes in the settings form stay.
  */
 @customElement("cup-video-qualification-settings")
 export default class CupVideoQualificationSettings extends LitElement {
@@ -87,15 +82,6 @@ export default class CupVideoQualificationSettings extends LitElement {
         width: 100%;
         min-height: 4rem;
       }
-
-      .row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        align-items: center;
-        padding: 0.25rem 0;
-        border-top: 1px solid var(--color-border);
-      }
     `,
   ];
 
@@ -104,8 +90,6 @@ export default class CupVideoQualificationSettings extends LitElement {
   @state() private source: Source | "" = "";
   @state() private eventContacts: Contact[] = [];
   @state() private stateRepresentatives: Contact[] = [];
-  @state() private editingProfile: Profile | null = null;
-  @state() private editingRoot: ShareRoot | null = null;
   @state() private busy = false;
   @state() private error = "";
   @state() private saved = false;
@@ -135,6 +119,26 @@ export default class CupVideoQualificationSettings extends LitElement {
     }
   }
 
+  /**
+   * Loads the profiles and share roots again after one of them changed. A
+   * deleted profile can change share roots too. Leaves the settings form
+   * alone.
+   */
+  private reloadLists = async () => {
+    try {
+      const fresh = await unwrap(client.getVideoQualificationSettings());
+      if (this.loaded) {
+        this.loaded = {
+          ...this.loaded,
+          nextcloud_profiles: fresh.nextcloud_profiles,
+          share_roots: fresh.share_roots,
+        };
+      }
+    } catch (error) {
+      this.error = failureText("Profile und Freigaben nicht geladen", error);
+    }
+  };
+
   override render() {
     const loaded = this.loaded;
     return html`<section>
@@ -154,7 +158,15 @@ export default class CupVideoQualificationSettings extends LitElement {
           ? html`${this.renderSettings(loaded)}
             ${
               videoModeUses(this.mode).downloads
-                ? html`${this.renderProfiles(loaded)} ${this.renderRoots(loaded)}`
+                ? html`<cup-nextcloud-profiles
+                      .profiles=${loaded.nextcloud_profiles}
+                      @changed=${this.reloadLists}
+                    ></cup-nextcloud-profiles>
+                    <cup-video-share-roots
+                      .roots=${loaded.share_roots}
+                      .profiles=${loaded.nextcloud_profiles}
+                      @changed=${this.reloadLists}
+                    ></cup-video-share-roots>`
                 : nothing
             }`
           : nothing
@@ -409,209 +421,6 @@ export default class CupVideoQualificationSettings extends LitElement {
     const body = data as never;
     await this.run("PDF nicht gespeichert", () =>
       unwrap(client.setVideoFormPdf({ body })),
-    );
-  };
-
-  private renderProfiles(loaded: Loaded) {
-    const editing = this.editingProfile;
-    const rows = loaded.nextcloud_profiles.map(
-      (profile) =>
-        html`<div class="row">
-          <b>${profile.name}</b> ${profile.username} @ ${profile.instance_url}
-          <button
-            class="btn"
-            data-id=${profile.id}
-            ?disabled=${this.busy}
-            @click=${this.editProfile}
-          >
-            Bearbeiten
-          </button>
-          <button
-            class="btn danger"
-            data-id=${profile.id}
-            ?disabled=${this.busy}
-            @click=${this.deleteProfile}
-          >
-            Löschen
-          </button>
-        </div>`,
-    );
-    return html`<h3>Nextcloud-Profile</h3>
-      <p class="muted">
-        Ein eigener, nur lesender WebDAV-Zugang (App-Passwort) je Nextcloud.
-        Das Passwort wird nie angezeigt; ein leeres Feld lässt es unverändert.
-      </p>
-      ${rows}
-      <form @submit=${this.saveProfile}>
-        <h4>${editing ? "Profil bearbeiten" : "Profil hinzufügen"}</h4>
-        <input class="inline" name="name" placeholder="Name" aria-label="Name" required .value=${editing?.name ?? ""} />
-        <input class="inline" name="instance_url" type="url" placeholder="https://cloud.example.org" aria-label="Nextcloud-URL" required .value=${editing?.instance_url ?? ""} />
-        <input class="inline" name="username" placeholder="Benutzername" aria-label="Benutzername" required .value=${editing?.username ?? ""} />
-        <input class="inline" name="app_password" type="password" autocomplete="new-password" placeholder=${editing ? "unverändert" : "App-Passwort"} aria-label="App-Passwort" ?required=${!editing} />
-        <button class="btn" ?disabled=${this.busy}>Speichern</button>
-        ${
-          editing
-            ? html`<button
-                type="button"
-                class="btn"
-                @click=${this.cancelProfile}
-              >
-                Abbrechen
-              </button>`
-            : nothing
-        }
-      </form>`;
-  }
-
-  private saveProfile = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const form = event.target as HTMLFormElement;
-    const data = new FormData(form);
-    const body = {
-      id: this.editingProfile?.id ?? null,
-      name: text(data, "name"),
-      instance_url: text(data, "instance_url"),
-      username: text(data, "username"),
-      app_password: text(data, "app_password") || null,
-    };
-    await this.run("Profil nicht gespeichert", () =>
-      unwrap(client.saveNextcloudProfile({ body })),
-    );
-    if (!this.error) {
-      this.editingProfile = null;
-      form.reset();
-    }
-  };
-
-  private editProfile(event: Event) {
-    const id = (event.currentTarget as HTMLElement).dataset.id;
-    this.editingProfile =
-      this.loaded?.nextcloud_profiles.find((p) => p.id === id) ?? null;
-  }
-
-  private cancelProfile() {
-    this.editingProfile = null;
-  }
-
-  private deleteProfile = (event: Event) => {
-    const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
-    return this.run("Profil nicht gelöscht", () =>
-      unwrap(client.deleteNextcloudProfile({ body: { id } })),
-    );
-  };
-
-  private renderRoots(loaded: Loaded) {
-    const editing = this.editingRoot;
-    const profileOptions = loaded.nextcloud_profiles.map(
-      (profile) =>
-        html`<option
-          value=${profile.id}
-          ?selected=${editing?.profile_id === profile.id}
-        >
-          ${profile.name}
-        </option>`,
-    );
-    const rows = loaded.share_roots.map((root) => {
-      const profile = loaded.nextcloud_profiles.find(
-        (p) => p.id === root.profile_id,
-      );
-      return html`<div class="row">
-        <code>${root.instance_url}/s/${root.share_token}</code>
-        ${root.has_password ? "mit Passwort" : "ohne Passwort"}
-        ${profile ? html`→ ${profile.name}: ${root.folder_path}` : nothing}
-        <button
-          class="btn"
-          data-id=${root.id}
-          ?disabled=${this.busy}
-          @click=${this.editRoot}
-        >
-          Bearbeiten
-        </button>
-        <button
-          class="btn danger"
-          data-id=${root.id}
-          ?disabled=${this.busy}
-          @click=${this.deleteRoot}
-        >
-          Löschen
-        </button>
-      </div>`;
-    });
-    return html`<h3>Freigaben (Share-Roots)</h3>
-      <p class="muted">
-        Öffentliche Freigaben mit ihrem Passwort. Erlaubt eine Freigabe keine
-        Downloads, ordne sie einem Profil und dessen Benutzerordner zu.
-      </p>
-      ${rows}
-      <form @submit=${this.saveRoot}>
-        <h4>${editing ? "Freigabe bearbeiten" : "Freigabe hinzufügen"}</h4>
-        <input class="inline" name="instance_url" type="url" placeholder="https://cloud.example.org" aria-label="Nextcloud-URL" required .value=${editing?.instance_url ?? ""} />
-        <input class="inline" name="share_token" placeholder="Token der Freigabe" aria-label="Token der Freigabe" required .value=${editing?.share_token ?? ""} />
-        <input class="inline" name="password" type="password" autocomplete="new-password" placeholder=${editing?.has_password ? "unverändert" : "Passwort (optional)"} aria-label="Passwort der Freigabe" />
-        ${
-          editing?.has_password
-            ? html`<label
-                ><input type="checkbox" name="clear_password" /> Passwort
-                entfernen</label
-              >`
-            : nothing
-        }
-        <select name="profile_id" aria-label="Profil für den Benutzerordner">
-          <option value="" ?selected=${!editing?.profile_id}>Kein Profil</option>
-          ${profileOptions}
-        </select>
-        <input class="inline" name="folder_path" placeholder="Ordner im Profil (mit Profil)" aria-label="Ordner im Benutzerordner" .value=${editing?.folder_path ?? ""} />
-        <button class="btn" ?disabled=${this.busy}>Speichern</button>
-        ${
-          editing
-            ? html`<button
-                type="button"
-                class="btn"
-                @click=${this.cancelRoot}
-              >
-                Abbrechen
-              </button>`
-            : nothing
-        }
-      </form>`;
-  }
-
-  private saveRoot = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const form = event.target as HTMLFormElement;
-    const data = new FormData(form);
-    const body = {
-      id: this.editingRoot?.id ?? null,
-      instance_url: text(data, "instance_url"),
-      share_token: text(data, "share_token"),
-      password: text(data, "password") || null,
-      clear_password: data.has("clear_password"),
-      profile_id: text(data, "profile_id") || null,
-      folder_path: text(data, "folder_path") || null,
-    };
-    await this.run("Freigabe nicht gespeichert", () =>
-      unwrap(client.saveVideoShareRoot({ body })),
-    );
-    if (!this.error) {
-      this.editingRoot = null;
-      form.reset();
-    }
-  };
-
-  private editRoot(event: Event) {
-    const id = (event.currentTarget as HTMLElement).dataset.id;
-    this.editingRoot =
-      this.loaded?.share_roots.find((r) => r.id === id) ?? null;
-  }
-
-  private cancelRoot() {
-    this.editingRoot = null;
-  }
-
-  private deleteRoot = (event: Event) => {
-    const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
-    return this.run("Freigabe nicht gelöscht", () =>
-      unwrap(client.deleteVideoShareRoot({ body: { id } })),
     );
   };
 }
