@@ -5,6 +5,7 @@ import { client, type schemas } from "../../apiClient";
 import { toLocalInput, toOffsetTime } from "../../competition";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import { videoModeUses } from "../../video-qualification";
 
 type Loaded = schemas.VideoQualificationSettings;
 type Settings = Loaded["settings"];
@@ -77,6 +78,10 @@ export default class CupVideoQualificationSettings extends LitElement {
         margin: 0.5rem 0;
       }
 
+      [hidden] {
+        display: none;
+      }
+
       textarea {
         width: 100%;
         min-height: 4rem;
@@ -142,7 +147,11 @@ export default class CupVideoQualificationSettings extends LitElement {
       ${
         loaded
           ? html`${this.renderSettings(loaded)}
-              ${this.renderProfiles(loaded)} ${this.renderRoots(loaded)}`
+            ${
+              videoModeUses(this.mode).downloads
+                ? html`${this.renderProfiles(loaded)} ${this.renderRoots(loaded)}`
+                : nothing
+            }`
           : nothing
       }
     </section>`;
@@ -150,7 +159,8 @@ export default class CupVideoQualificationSettings extends LitElement {
 
   private renderSettings(loaded: Loaded) {
     const s = loaded.settings;
-    const needsSource = this.mode !== "off" && !this.source;
+    const uses = videoModeUses(this.mode);
+    const needsSource = uses.form && !this.source;
     const modeOptions = MODES.map(
       ([value, label]) =>
         html`<option value=${value} ?selected=${this.mode === value}>
@@ -190,6 +200,8 @@ export default class CupVideoQualificationSettings extends LitElement {
           ${modeOptions}
         </select></label
       >
+      <!-- Hidden, not left out: the save reads every value from the form. -->
+      <div ?hidden=${!uses.form}>
       <label
         >Quelle des Antragsformulars
         <select
@@ -222,7 +234,7 @@ export default class CupVideoQualificationSettings extends LitElement {
                 type="url"
                 name="form_url"
                 size="60"
-                required
+                ?required=${uses.form}
                 .value=${s.form_url ?? ""}
             /></label>`
           : nothing
@@ -265,7 +277,7 @@ export default class CupVideoQualificationSettings extends LitElement {
           size="60"
           .value=${s.public_representative_contact}
       /></label>
-      <label
+      <label ?hidden=${!uses.eventMail}
         >Empfänger der Mails an den Veranstaltungskontakt (nicht öffentlich,
         eine Adresse pro Zeile)
         <textarea
@@ -273,7 +285,7 @@ export default class CupVideoQualificationSettings extends LitElement {
           .value=${s.event_recipients.join("\n")}
         ></textarea
       ></label>
-      <label
+      <label ?hidden=${!uses.representativeMail}
         >Empfänger der Mails an die Vertreter (nicht öffentlich, eine Adresse
         pro Zeile)
         <textarea
@@ -294,6 +306,7 @@ export default class CupVideoQualificationSettings extends LitElement {
           name="deadline"
           .value=${toLocalInput(s.deadline)}
       /></label>
+      </div>
       <div class="toolbar">
         <button class="btn primary" ?disabled=${this.busy}>Speichern</button>
       </div>
