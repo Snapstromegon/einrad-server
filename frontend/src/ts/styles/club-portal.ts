@@ -10,7 +10,8 @@ import { css } from "lit";
  *   `iconStyles`.
  * - `.field` labels a form control (`<label class="field"><span>Name</span>
  *   <input></label>`), `.form-row` lines them up and wraps.
- * - `.chip` small labels with `.ok`, `.warn`, `.error`, `.muted` variants,
+ * - `.chip` small labels with `.ok`, `.warn`, `.orange`, `.error` (or `.bad`),
+ *   `.muted` variants,
  *   `.toggle-chip` filter buttons (`aria-pressed`).
  * - `.banner` messages with `.error`, `.warn`, `.info`, `.ok`.
  * - `.empty` an empty-state panel, `.muted` and `.hint` texts.
@@ -237,7 +238,14 @@ export const clubPortalStyles = css`
     color: var(--color-warning-strong);
   }
 
-  .chip.error {
+  .chip.orange {
+    background: var(--color-orange-soft);
+    color: var(--color-orange-strong);
+  }
+
+  /* \`bad\` is the tone name of the shared rating helpers (adminStyles). */
+  .chip.error,
+  .chip.bad {
     background: var(--color-error-soft);
     color: var(--color-error-strong);
   }

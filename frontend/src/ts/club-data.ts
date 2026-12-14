@@ -20,6 +20,7 @@ export type ClubAct = schemas.ClubAct;
 export type ClubGroup = schemas.ClubGroup;
 export type GroupSummary = schemas.GroupSummary;
 export type Club = schemas.Club;
+export type Category = schemas.Category;
 export type ClubJudge = schemas.ClubJudge;
 export type JuryUnit = schemas.JuryUnit;
 export type JuryPlan = schemas.JuryPlan;
@@ -81,6 +82,8 @@ export interface ClubData {
   groups: ClubGroup[];
   /** All groups of the competition, to join one of another club. */
   allGroups: GroupSummary[];
+  /** All categories, to rate the acts' music length. */
+  categories: Category[];
   /** For admins: the riders of all clubs, to pick riders of any club. */
   allRiders?: AnyRider[];
   /** With the jury registration: the club's judges and what they can pick. */
