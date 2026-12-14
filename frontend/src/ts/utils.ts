@@ -715,6 +715,40 @@ export const formatDuration = (seconds: number | null | undefined) => {
 export const formatSongDuration = (ms: number | null | undefined) =>
   ms == null ? "–" : formatDuration(ms / 1000);
 
+export type SongDurationRating = "orange" | "yellow" | "green" | "red";
+
+/**
+ * How a song's length compares to the allowed length of the act's category:
+ * orange far too short, yellow a bit off, green fits, red far too long.
+ * `undefined` without a length or an allowed length (none, or 0).
+ */
+export const rateSongDuration = (
+  ms: number | null | undefined,
+  allowedSeconds: number | null | undefined,
+): SongDurationRating | undefined => {
+  if (ms == null || !allowedSeconds) {
+    return undefined;
+  }
+  const diff = ms / 1000 - allowedSeconds;
+  if (diff < -30) {
+    return "orange";
+  }
+  if (diff < -3 || (diff > 3 && diff <= 10)) {
+    return "yellow";
+  }
+  return diff <= 3 ? "green" : "red";
+};
+
+/** The tooltip of a rated song length, e.g. "12 s länger als erlaubt (3:00)". */
+export const songDurationHint = (ms: number, allowedSeconds: number) => {
+  const diff = Math.round(ms / 1000 - allowedSeconds);
+  const allowed = `(${formatDuration(allowedSeconds)})`;
+  if (diff === 0) {
+    return `Passt zur erlaubten Länge ${allowed}`;
+  }
+  return `${Math.abs(diff)} s ${diff > 0 ? "länger" : "kürzer"} als erlaubt ${allowed}`;
+};
+
 /**
  * Parses a duration typed as "m:ss", "h:mm:ss" or plain seconds (the inverse
  * of `formatDuration`); `null` if it isn't one.
