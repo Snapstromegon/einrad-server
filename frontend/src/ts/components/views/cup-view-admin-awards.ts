@@ -24,6 +24,7 @@ import {
   actMatchesSearch,
   actParticipantsLabel,
   songFile,
+  formatSongDuration,
   songUrl,
 } from "../../utils";
 import "../elements/cup-waveform.js";
@@ -310,7 +311,8 @@ export default class CupViewAdminAwards extends LitElement {
               >${act.name ? `${act.name} – ` : ""}${actParticipantsLabel(act)}
               <span class="muted small"
                 >${act.category ?? "ohne Kategorie"} ·
-                ${act.song_file_name ?? ""}</span
+                ${act.song_file_name ?? ""} ·
+                ${formatSongDuration(act.song_duration_ms)}</span
               ></span
             >
             <button
@@ -386,6 +388,12 @@ export default class CupViewAdminAwards extends LitElement {
                     play_arrow
                   </button>
                   <span class="label">${entry.label}</span>
+                  <span class="muted small" title="Länge der Musik"
+                    >${formatSongDuration(
+                      this.acts.find((a) => a.id === entry.act_id)
+                        ?.song_duration_ms,
+                    )}</span
+                  >
                   <button
                     class="icon-btn"
                     data-id=${entry.id}

@@ -26,6 +26,7 @@ import {
   songProblem,
   songFile,
   songDownloadUrl,
+  formatSongDuration,
   songUrl,
 } from "../../utils";
 import "../elements/cup-waveform.js";
@@ -1222,7 +1223,9 @@ export default class CupViewAdminActsOverview extends LitElement {
                   >download</a
                 >`
                 : nothing
-            }${this.renderSongProblem(act)}`
+            }${this.renderSongProblem(act)}<span class="muted" title="Länge der Musik"
+              >${formatSongDuration(act.song_duration_ms)}</span
+            >`
             : html`<span class="chip bad">fehlt</span>`
         }
       </td>

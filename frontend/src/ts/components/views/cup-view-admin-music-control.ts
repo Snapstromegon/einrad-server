@@ -45,6 +45,7 @@ import {
   slotAct,
   slotItem,
   songFile,
+  formatSongDuration,
   songUrl,
 } from "../../utils";
 import {
@@ -1638,6 +1639,13 @@ export default class CupViewAdminMusicControl extends LitElement {
             ? html`<span class="muted">vorher: ${betweenLabels}</span>`
             : nothing
         }
+        ${
+          act?.song_file
+            ? html`<span class="muted" title="Länge der Musik"
+                >${formatSongDuration(act.song_duration_ms)}</span
+              >`
+            : nothing
+        }
         ${act ? this.renderSongChip(act) : nothing}
       </header>
       ${
@@ -2066,6 +2074,13 @@ export default class CupViewAdminMusicControl extends LitElement {
           act.song_file_name || act.song_file || "Keine Musik hochgeladen"
         }</span
       >
+      ${
+        act.song_file
+          ? html`<span class="muted" title="Länge der Musik"
+              >${formatSongDuration(act.song_duration_ms)}</span
+            >`
+          : nothing
+      }
       ${this.renderSongChip(act)}
       ${
         act.song_file_normalized
