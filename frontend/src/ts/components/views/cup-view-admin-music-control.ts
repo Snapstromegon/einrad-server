@@ -45,9 +45,9 @@ import {
   slotAct,
   slotItem,
   songFile,
-  formatSongDuration,
   songUrl,
 } from "../../utils";
+import { songDurationChip } from "../../song-duration-chip";
 import {
   actPosition,
   endedActIds,
@@ -68,6 +68,7 @@ import "../elements/cup-act-participants.js";
 import "../elements/cup-timeplan.js";
 
 type Act = schemas.Act;
+type Category = schemas.Category;
 type Playback = schemas.Playback;
 type TimeplanSlot = schemas.TimeplanSlot;
 type PhotosOverview = schemas.PhotosOverview;
@@ -613,6 +614,7 @@ export default class CupViewAdminMusicControl extends LitElement {
 
   @state() private timeplan?: Timeplan;
   @state() private acts?: Act[];
+  @state() private categories: Category[] = [];
   @state() private checkIns?: CheckInMap;
   @state() private loadErrors: string[] = [];
   @state() private commandError = "";
@@ -743,9 +745,10 @@ export default class CupViewAdminMusicControl extends LitElement {
       return;
     }
     const seq = ++this.loadSeq;
-    const [timeplan, acts, checkIns] = await Promise.allSettled([
+    const [timeplan, acts, categories, checkIns] = await Promise.allSettled([
       unwrap(client.predictTimeplan({ signal })),
       unwrap(client.listActs({ signal })),
+      unwrap(client.listCategories({ signal })),
       unwrap(client.listCheckIns({ signal })),
     ]);
     // A slow, older poll must not overwrite the state after a command.
@@ -775,6 +778,13 @@ export default class CupViewAdminMusicControl extends LitElement {
       }
     } else {
       errors.push(`Küren: ${errorMessage(acts.reason)}`);
+    }
+    if (categories.status === "fulfilled") {
+      if (this.changed("categories", categories.value)) {
+        this.categories = categories.value;
+      }
+    } else {
+      errors.push(`Kategorien: ${errorMessage(categories.reason)}`);
     }
     if (checkIns.status === "fulfilled") {
       if (this.changed("checkIns", checkIns.value)) {
@@ -1641,9 +1651,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         }
         ${
           act?.song_file
-            ? html`<span class="muted" title="Länge der Musik"
-                >${formatSongDuration(act.song_duration_ms)}</span
-              >`
+            ? html`${songDurationChip(act, this.categories)}`
             : nothing
         }
         ${act ? this.renderSongChip(act) : nothing}
@@ -2076,9 +2084,7 @@ export default class CupViewAdminMusicControl extends LitElement {
       >
       ${
         act.song_file
-          ? html`<span class="muted" title="Länge der Musik"
-              >${formatSongDuration(act.song_duration_ms)}</span
-            >`
+          ? html`${songDurationChip(act, this.categories)}`
           : nothing
       }
       ${this.renderSongChip(act)}

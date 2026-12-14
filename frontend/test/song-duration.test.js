@@ -25,19 +25,19 @@ describe("rateSongDuration", () => {
 
   test("tiers by the difference to the allowed length", () => {
     assert.equal(rate(-31), "orange");
-    assert.equal(rate(-30), "yellow");
-    assert.equal(rate(-4), "yellow");
-    assert.equal(rate(-3), "green");
-    assert.equal(rate(0), "green");
-    assert.equal(rate(3), "green");
-    assert.equal(rate(4), "yellow");
-    assert.equal(rate(10), "yellow");
-    assert.equal(rate(11), "red");
+    assert.equal(rate(-30), "warn");
+    assert.equal(rate(-4), "warn");
+    assert.equal(rate(-3), "ok");
+    assert.equal(rate(0), "ok");
+    assert.equal(rate(3), "ok");
+    assert.equal(rate(4), "warn");
+    assert.equal(rate(10), "warn");
+    assert.equal(rate(11), "bad");
   });
 
   test("a fraction of a second counts", () => {
-    assert.equal(rateSongDuration(183_001, 180), "yellow");
-    assert.equal(rateSongDuration(190_001, 180), "red");
+    assert.equal(rateSongDuration(183_001, 180), "warn");
+    assert.equal(rateSongDuration(190_001, 180), "bad");
   });
 
   test("no rating without a length or an allowed length", () => {
@@ -59,7 +59,13 @@ describe("songDurationHint", () => {
       songDurationHint(150_000, 180),
       "30 s kürzer als erlaubt (3:00)",
     );
-    assert.equal(songDurationHint(181_000, 180), "1 s länger als erlaubt (3:00)");
-    assert.equal(songDurationHint(180_000, 180), "Passt zur erlaubten Länge (3:00)");
+    assert.equal(
+      songDurationHint(181_000, 180),
+      "1 s länger als erlaubt (3:00)",
+    );
+    assert.equal(
+      songDurationHint(180_000, 180),
+      "Passt zur erlaubten Länge (3:00)",
+    );
   });
 });

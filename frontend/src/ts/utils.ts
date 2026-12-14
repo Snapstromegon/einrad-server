@@ -715,11 +715,12 @@ export const formatDuration = (seconds: number | null | undefined) => {
 export const formatSongDuration = (ms: number | null | undefined) =>
   ms == null ? "–" : formatDuration(ms / 1000);
 
-export type SongDurationRating = "orange" | "yellow" | "green" | "red";
+/** A chip tone (`adminStyles`) for how well a song's length fits. */
+export type SongDurationRating = "orange" | "warn" | "ok" | "bad";
 
 /**
  * How a song's length compares to the allowed length of the act's category:
- * orange far too short, yellow a bit off, green fits, red far too long.
+ * orange far too short, warn a bit off either way, ok fits, bad far too long.
  * `undefined` without a length or an allowed length (none, or 0).
  */
 export const rateSongDuration = (
@@ -734,9 +735,9 @@ export const rateSongDuration = (
     return "orange";
   }
   if (diff < -3 || (diff > 3 && diff <= 10)) {
-    return "yellow";
+    return "warn";
   }
-  return diff <= 3 ? "green" : "red";
+  return diff <= 3 ? "ok" : "bad";
 };
 
 /** The tooltip of a rated song length, e.g. "12 s länger als erlaubt (3:00)". */
