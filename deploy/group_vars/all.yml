@@ -11,7 +11,7 @@ cup_github_repo: Snapstromegon/einrad-server
 cup_github_tag: latest-build
 cup_github_asset: einrad-server-linux
 # Downloaded too when preview_seed_demo is set. build-binary.yml (latest-build)
-# doesn't publish it; releases of the 2027 pipeline must.
+# doesn't publish it; latest-staging (deploy-staging.yml) has it.
 cup_github_seed_demo_asset: seed_demo-linux
 
 # The directory the server runs in, relative to the home directory. It holds

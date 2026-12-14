@@ -1,7 +1,7 @@
-# Installs or updates the central 2027 instance (the inventory group is called
+# Installs or updates the staging instance (the inventory group is called
 # preview) on einrad-server and points https://einrad-server.home.hoeser.dev/
 # on the caddy VM at it, with the site file /etc/caddy/sites/einrad-server.caddy.
-# deploy-2027.yml runs it on every push to 2027.
+# deploy-staging.yml runs it on every push to main.
 #
 #   make deploy-preview   # or: ansible-playbook -i deploy/inventory.yml deploy/preview.yml
 #

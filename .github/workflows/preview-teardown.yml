@@ -57,7 +57,7 @@ jobs:
     # main, not the PR's merge commit, which may be gone: removing goes by
     # main's deploy/ and scripts, also for a PR that changed them.
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         ref: ${{ github.event.pull_request.base.ref }}
         persist-credentials: false
@@ -103,7 +103,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         ref: 'main'
         persist-credentials: false

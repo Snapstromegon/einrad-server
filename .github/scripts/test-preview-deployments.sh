@@ -18,7 +18,7 @@ cat > "$tmp/graphql.json" <<'JSON'
  {"databaseId":4,"environment":"preview","state":"ACTIVE","description":"something else","payload":"not json"},
  {"databaseId":5,"environment":"preview-pr-12","state":"ACTIVE","description":"Preview of PR #12","payload":"{}"},
  {"databaseId":6,"environment":"preview-pr-16","state":"IN_PROGRESS","description":null,"payload":null},
- {"databaseId":7,"environment":"2027","state":"ACTIVE","description":"Preview of PR #12","payload":"{\"pr\":12}"},
+ {"databaseId":7,"environment":"staging","state":"ACTIVE","description":"Preview of PR #12","payload":"{\"pr\":12}"},
  {"databaseId":8,"environment":"preview-pr-17","state":"DESTROYED","description":null,"payload":"{}"},
  {"databaseId":9,"environment":"preview","state":"SUCCESS","description":"Clean preview of PR #18","payload":"{}"},
  {"databaseId":10,"environment":"preview","state":"SUCCESS","description":"Clean preview of PR #19","payload":"{\"pr\":19}"}
@@ -60,7 +60,7 @@ check() { # name expected-calls (newline separated) -- run the script before
 run() { : > "$tmp/calls.log"; "$script" "$@" > "$tmp/out.log" 2>&1 || { echo "script failed: $*"; cat "$tmp/out.log"; fails=1; }; }
 
 # PR 12: the shared deployment (payload) and the old environment's one; not
-# the "2027" deployment that merely looks alike.
+# the "staging" deployment that merely looks alike.
 run deactivate --pr 12
 check "--pr 12" "POST repos/o/r/deployments/1/statuses state=inactive
 DELETE repos/o/r/deployments/1
