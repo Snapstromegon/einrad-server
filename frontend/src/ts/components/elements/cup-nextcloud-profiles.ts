@@ -20,6 +20,18 @@ export default class CupNextcloudProfiles extends LitElement {
     resetStyles,
     adminStyles,
     css`
+      /* Framed inside the video section: its own Speichern saves only this. */
+      section {
+        margin-top: 0.75rem;
+        padding: 0.5rem 0.75rem 0.75rem;
+        border: 1px dashed var(--color-border);
+        border-radius: 4px;
+      }
+
+      h3 {
+        margin-top: 0;
+      }
+
       p {
         margin: 0.25rem 0;
       }
@@ -64,7 +76,8 @@ export default class CupNextcloudProfiles extends LitElement {
           </button>
         </div>`,
     );
-    return html`<h3>Nextcloud-Profile</h3>
+    return html`<section>
+      <h3>Nextcloud-Profile</h3>
       <p class="muted">
         Ein eigener, nur lesender WebDAV-Zugang (App-Passwort) je Nextcloud.
         Das Passwort wird nie angezeigt; ein leeres Feld lässt es unverändert.
@@ -89,7 +102,8 @@ export default class CupNextcloudProfiles extends LitElement {
               </button>`
             : nothing
         }
-      </form>`;
+      </form>
+    </section>`;
   }
 
   /** Runs `change`; on success tells the owner the profiles changed. */

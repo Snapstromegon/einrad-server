@@ -21,6 +21,18 @@ export default class CupVideoShareRoots extends LitElement {
     resetStyles,
     adminStyles,
     css`
+      /* Framed inside the video section: its own Speichern saves only this. */
+      section {
+        margin-top: 0.75rem;
+        padding: 0.5rem 0.75rem 0.75rem;
+        border: 1px dashed var(--color-border);
+        border-radius: 4px;
+      }
+
+      h3 {
+        margin-top: 0;
+      }
+
       p {
         margin: 0.25rem 0;
       }
@@ -78,7 +90,8 @@ export default class CupVideoShareRoots extends LitElement {
         </button>
       </div>`;
     });
-    return html`<h3>Freigaben (Share-Roots)</h3>
+    return html`<section>
+      <h3>Freigaben (Share-Roots)</h3>
       <p class="muted">
         Öffentliche Freigaben mit ihrem Passwort. Erlaubt eine Freigabe keine
         Downloads, ordne sie einem Profil und dessen Benutzerordner zu.
@@ -115,7 +128,8 @@ export default class CupVideoShareRoots extends LitElement {
               </button>`
             : nothing
         }
-      </form>`;
+      </form>
+    </section>`;
   }
 
   /** Runs `change`; on success tells the owner the share roots changed. */
