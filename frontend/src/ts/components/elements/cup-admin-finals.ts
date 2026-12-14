@@ -1,6 +1,6 @@
 import { consume } from "@lit/context";
 import { Task } from "@lit/task";
-import { renderKeepingValueWhileReloading } from "../../task";
+import { renderLoadingTask } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
@@ -292,7 +292,7 @@ export default class CupAdminFinals extends LitElement {
           </div>`
           : nothing
       }
-      ${renderKeepingValueWhileReloading(this.finals, {
+      ${renderLoadingTask(this.finals, {
         complete: (finals) => this.renderTable(finals),
         pending: () => html`<p class="empty">Lade Finals …</p>`,
         error: (error) =>
@@ -747,7 +747,7 @@ export default class CupAdminFinals extends LitElement {
                 zuerst unter „Vorlaufklassen“ die Kategorien zuordnen, aus denen die
                 Finalplätze besetzt werden.
               </p>`
-            : renderKeepingValueWhileReloading(this.acts, {
+            : renderLoadingTask(this.acts, {
                 complete: (acts) => html`<div class="placement">
                   ${repeat(
                     final.slots,
