@@ -54,9 +54,17 @@ export default class CupVideoQualificationSettings extends LitElement {
     iconStyles,
     adminStyles,
     css`
+      /* Framed: its own Speichern saves only what's inside. */
       section {
         max-width: 64rem;
-        margin-top: 1rem;
+        margin-top: 1.5rem;
+        padding: 0.75rem 1rem;
+        border: 1px solid var(--color-border);
+        border-radius: 6px;
+      }
+
+      h2 {
+        margin-top: 0;
       }
 
       p {
