@@ -189,7 +189,8 @@ pub async fn save_act_song(
         r#"
         UPDATE acts
         SET song_file_name = ?, song_file = ?, song_checked = FALSE,
-            song_file_normalized = ?, normalization_status = 'pending'
+            song_file_normalized = ?, normalization_status = 'pending',
+            song_duration_ms = NULL
         WHERE id = ?
         "#,
         file_name,

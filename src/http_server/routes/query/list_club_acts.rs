@@ -29,6 +29,8 @@ pub struct ClubAct {
     song_file_normalized: Option<String>,
     /// `null` without a song.
     normalization_status: Option<NormalizationStatus>,
+    /// Length of the original song in milliseconds, `null` while unknown.
+    song_duration_ms: Option<i64>,
     act_type: ActType,
     #[serde(with = "time::serde::iso8601")]
     created_at: time::OffsetDateTime,
@@ -101,6 +103,7 @@ pub async fn list_club_acts(
             acts.song_file,
             acts.song_file_normalized,
             acts.normalization_status as "normalization_status: NormalizationStatus",
+            acts.song_duration_ms,
             acts.act_type as "act_type: ActType",
             acts.created_at as "created_at!: time::OffsetDateTime",
             acts.withdrawn_at IS NOT NULL as "withdrawn!: bool",
@@ -154,6 +157,7 @@ pub async fn list_club_acts(
                 .song_file_normalized
                 .filter(|_| act.normalization_status == Some(NormalizationStatus::Done)),
             normalization_status: act.normalization_status,
+            song_duration_ms: act.song_duration_ms,
             act_type: act.act_type,
             created_at: act.created_at,
             withdrawn: act.withdrawn,

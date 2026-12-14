@@ -96,20 +96,21 @@ pub fn spawn(
         };
         crate::metrics::metrics()
             .normalization_finished(result.is_ok(), started.elapsed().as_secs_f64());
-        let status = match &result {
-            Ok(()) => NormalizationStatus::Done,
+        let (status, duration_ms) = match &result {
+            Ok(duration_ms) => (NormalizationStatus::Done, Some(*duration_ms)),
             Err(e) => {
                 warn!("Couldn't normalize the song of act {act_id}: {e}");
-                e.status()
+                (e.status(), None)
             }
         };
         let pool = db.get().await.clone();
         let updated = sqlx::query!(
             r#"
-            UPDATE acts SET normalization_status = ?
+            UPDATE acts SET normalization_status = ?, song_duration_ms = ?
             WHERE id = ? AND song_file_normalized = ?
             "#,
             status,
+            duration_ms,
             act_id,
             target,
         )
@@ -201,6 +202,52 @@ pub async fn requeue_missing(db: &ReloadableSqlite, data_path: &Path) -> sqlx::R
     Ok(queued)
 }
 
+/// Measures the length of the songs that were normalized (or failed to be)
+/// before it was stored, e.g. after an update or a database restore. Runs
+/// one song at a time in the background; unreadable songs keep no length.
+pub async fn backfill_durations(db: &ReloadableSqlite, data_path: &Path) -> sqlx::Result<()> {
+    let pool = db.get().await.clone();
+    let acts = sqlx::query!(
+        r#"
+        SELECT id as "id!: ActId", song_file as "song_file!",
+            song_file_normalized as "song_file_normalized!"
+        FROM acts
+        WHERE song_file IS NOT NULL AND song_duration_ms IS NULL
+            AND normalization_status IN ('done', 'failed')
+        "#
+    )
+    .fetch_all(&pool)
+    .await?;
+    for act in acts {
+        let db = db.clone();
+        let source = song_files::uploaded_dir(data_path).join(act.song_file);
+        tokio::spawn(async move {
+            let _permit = JOBS.acquire().await.expect("semaphore is never closed");
+            let duration_ms = match scan_duration_ms(&source).await {
+                Ok(duration_ms) => duration_ms,
+                Err(e) => {
+                    warn!("Couldn't measure the song of act {}: {e}", act.id);
+                    return;
+                }
+            };
+            let pool = db.get().await.clone();
+            // The normalized name changes with every upload: a newer one wins.
+            if let Err(e) = sqlx::query!(
+                "UPDATE acts SET song_duration_ms = ? WHERE id = ? AND song_file_normalized = ?",
+                duration_ms,
+                act.id,
+                act.song_file_normalized,
+            )
+            .execute(&pool)
+            .await
+            {
+                error!("Couldn't save the song length of act {}: {e}", act.id);
+            }
+        });
+    }
+    Ok(())
+}
+
 /// Deletes a file that may already be gone.
 pub async fn remove_file(path: &Path) {
     if let Err(e) = tokio::fs::remove_file(path).await
@@ -230,9 +277,43 @@ fn ffmpeg() -> Command {
     command
 }
 
-/// Runs the two `loudnorm` passes: the first measures, the second applies a
-/// linear gain where possible, so the music isn't compressed.
-pub async fn normalize(source: &Path, target: &Path) -> Result<(), NormalizeError> {
+/// The length of a song in milliseconds: the last `time=HH:MM:SS.cc` of
+/// ffmpeg's progress output after decoding the whole file. `None` when there
+/// is none or it is zero.
+fn parse_duration_ms(stderr: &str) -> Option<i64> {
+    let (hours, rest) = stderr.rsplit_once("time=")?.1.split_once(':')?;
+    let (minutes, seconds) = rest.split_once(':')?;
+    let seconds: f64 = seconds
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .next()?
+        .parse()
+        .ok()?;
+    let ms = ((hours.parse::<f64>().ok()? * 60.0 + minutes.parse::<f64>().ok()?) * 60.0 + seconds)
+        * 1000.0;
+    (ms >= 1.0).then(|| ms.round() as i64)
+}
+
+/// Decodes the whole `source` without writing anything, just to read its
+/// length (see [`parse_duration_ms`]).
+async fn scan_duration_ms(source: &Path) -> Result<i64, String> {
+    let output = ffmpeg()
+        .arg("-i")
+        .arg(source)
+        .args(["-f", "null", "-"])
+        .output()
+        .await
+        .map_err(|e| format!("Couldn't run ffmpeg: {e}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        return Err(format!("ffmpeg failed to scan: {}", last_line(&stderr)));
+    }
+    parse_duration_ms(&stderr).ok_or_else(|| "ffmpeg printed no duration".to_string())
+}
+
+/// Runs the two `loudnorm` passes: the first measures (and times) the
+/// original, the second applies a linear gain where possible, so the music
+/// isn't compressed. Returns the length of the original in milliseconds.
+pub async fn normalize(source: &Path, target: &Path) -> Result<i64, NormalizeError> {
     let filter = format!("loudnorm=I={TARGET_LUFS}:TP={TARGET_TRUE_PEAK}:LRA={TARGET_LRA}");
     let output = ffmpeg()
         .arg("-i")
@@ -240,6 +321,13 @@ pub async fn normalize(source: &Path, target: &Path) -> Result<(), NormalizeErro
         .args([
             "-af",
             &format!("{filter}:print_format=json"),
+            "-f",
+            "null",
+            "-",
+            // A second, unfiltered output: loudnorm holds back the last
+            // seconds, so the final `time=` would be too short without it.
+            "-map",
+            "0:a",
             "-f",
             "null",
             "-",
@@ -254,6 +342,8 @@ pub async fn normalize(source: &Path, target: &Path) -> Result<(), NormalizeErro
             last_line(&stderr)
         )));
     }
+    let duration_ms = parse_duration_ms(&stderr)
+        .ok_or_else(|| NormalizeError::Invalid("ffmpeg printed no duration".to_string()))?;
     let json = stderr
         .rfind('{')
         .map(|start| &stderr[start..])
@@ -302,7 +392,7 @@ pub async fn normalize(source: &Path, target: &Path) -> Result<(), NormalizeErro
             last_line(&String::from_utf8_lossy(&output.stderr))
         )));
     }
-    Ok(())
+    Ok(duration_ms)
 }
 
 /// ffmpeg didn't start: nothing is known about the song.
@@ -393,6 +483,59 @@ mod tests {
         let after = loudness(&target).await;
         assert!(before < TARGET_LUFS - 10.0, "{before}");
         assert!((after - TARGET_LUFS).abs() < 1.5, "{after}");
+    }
+
+    /// Writes `seconds` of a sine tone as mp3 to `path`.
+    async fn write_tone(path: &Path, seconds: u32) {
+        let status = ffmpeg()
+            .args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=frequency=440:duration={seconds}"))
+            .arg(path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[tokio::test]
+    async fn scan_reads_the_length_of_a_song() {
+        if !has_ffmpeg() {
+            eprintln!("Skipped: ffmpeg is not installed");
+            return;
+        }
+        let dir = TempDir::new();
+        let source = dir.0.join("tone.mp3");
+        write_tone(&source, 10).await;
+
+        let ms = scan_duration_ms(&source).await.unwrap();
+
+        // mp3 frames make the length slightly off.
+        assert!((9_900..=10_100).contains(&ms), "{ms}");
+    }
+
+    #[tokio::test]
+    async fn normalizing_reports_the_length_of_the_original() {
+        if !has_ffmpeg() {
+            eprintln!("Skipped: ffmpeg is not installed");
+            return;
+        }
+        let dir = TempDir::new();
+        let source = dir.0.join("tone.mp3");
+        write_tone(&source, 10).await;
+
+        let ms = normalize(&source, &dir.0.join("normalized.mp3"))
+            .await
+            .unwrap();
+
+        assert!((9_900..=10_100).contains(&ms), "{ms}");
+    }
+
+    #[test]
+    fn duration_is_the_last_progress_time() {
+        let stderr = "size=N/A time=00:00:01.00 bitrate=N/A\rsize=N/A time=01:02:03.45 bitrate=N/A speed=900x\n";
+        assert_eq!(parse_duration_ms(stderr), Some(3_723_450));
+        assert_eq!(parse_duration_ms("time=00:00:00.00"), None);
+        assert_eq!(parse_duration_ms("no progress"), None);
     }
 
     #[tokio::test]

@@ -108,6 +108,9 @@ pub async fn restore_db_backup(
     if let Err(e) = normalize::requeue_missing(&db, &options.data_path).await {
         warn!("Couldn't queue the normalization after the restore: {e}");
     }
+    if let Err(e) = normalize::backfill_durations(&db, &options.data_path).await {
+        warn!("Couldn't queue the song length scan after the restore: {e}");
+    }
     let pool = db.get().await.clone();
     let missing_songs = db_restore::missing_songs(&pool, &options.data_path).await?;
 

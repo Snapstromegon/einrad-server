@@ -54,6 +54,9 @@ pub struct Act {
     pub song_file_normalized: Option<String>,
     /// `null` without a song.
     pub normalization_status: Option<NormalizationStatus>,
+    /// Length of the original song in milliseconds. `null` without a song,
+    /// while it is measured, and for an invalid file.
+    pub song_duration_ms: Option<i64>,
     pub song_checked: bool,
     pub act_type: ActType,
     /// Age of the oldest rider (replacements included) on the determining
@@ -118,6 +121,7 @@ pub struct DBAct {
     pub song_file_name: Option<String>,
     pub song_file_normalized: Option<String>,
     pub normalization_status: Option<NormalizationStatus>,
+    pub song_duration_ms: Option<i64>,
     pub act_type: ActType,
     pub max_age: Option<f64>,
     pub participants: sqlx::types::Json<Vec<ActParticipant>>,
@@ -146,6 +150,7 @@ impl From<DBAct> for Act {
                 .song_file_normalized
                 .filter(|_| db_act.normalization_status == Some(NormalizationStatus::Done)),
             normalization_status: db_act.normalization_status,
+            song_duration_ms: db_act.song_duration_ms,
             act_type: db_act.act_type,
             max_age: db_act.max_age,
             participants: db_act.participants.0,

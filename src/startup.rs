@@ -73,6 +73,7 @@ pub async fn build(
     move_flat_songs(&db, &settings.data_path).await?;
     // Songs uploaded while the server was down or before normalization existed.
     normalize::resume(&db, &settings.data_path).await?;
+    normalize::backfill_durations(&db, &settings.data_path).await?;
 
     let photos = Photos::new().map_err(|e| eyre!(e))?;
     let player_hub = PlayerHub::new(db.clone());
