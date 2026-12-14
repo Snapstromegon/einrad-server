@@ -16,19 +16,20 @@ import {
 import {
   breakEnd,
   formatDuration,
-  formatSongDuration,
   formatTime,
   isFinalist,
   isGroupActType,
   songFile,
   songUrl,
 } from "../../utils";
+import { songDurationChip } from "../../song-duration-chip";
 import { displayColors } from "../../styles/theme";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-timeplan.js";
 import "../elements/cup-waveform.js";
 
 type Act = schemas.Act;
+type Category = schemas.Category;
 type Playback = schemas.Playback;
 
 /** The timeplan slots of the current and the next start, shown in big. */
@@ -159,6 +160,26 @@ export default class CupViewAdminModeration extends LitElement {
         font-weight: 650;
       }
 
+      .chip.ok {
+        background: var(--color-ok-soft);
+        color: var(--color-ok-strong);
+      }
+
+      .chip.yellow {
+        background: var(--color-yellow-soft);
+        color: var(--color-yellow-strong);
+      }
+
+      .chip.orange {
+        background: var(--color-orange-soft);
+        color: var(--color-orange-strong);
+      }
+
+      .chip.bad {
+        background: var(--color-error-soft);
+        color: var(--color-error-strong);
+      }
+
       .current {
         display: flex;
         flex-direction: column;
@@ -270,6 +291,7 @@ export default class CupViewAdminModeration extends LitElement {
   @state() private playback?: Playback;
   @state() private now = Date.now();
   private actsById = new Map<string, Act>();
+  @state() private categories: Category[] = [];
   private actsLoadedAt = 0;
 
   poll = new PollController(this, 1000, (signal) => this.load(signal));
@@ -289,7 +311,11 @@ export default class CupViewAdminModeration extends LitElement {
     );
     if (unknown || this.now - this.actsLoadedAt > 60_000) {
       this.actsLoadedAt = this.now;
-      const acts = await unwrap(client.listActs({ signal }));
+      const [acts, categories] = await Promise.all([
+        unwrap(client.listActs({ signal })),
+        unwrap(client.listCategories({ signal })),
+      ]);
+      this.categories = categories;
       this.actsById = new Map(acts.map((act) => [act.id, act]));
     }
   }
@@ -461,7 +487,7 @@ export default class CupViewAdminModeration extends LitElement {
     if (!file) {
       return nothing;
     }
-    return html`<cup-waveform
+    return html`${this.renderSongLength(act)}<cup-waveform
       readonly
       .src=${songUrl(file)}
       .position=${playback.position}
@@ -471,11 +497,11 @@ export default class CupViewAdminModeration extends LitElement {
     ></cup-waveform>`;
   }
 
-  /** The music's length, before any player has loaded the song. */
+  /** The music's length, rated against the allowed length. */
   private renderSongLength(act: Act) {
     return act.song_file
       ? html`<span class="label"
-          >Musik ${formatSongDuration(act.song_duration_ms)}</span
+          >Musik ${songDurationChip(act, this.categories)}</span
         >`
       : nothing;
   }

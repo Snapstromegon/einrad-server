@@ -26,9 +26,9 @@ import {
   songProblem,
   songFile,
   songDownloadUrl,
-  formatSongDuration,
   songUrl,
 } from "../../utils";
+import { songDurationChip } from "../../song-duration-chip";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 
@@ -1223,9 +1223,7 @@ export default class CupViewAdminActsOverview extends LitElement {
                   >download</a
                 >`
                 : nothing
-            }${this.renderSongProblem(act)}<span class="muted" title="Länge der Musik"
-              >${formatSongDuration(act.song_duration_ms)}</span
-            >`
+            }${this.renderSongProblem(act)}${songDurationChip(act, this.categories)}`
             : html`<span class="chip bad">fehlt</span>`
         }
       </td>

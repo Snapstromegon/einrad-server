@@ -547,6 +547,7 @@ export default class CupClubPortal extends LitElement {
         pairRequests,
         groups,
         allGroups,
+        categories,
         allRiders,
         judges,
         juryUnits,
@@ -559,6 +560,7 @@ export default class CupClubPortal extends LitElement {
         unwrap(client.listClubPairRequests(query)),
         unwrap(client.listClubGroups(query)),
         unwrap(client.listGroups()).catch(() => []),
+        unwrap(client.listCategories()),
         // Admins pick riders of any club.
         admin
           ? Promise.all([
@@ -584,6 +586,7 @@ export default class CupClubPortal extends LitElement {
         acts,
         groups,
         allGroups,
+        categories,
         allRiders,
         judges,
         juryUnits,

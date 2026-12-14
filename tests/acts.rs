@@ -1036,3 +1036,31 @@ async fn uploaded_song_gets_a_normalized_copy() {
             .exists()
     );
 }
+
+#[tokio::test]
+async fn club_acts_carry_their_category() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, club_id) = app.create_club_owner("Max Müller", "RSV").await;
+    let single = app.add_single_act(&cookie, club_id, "Anna").await;
+
+    let club_acts = app
+        .get(
+            &format!("/api/query/list_club_acts?club_id={club_id}"),
+            Some(&cookie),
+        )
+        .await;
+
+    assert_eq!(club_acts.status, StatusCode::OK, "{:?}", club_acts.body);
+    let act = club_acts
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|act| act["id"] == single.to_string())
+        .unwrap();
+    assert_eq!(
+        act["category_id"],
+        app.category_id("EWU13").await.to_string()
+    );
+}

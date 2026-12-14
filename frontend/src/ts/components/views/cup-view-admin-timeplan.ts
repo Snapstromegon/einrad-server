@@ -12,6 +12,7 @@ import {
   type SystemStatus,
   systemStatusContext,
 } from "../../contexts/systemStatus";
+import { songDurationChip } from "../../song-duration-chip";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import {
@@ -1388,7 +1389,7 @@ export default class CupViewAdminTimeplan extends LitElement {
     return html` · <b>${actParticipantsLabel(act)}</b>
       <span class="muted"
         >${actClubNames(act).join(", ")} · ${finalist.act?.category}</span
-      >`;
+      >${this.renderSongLength(data, act)}`;
   }
 
   private renderSlotWho(data: Data, slot: TimeplanSlot) {
@@ -1406,7 +1407,13 @@ export default class CupViewAdminTimeplan extends LitElement {
     return html`<b>${actParticipantsLabel(act)}</b>
       <span class="muted"
         >${actClubNames(act).join(", ")}${act.name ? ` · ${act.name}` : ""}</span
-      >`;
+      >${this.renderSongLength(data, act)}`;
+  }
+
+  private renderSongLength(data: Data, act: Act) {
+    return act.song_file
+      ? html` ${songDurationChip(act, [...data.categories.values()])}`
+      : nothing;
   }
 
   /** A running break can still get longer or shorter. */

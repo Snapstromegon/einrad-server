@@ -285,6 +285,18 @@ export const adminStyles = css`
     border-color: var(--color-warning-border);
   }
 
+  .chip.yellow {
+    background: var(--color-yellow-soft);
+    color: var(--color-yellow-strong);
+    border-color: var(--color-yellow-border);
+  }
+
+  .chip.orange {
+    background: var(--color-orange-soft);
+    color: var(--color-orange-strong);
+    border-color: var(--color-orange-border);
+  }
+
   .chip.bad {
     background: var(--color-error-soft);
     color: var(--color-error-strong);

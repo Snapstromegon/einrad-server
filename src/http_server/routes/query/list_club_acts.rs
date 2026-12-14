@@ -1,4 +1,4 @@
-use crate::ids::{ActId, ClubId, RiderId};
+use crate::ids::{ActId, CategoryId, ClubId, RiderId};
 use std::sync::Arc;
 
 use axum::{Extension, Json, extract::Query};
@@ -31,6 +31,8 @@ pub struct ClubAct {
     normalization_status: Option<NormalizationStatus>,
     /// Length of the original song in milliseconds, `null` while unknown.
     song_duration_ms: Option<i64>,
+    /// `null` for withdrawn acts and acts no category matches.
+    category_id: Option<CategoryId>,
     act_type: ActType,
     #[serde(with = "time::serde::iso8601")]
     created_at: time::OffsetDateTime,
@@ -104,11 +106,13 @@ pub async fn list_club_acts(
             acts.song_file_normalized,
             acts.normalization_status as "normalization_status: NormalizationStatus",
             acts.song_duration_ms,
+            CASE WHEN acts.withdrawn_at IS NULL THEN view_act.category_id END as "category_id?: CategoryId",
             acts.act_type as "act_type: ActType",
             acts.created_at as "created_at!: time::OffsetDateTime",
             acts.withdrawn_at IS NOT NULL as "withdrawn!: bool",
             acts.fee_waiver IS NOT NULL as "fee_waived!: bool"
         FROM acts
+        LEFT JOIN view_act ON view_act.id = acts.id
         WHERE acts.owner_club_id = ?1
             OR EXISTS (
                 SELECT 1 FROM act_participants
@@ -158,6 +162,7 @@ pub async fn list_club_acts(
                 .filter(|_| act.normalization_status == Some(NormalizationStatus::Done)),
             normalization_status: act.normalization_status,
             song_duration_ms: act.song_duration_ms,
+            category_id: act.category_id,
             act_type: act.act_type,
             created_at: act.created_at,
             withdrawn: act.withdrawn,

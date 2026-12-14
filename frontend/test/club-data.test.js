@@ -95,6 +95,7 @@ const data = (fields = {}) => ({
   acts: [],
   groups: [],
   allGroups: [],
+  categories: [],
   ...fields,
 });
 

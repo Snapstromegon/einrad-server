@@ -24,12 +24,13 @@ import {
   actMatchesSearch,
   actParticipantsLabel,
   songFile,
-  formatSongDuration,
   songUrl,
 } from "../../utils";
+import { songDurationChip } from "../../song-duration-chip";
 import "../elements/cup-waveform.js";
 
 type Act = schemas.Act;
+type Category = schemas.Category;
 
 /**
  * The award ceremony's music: search the acts' songs, queue them and play
@@ -178,6 +179,7 @@ export default class CupViewAdminAwards extends LitElement {
   ];
 
   @state() private acts: Act[] = [];
+  @state() private categories: Category[] = [];
   @state() private hub?: HubState;
   @state() private search = "";
   @state() private error = "";
@@ -194,7 +196,10 @@ export default class CupViewAdminAwards extends LitElement {
   });
 
   actsPoll = new PollController(this, 60_000, async (signal) => {
-    this.acts = await unwrap(client.listActs({ signal }));
+    [this.acts, this.categories] = await Promise.all([
+      unwrap(client.listActs({ signal })),
+      unwrap(client.listCategories({ signal })),
+    ]);
   });
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());
@@ -312,7 +317,7 @@ export default class CupViewAdminAwards extends LitElement {
               <span class="muted small"
                 >${act.category ?? "ohne Kategorie"} ·
                 ${act.song_file_name ?? ""} ·
-                ${formatSongDuration(act.song_duration_ms)}</span
+                ${songDurationChip(act, this.categories)}</span
               ></span
             >
             <button
@@ -388,12 +393,10 @@ export default class CupViewAdminAwards extends LitElement {
                     play_arrow
                   </button>
                   <span class="label">${entry.label}</span>
-                  <span class="muted small" title="Länge der Musik"
-                    >${formatSongDuration(
-                      this.acts.find((a) => a.id === entry.act_id)
-                        ?.song_duration_ms,
-                    )}</span
-                  >
+                  ${songDurationChip(
+                    this.acts.find((a) => a.id === entry.act_id) ?? {},
+                    this.categories,
+                  )}
                   <button
                     class="icon-btn"
                     data-id=${entry.id}

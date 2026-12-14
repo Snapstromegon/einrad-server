@@ -26,7 +26,7 @@ export const SCHEME_TOKENS = [
   "secondary-strong",
   "secondary-hover",
   "on-secondary-strong",
-  ...["ok", "warning", "error"].flatMap((role) => [
+  ...["ok", "warning", "yellow", "orange", "error"].flatMap((role) => [
     `${role}-strong`,
     `${role}-soft`,
     `${role}-border`,

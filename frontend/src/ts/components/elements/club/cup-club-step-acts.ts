@@ -34,7 +34,6 @@ import {
   songProblem,
   countRiders,
   songUrl,
-  formatSongDuration,
 } from "../../../utils";
 import {
   checkSong,
@@ -56,6 +55,7 @@ import "./cup-club-act-riders.js";
 import { riderOptions, ridersOf } from "./riders";
 import { dataChanged, navigateTo } from "./events";
 import { loadPref, savePref } from "./prefs";
+import { songDurationChip } from "../../../song-duration-chip";
 
 /** What the "new act" panel creates. */
 type NewKind = "single" | "pair" | GroupActType;
@@ -1643,7 +1643,7 @@ export default class CupClubStepActs extends LitElement {
       act.song_file
         ? html`<p>
             <i class="material-icon inline">music_note</i> ${act.song_file_name}
-            (${formatSongDuration(act.song_duration_ms)})
+            ${songDurationChip(act, this.data.categories)}
           </p>
           ${
             act.song_file_normalized
