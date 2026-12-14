@@ -12,13 +12,7 @@ CREATE TABLE "video_qualification_settings" (
   -- Bare file name in the data folder `video_forms` (ADR 0026).
   "form_pdf" TEXT,
   "instructions" TEXT NOT NULL DEFAULT '',
-  "public_event_contact" TEXT NOT NULL DEFAULT '',
-  "public_representative_contact" TEXT NOT NULL DEFAULT '',
-  -- JSON arrays of text.
-  "event_recipients" TEXT NOT NULL DEFAULT '[]'
-    CHECK (json_valid("event_recipients") AND json_type("event_recipients") = 'array'),
-  "representative_recipients" TEXT NOT NULL DEFAULT '[]'
-    CHECK (json_valid("representative_recipients") AND json_type("representative_recipients") = 'array'),
+  -- JSON array of act types.
   "eligible_act_types" TEXT NOT NULL DEFAULT '[]'
     CHECK (json_valid("eligible_act_types") AND json_type("eligible_act_types") = 'array'),
   -- RFC 3339; submissions close at or after it.
@@ -29,6 +23,16 @@ CREATE TABLE "video_qualification_settings" (
 ) STRICT;
 
 INSERT INTO "video_qualification_settings" ("id") VALUES (1);
+
+-- The event's contacts and the state representatives (Landesvertreter): clubs see
+-- their names and addresses, and the workflow's mails go to them (#412).
+CREATE TABLE "video_contacts" (
+  "id" BLOB PRIMARY KEY,
+  "role" TEXT NOT NULL CHECK ("role" IN ('event', 'state_representative')),
+  "name" TEXT NOT NULL CHECK ("name" <> ''),
+  "email" TEXT NOT NULL COLLATE NOCASE CHECK ("email" <> ''),
+  UNIQUE ("role", "email")
+) STRICT;
 
 CREATE TABLE "nextcloud_profiles" (
   "id" BLOB PRIMARY KEY,

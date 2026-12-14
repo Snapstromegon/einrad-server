@@ -9,7 +9,9 @@ use crate::{
     http_server::{
         ClientError, HttpError,
         extractor::auth::Granted,
-        routes::command::edit_video_qualification_settings::{FormSource, Mode, Settings},
+        routes::command::edit_video_qualification_settings::{
+            FormSource, Mode, Settings, VideoContact,
+        },
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
@@ -80,16 +82,25 @@ pub async fn get_video_qualification_settings(
             form_url,
             form_pdf IS NOT NULL as "uploaded!: bool",
             instructions,
-            public_event_contact,
-            public_representative_contact,
-            event_recipients,
-            representative_recipients,
             eligible_act_types,
             deadline as "deadline: OffsetDateTime"
         FROM video_qualification_settings WHERE id = 1"#
     )
     .fetch_one(&mut *tx)
     .await?;
+    let contacts = sqlx::query!("SELECT role, name, email FROM video_contacts ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await?;
+    let contacts_of = |role: &str| {
+        contacts
+            .iter()
+            .filter(|c| c.role == role)
+            .map(|c| VideoContact {
+                name: c.name.clone(),
+                email: c.email.clone(),
+            })
+            .collect()
+    };
     let nextcloud_profiles = sqlx::query_as!(
         NextcloudProfile,
         r#"SELECT id as "id: Uuid", name, instance_url, username
@@ -115,10 +126,8 @@ pub async fn get_video_qualification_settings(
             form_source: row.form_source,
             form_url: row.form_url,
             instructions: row.instructions,
-            public_event_contact: row.public_event_contact,
-            public_representative_contact: row.public_representative_contact,
-            event_recipients: parse_list(&row.event_recipients)?,
-            representative_recipients: parse_list(&row.representative_recipients)?,
+            event_contacts: contacts_of("event"),
+            state_representatives: contacts_of("state_representative"),
             eligible_act_types: parse_list(&row.eligible_act_types)?,
             deadline: row.deadline,
         },

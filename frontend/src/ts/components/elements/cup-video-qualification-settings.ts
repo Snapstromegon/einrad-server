@@ -14,6 +14,8 @@ type Source = NonNullable<Settings["form_source"]>;
 type ActType = Settings["eligible_act_types"][number];
 type Profile = Loaded["nextcloud_profiles"][number];
 type ShareRoot = Loaded["share_roots"][number];
+type Contact = Settings["event_contacts"][number];
+type ContactList = "eventContacts" | "stateRepresentatives";
 
 const MODES: [Mode, string][] = [
   ["off", "Aus"],
@@ -42,13 +44,6 @@ const text = (data: FormData, name: string) => {
   const value = data.get(name);
   return typeof value === "string" ? value.trim() : "";
 };
-
-/** The non-empty lines of a text. */
-const lines = (value: string) =>
-  value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
 
 /**
  * The event's video qualification settings (Admin, #415, ADR 0030): mode,
@@ -82,6 +77,12 @@ export default class CupVideoQualificationSettings extends LitElement {
         display: none;
       }
 
+      .contact {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+      }
+
       textarea {
         width: 100%;
         min-height: 4rem;
@@ -101,6 +102,8 @@ export default class CupVideoQualificationSettings extends LitElement {
   @state() private loaded: Loaded | null = null;
   @state() private mode: Mode = "off";
   @state() private source: Source | "" = "";
+  @state() private eventContacts: Contact[] = [];
+  @state() private stateRepresentatives: Contact[] = [];
   @state() private editingProfile: Profile | null = null;
   @state() private editingRoot: ShareRoot | null = null;
   @state() private busy = false;
@@ -122,6 +125,8 @@ export default class CupVideoQualificationSettings extends LitElement {
       const loaded = await unwrap(client.getVideoQualificationSettings());
       this.mode = loaded.settings.mode;
       this.source = loaded.settings.form_source ?? "";
+      this.eventContacts = loaded.settings.event_contacts;
+      this.stateRepresentatives = loaded.settings.state_representatives;
       this.loaded = loaded;
     } catch (error) {
       this.error = failureText(context, error);
@@ -261,38 +266,8 @@ export default class CupVideoQualificationSettings extends LitElement {
         >Hinweise für die Vereine
         <textarea name="instructions" .value=${s.instructions}></textarea
       ></label>
-      <label
-        >Öffentlicher Kontakt der Veranstaltung
-        <input
-          class="inline"
-          name="public_event_contact"
-          size="60"
-          .value=${s.public_event_contact}
-      /></label>
-      <label
-        >Öffentlicher Kontakt der Vertreter
-        <input
-          class="inline"
-          name="public_representative_contact"
-          size="60"
-          .value=${s.public_representative_contact}
-      /></label>
-      <label ?hidden=${!uses.eventMail}
-        >Empfänger der Mails an den Veranstaltungskontakt (nicht öffentlich,
-        eine Adresse pro Zeile)
-        <textarea
-          name="event_recipients"
-          .value=${s.event_recipients.join("\n")}
-        ></textarea
-      ></label>
-      <label ?hidden=${!uses.representativeMail}
-        >Empfänger der Mails an die Vertreter (nicht öffentlich, eine Adresse
-        pro Zeile)
-        <textarea
-          name="representative_recipients"
-          .value=${s.representative_recipients.join("\n")}
-        ></textarea
-      ></label>
+      ${this.renderContacts("Kontakte der Veranstaltung", "eventContacts")}
+      ${this.renderContacts("Landesvertreter", "stateRepresentatives")}
       <fieldset>
         <legend>Berechtigte Kürarten</legend>
         ${actTypeBoxes}
@@ -313,6 +288,86 @@ export default class CupVideoQualificationSettings extends LitElement {
     </form>`;
   }
 
+  /** A list of contacts with name and address; clubs see them all. */
+  private renderContacts(legend: string, list: ContactList) {
+    const rows = this[list].map(
+      (contact, i) =>
+        html`<div class="contact">
+          <input
+            class="inline"
+            size="28"
+            placeholder="Name"
+            aria-label="Name"
+            data-list=${list}
+            data-index=${i}
+            data-field="name"
+            .value=${contact.name}
+            @input=${this.editContact}
+          />
+          <input
+            class="inline"
+            type="email"
+            size="36"
+            placeholder="E-Mail"
+            aria-label="E-Mail"
+            data-list=${list}
+            data-index=${i}
+            data-field="email"
+            .value=${contact.email}
+            @input=${this.editContact}
+          />
+          <button
+            type="button"
+            class="btn"
+            title="Entfernen"
+            aria-label="${contact.name || "Kontakt"} entfernen"
+            data-list=${list}
+            data-index=${i}
+            @click=${this.removeContact}
+          >
+            <span class="material-icon">delete</span>
+          </button>
+        </div>`,
+    );
+    return html`<fieldset>
+      <legend>${legend}</legend>
+      ${rows}
+      <button
+        type="button"
+        class="btn"
+        data-list=${list}
+        @click=${this.addContact}
+      >
+        <span class="material-icon">add</span> Hinzufügen
+      </button>
+    </fieldset>`;
+  }
+
+  private editContact(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const { list, index, field } = input.dataset as {
+      list: ContactList;
+      index: string;
+      field: keyof Contact;
+    };
+    this[list] = this[list].map((c, i) =>
+      i === Number(index) ? { ...c, [field]: input.value } : c,
+    );
+  }
+
+  private addContact(event: Event) {
+    const list = (event.currentTarget as HTMLElement).dataset
+      .list as ContactList;
+    this[list] = [...this[list], { name: "", email: "" }];
+  }
+
+  private removeContact(event: Event) {
+    const { list, index } = (event.currentTarget as HTMLElement).dataset;
+    this[list as ContactList] = this[list as ContactList].filter(
+      (_, i) => i !== Number(index),
+    );
+  }
+
   private chooseMode(event: Event) {
     this.mode = (event.target as HTMLSelectElement).value as Mode;
   }
@@ -330,13 +385,8 @@ export default class CupVideoQualificationSettings extends LitElement {
       form_source: this.source || null,
       form_url: text(data, "form_url") || null,
       instructions: text(data, "instructions"),
-      public_event_contact: text(data, "public_event_contact"),
-      public_representative_contact: text(
-        data,
-        "public_representative_contact",
-      ),
-      event_recipients: lines(text(data, "event_recipients")),
-      representative_recipients: lines(text(data, "representative_recipients")),
+      event_contacts: this.eventContacts,
+      state_representatives: this.stateRepresentatives,
       eligible_act_types: data.getAll("act_type") as ActType[],
       deadline: deadline ? toOffsetTime(deadline) : null,
     };

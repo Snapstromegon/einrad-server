@@ -22,10 +22,8 @@ fn off() -> Value {
         "form_source": null,
         "form_url": null,
         "instructions": "",
-        "public_event_contact": "",
-        "public_representative_contact": "",
-        "event_recipients": [],
-        "representative_recipients": [],
+        "event_contacts": [],
+        "state_representatives": [],
         "eligible_act_types": [],
         "deadline": null,
     })
@@ -126,10 +124,11 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
         "form_source": "custom",
         "form_url": "https://example.org/antrag.pdf",
         "instructions": "Video bis zum Stichtag einreichen.",
-        "public_event_contact": "Max Müller, 0123 456",
-        "public_representative_contact": "Erika Beispiel",
-        "event_recipients": ["event@example.org"],
-        "representative_recipients": ["reps@example.org"],
+        "event_contacts": [{ "name": "Max Müller", "email": "event@example.org" }],
+        "state_representatives": [
+            { "name": "Erika Beispiel", "email": "erika@example.org" },
+            { "name": "Lena Schmitz", "email": "lena@example.org" },
+        ],
         "eligible_act_types": ["single", "pair"],
         "deadline": "2027-04-30T23:59:59+02:00",
     });
@@ -145,12 +144,52 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
     );
     assert_eq!(settings(&app, &admin).await["settings"], downgraded);
 
-    let mut bad_mail = full;
-    bad_mail["event_recipients"] = json!(["not a mail"]);
+    // Every contact needs a name and a plausible address, each address once
+    // per list; rows left completely empty are dropped.
+    for state_representatives in [
+        json!([{ "name": "Erika Beispiel", "email": "not a mail" }]),
+        json!([{ "name": "", "email": "erika@example.org" }]),
+        json!([
+            { "name": "Erika Beispiel", "email": "erika@example.org" },
+            { "name": "Erika B.", "email": "Erika@example.org" },
+        ]),
+    ] {
+        let mut bad = full.clone();
+        bad["state_representatives"] = state_representatives.clone();
+        let response = edit(&app, &admin, bad).await;
+        assert_eq!(
+            response.status,
+            StatusCode::BAD_REQUEST,
+            "{state_representatives}"
+        );
+    }
+    let mut blank_row = full.clone();
+    blank_row["state_representatives"] = json!([
+        { "name": "Erika Beispiel", "email": "erika@example.org" },
+        { "name": " ", "email": "" },
+    ]);
+    assert_eq!(edit(&app, &admin, blank_row).await.status, StatusCode::OK);
     assert_eq!(
-        edit(&app, &admin, bad_mail).await.status,
-        StatusCode::BAD_REQUEST
+        settings(&app, &admin).await["settings"]["state_representatives"],
+        json!([{ "name": "Erika Beispiel", "email": "erika@example.org" }])
     );
+
+    // The database enforces names, addresses and their uniqueness too.
+    let id = uuid::Uuid::now_v7();
+    let empty_name = sqlx::query(
+        "INSERT INTO video_contacts (id, role, name, email) VALUES (?, 'event', '', 'x@example.org')",
+    )
+    .bind(id)
+    .execute(&app.db)
+    .await;
+    assert!(empty_name.is_err());
+    let twice = sqlx::query(
+        "INSERT INTO video_contacts (id, role, name, email) VALUES (?, 'state_representative', 'Erika', 'erika@example.org')",
+    )
+    .bind(id)
+    .execute(&app.db)
+    .await;
+    assert!(twice.is_err());
 }
 
 #[tokio::test]

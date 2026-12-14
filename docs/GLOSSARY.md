@@ -144,8 +144,12 @@ A mail the organizer team writes once and sends to selected clubs, each club get
 _Avoid_: Newsletter, Massenmail, Serienbrief
 
 **Video qualification** (Videoqualifikation):
-The application of a club's act to qualify with a video instead of a competition result. Each competition has a **Video qualification mode**: `off` (default), `link_to_form`, `link_tracking`, `on` or `on_without_rep_mail`, each adding to the one before; changing it never deletes applications or media. Except in `off`, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, contacts, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder). The passwords are write-only. (ADR 0030)
+The application of a club's act to qualify with a video instead of a competition result. Each competition has a **Video qualification mode**: `off` (default), `link_to_form`, `link_tracking`, `on` or `on_without_rep_mail`, each adding to the one before; changing it never deletes applications or media. Except in `off`, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, the event's contacts and the **State representatives**, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder). The passwords are write-only. (ADR 0030)
 _Avoid_: Video application (for the setting)
+
+**State representative** (Landesvertreter/in):
+One of the people of the federation who decide on video qualifications; clubs see their names and addresses, and the workflow mails them.
+_Avoid_: Representative (alone), Club representative, Vertreter
 
 **Rider** (FahrerIn):
 A person of a club who rides in acts.
