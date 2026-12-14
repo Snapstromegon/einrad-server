@@ -70,19 +70,6 @@ export default class CupCompetitionForm extends LitElement {
     darkColors(".sample.dark"),
     displayColors(".sample.display"),
     css`
-      fieldset {
-        margin: 0.75rem 0;
-        padding: 0.5rem 0.75rem 0.75rem;
-        border: 1px solid var(--color-border);
-        border-radius: 4px;
-      }
-
-      legend {
-        padding: 0 0.25rem;
-        color: var(--color-primary-strong);
-        font-weight: 650;
-      }
-
       .fields {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));

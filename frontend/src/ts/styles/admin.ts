@@ -13,7 +13,8 @@ import { css } from "lit";
  *   `button.chip[aria-pressed]` filter toggles.
  * - `.toolbar` (+ `.spacer`), `.kpis` + `.kpi` (+ `.ok`, `.warn`, `.bad`).
  * - `.btn` (+ `.primary`, `.danger`, `.small`, `[aria-pressed]`),
- *   `input.inline`, `select.inline`, `textarea.inline` (+ `.num`).
+ *   `input.inline`, `select.inline`, `textarea.inline` (+ `.num`),
+ *   framed `fieldset` with a colored `legend`.
  * - `.error-banner`, `.warn-banner`, `.ok-banner`, `.info-banner`.
  * - `.ci` check-in marker (`.yes` ✓ / `.no` ○), also as `button.ci`.
  * - `details.block > summary` collapsible sections.
@@ -467,6 +468,19 @@ export const adminStyles = css`
     background: var(--color-primary-soft);
     border-color: var(--color-primary-strong);
     color: var(--color-primary-strong);
+  }
+
+  fieldset {
+    margin: 0.75rem 0;
+    padding: 0.5rem 0.75rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+  }
+
+  legend {
+    padding: 0 0.25rem;
+    color: var(--color-primary-strong);
+    font-weight: 650;
   }
 
   input.inline,

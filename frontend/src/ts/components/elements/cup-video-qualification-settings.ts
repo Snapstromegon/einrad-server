@@ -218,6 +218,7 @@ export default class CupVideoQualificationSettings extends LitElement {
       <label
         >Modus
         <select
+          class="inline"
           name="mode"
           .value=${this.mode}
           @change=${this.chooseMode}
@@ -230,6 +231,7 @@ export default class CupVideoQualificationSettings extends LitElement {
       <label
         >Quelle des Antragsformulars
         <select
+          class="inline"
           name="form_source"
           .value=${this.source}
           @change=${this.chooseSource}
@@ -284,7 +286,7 @@ export default class CupVideoQualificationSettings extends LitElement {
       }
       <label
         >Hinweise für die Vereine
-        <textarea name="instructions" .value=${s.instructions}></textarea
+        <textarea class="inline" name="instructions" .value=${s.instructions}></textarea
       ></label>
       ${this.renderContacts("Kontakte der Veranstaltung", "eventContacts")}
       ${this.renderContacts("Landesvertreter", "stateRepresentatives")}
