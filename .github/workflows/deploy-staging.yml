@@ -1,7 +1,7 @@
-name: Deploy 2027
+name: Deploy staging
 
 # Every push to main builds and tests it; only if both pass, it moves the
-# latest-2027 prerelease to the commit and deploys the central 2027 instance
+# latest-staging prerelease to the commit and deploys the staging instance
 # (deploy/preview.yml, https://einrad-server.home.hoeser.dev/) with the build,
 # keeping its database and config. A manual run with reseed recreates the
 # demo data. Manual runs need this file on the default branch (see the
@@ -21,7 +21,7 @@ permissions:
 
 env:
   URL: https://einrad-server.home.hoeser.dev/
-  TAG: latest-2027
+  TAG: latest-staging
 
 jobs:
   # A manual run on another branch would deploy that branch.
@@ -31,7 +31,7 @@ jobs:
     - name: Check the branch
       if: github.ref != 'refs/heads/main'
       run: |
-        echo "::error::Deploy 2027 only deploys the branch main, not $GITHUB_REF_NAME."
+        echo "::error::Deploy staging only deploys the branch main, not $GITHUB_REF_NAME."
         exit 1
 
   build:
@@ -50,7 +50,7 @@ jobs:
     # instance stopped. GitHub keeps one waiting run per group, so a newer
     # one replaces it (also a waiting manual run with reseed).
     concurrency:
-      group: deploy-2027
+      group: deploy-staging
       cancel-in-progress: false
     permissions:
       contents: write
@@ -60,7 +60,7 @@ jobs:
     # The token can write releases: keep it out of .git/config while
     # Ansible runs.
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         persist-credentials: false
 
@@ -79,7 +79,7 @@ jobs:
 
     - name: Download the binaries
       if: steps.newest.outputs.newest == 'true'
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: ${{ needs.build.outputs.artifact }}
         path: dist
@@ -92,8 +92,8 @@ jobs:
       run: |
         # No required contexts: the needs above already waited for the tests.
         id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id <<JSON
-        {"ref": "$GITHUB_SHA", "environment": "2027", "auto_merge": false,
-         "required_contexts": [], "description": "Central 2027 instance"}
+        {"ref": "$GITHUB_SHA", "environment": "staging", "auto_merge": false,
+         "required_contexts": [], "description": "Staging instance"}
         JSON
         )
         echo "id=$id" >> "$GITHUB_OUTPUT"
@@ -105,7 +105,7 @@ jobs:
     # place, so a failed or retried upload can't take the release with it.
     # The tag moves even without a release, as the create would keep it at
     # its old commit.
-    - name: Publish the latest-2027 prerelease
+    - name: Publish the latest-staging prerelease
       if: steps.newest.outputs.newest == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
@@ -123,7 +123,7 @@ jobs:
           gh release edit "$TAG" --notes "$notes"
         else
           gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Latest 2027" --notes "$notes"
+            --title "Latest staging" --notes "$notes"
         fi
         # --clobber replaces an asset of the same name, also one that a
         # failed attempt left behind.

@@ -393,9 +393,9 @@ short generated tones.
 There are three setups:
 
 - **Dev:** `make run` on your machine.
-- **Preview:** the central 2027 instance on `einrad-server`, an Ubuntu VM,
+- **Staging:** the staging instance on `einrad-server`, an Ubuntu VM,
   behind <https://einrad-server.home.hoeser.dev/> on the `caddy` VM, deployed
-  from every push to `main` (see [The central 2027 instance](#the-central-2027-instance)).
+  from every push to `main` (see [The staging instance](#the-staging-instance)).
   The inventory group and the playbook are still called `preview`.
 - **Production:** Uberspace (`uberspace`).
 
@@ -463,7 +463,7 @@ database and `data/` in `~/<cup_dir>`:
   [Caddy site files](#caddy-site-files); an entry for the domain in the
   Caddyfile itself is removed). It keeps the database, `config.toml` and
   `secrets.env` on the VM (see
-  [The central 2027 instance](#the-central-2027-instance)); without a
+  [The staging instance](#the-staging-instance)); without a
   database, the server creates an empty one.
   `-e preview_seed_demo=true` backs up the database and recreates it with the demo data:
   `seed_demo` is the file next to `cup_binary`, or the release's
@@ -482,31 +482,31 @@ database from `backups/` and restart the service (`sudo systemctl restart
 einrad-server` on the preview, `supervisorctl restart einrad-server`
 on Uberspace).
 
-### The central 2027 instance
+### The staging instance
 
-[`deploy-2027.yml`](.github/workflows/deploy-2027.yml) deploys every push to
+[`deploy-staging.yml`](.github/workflows/deploy-staging.yml) deploys every push to
 `main` to <https://einrad-server.home.hoeser.dev/>:
 
 1. **Build and test** in parallel: [`build.yml`](.github/workflows/build.yml)
    (the static musl release with `seed_demo`) and
    [`pr-test.yml`](.github/workflows/pr-test.yml) (tests and lint). If either
    fails, nothing is released or deployed.
-2. **Release:** the prerelease `latest-2027` moves to the commit, with the
+2. **Release:** the prerelease `latest-staging` moves to the commit, with the
    assets `einrad-server-linux` and `seed_demo-linux`. It is never deleted:
    the first run creates it, later runs move its tag and then replace the
    assets in place, so they are missing only while they upload. A failed
    upload is tried again a few times; if all fail, the run fails before
    deploying, and the release stays at the commit with old or missing
    assets until the next push. Production can deploy it with
-   `-e cup_github_tag=latest-2027` (or the `tag` input of Deploy
+   `-e cup_github_tag=latest-staging` (or the `tag` input of Deploy
    production); its default stays `latest-build`.
 3. **Deploy:** [`deploy/preview.yml`](deploy/preview.yml) with the build, as
    `deploy` through the jumphost (the `home` environment, see
    [From GitHub Actions](#from-github-actions)). The run shows up as a GitHub
-   deployment in the environment `2027`, with the instance's URL; a failed
+   deployment in the environment `staging`, with the instance's URL; a failed
    deploy marks it failed.
 
-Deploys run one after another (concurrency `deploy-2027`) and are never
+Deploys run one after another (concurrency `deploy-staging`) and are never
 cancelled halfway. GitHub keeps only one waiting deploy, so a newer run
 replaces a waiting one, also a manual one with `reseed` (start it again). A
 run whose commit is no longer the newest of `main` skips release and deploy,
@@ -521,7 +521,7 @@ competition sections fails the server's start and the health check. Without a
 database, the server creates an empty one on start (setup mode, see above). A
 new binary backs up the database and then migrates it on start.
 
-**Reseed:** Actions → Deploy 2027 → Run workflow, branch `main`, with
+**Reseed:** Actions → Deploy staging → Run workflow, branch `main`, with
 `reseed` checked, backs up the database and recreates it with the demo data
 (`-e preview_seed_demo=true`). Select `main` when starting the workflow;
 started on any other branch, it fails before building.
@@ -530,7 +530,7 @@ started on any other branch, it fails before building.
 own user from an old checkout (the unit `einrad-server` on port 3000, with
 `.env`, `config.toml`, `db.sqlite` and maybe `data/` in the checkout). The first deploy as
 `deploy` stops at the check above, with the old instance still running, but
-it has published `latest-2027`. To move the instance, on `einrad-server`:
+it has published `latest-staging`. To move the instance, on `einrad-server`:
 
 ```sh
 old=~/nrw-freestyle-cup-registration   # the old checkout
@@ -553,7 +553,7 @@ sudo install -o deploy -g deploy -m 0600 config.toml competition.toml "$old/.env
 # with Ctrl-C.
 sudo install -o deploy -g deploy -m 0600 "$old/db.sqlite" ~deploy/einrad-server/try.sqlite
 sudo -u deploy sh -c 'cd ~/einrad-server &&
-  curl -fsSLo try-server https://github.com/Snapstromegon/einrad-server/releases/download/latest-2027/einrad-server-linux &&
+  curl -fsSLo try-server https://github.com/Snapstromegon/einrad-server/releases/download/latest-staging/einrad-server-linux &&
   chmod +x try-server &&
   DATABASE_URL="sqlite://./try.sqlite?mode=rwc" HTTP_ADDRESS=127.0.0.1:3999 SMTP_SERVER=smtp.invalid ./try-server'
 sudo sh -c 'rm -f ~deploy/einrad-server/try-server ~deploy/einrad-server/try.sqlite*'
@@ -567,7 +567,7 @@ sudo install -o deploy -g deploy -m 0600 "$old/db.sqlite" ~deploy/einrad-server/
 sudo chown -R deploy:deploy ~deploy/einrad-server
 ```
 
-Then re-run the failed Deploy 2027 run (or push to `main`): it replaces the
+Then re-run the failed Deploy staging run (or push to `main`): it replaces the
 old unit (same name and port) and starts the instance as `deploy`. The old
 checkout with its database and binary stays as it is; once the new instance
 runs, delete it.
@@ -912,9 +912,9 @@ secrets in the `home` environment, which the
 - `HOME_JUMPHOST`, `HOME_JUMPHOST_PORT`: the jumphost's host name and SSH
   port, as reachable from the internet.
 
-[`deploy-2027.yml`](.github/workflows/deploy-2027.yml) deploys the central
-2027 instance with them (see
-[The central 2027 instance](#the-central-2027-instance)).
+[`deploy-staging.yml`](.github/workflows/deploy-staging.yml) deploys the
+staging instance with them (see
+[The staging instance](#the-staging-instance)).
 
 Workflows set up SSH with the
 [`home-ssh`](.github/actions/home-ssh/action.yml) action, after which `ssh

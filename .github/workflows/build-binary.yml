@@ -14,19 +14,15 @@ jobs:
     
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Setup Rust
-      uses: actions-rs/toolchain@v1
+      uses: dtolnay/rust-toolchain@stable
       with:
-        toolchain: stable
-        override: true
-
-    - name: Add musl target
-      run: rustup target add x86_64-unknown-linux-musl
+        targets: x86_64-unknown-linux-musl
     
     - name: Cache cargo registry + target
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: |
           ~/.cargo/registry
@@ -48,7 +44,7 @@ jobs:
         fi
 
     - name: Setup Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: '24'
 
@@ -72,7 +68,7 @@ jobs:
       run: make centos-release
 
     - name: Upload binary artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: einrad-server-latest
         path: target/x86_64-unknown-linux-musl/release/einrad-server
@@ -87,22 +83,8 @@ jobs:
         git push origin --delete latest-build || true
 
     - name: Create Release
-      id: create_release
-      uses: actions/create-release@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: latest-build
-        release_name: Latest Build
-        draft: false
-        prerelease: true
-
-    - name: Upload Release Asset
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: target/x86_64-unknown-linux-musl/release/einrad-server
-        asset_name: einrad-server-linux
-        asset_content_type: application/octet-stream
+      run: |
+        cp target/x86_64-unknown-linux-musl/release/einrad-server einrad-server-linux
+        gh release create latest-build einrad-server-linux --target "$GITHUB_SHA" --prerelease --title "Latest Build" --notes ""
