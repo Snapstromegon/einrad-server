@@ -1,5 +1,6 @@
 import { consume } from "@lit/context";
 import { Task } from "@lit/task";
+import { renderKeepingValueWhileReloading } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
@@ -291,17 +292,14 @@ export default class CupAdminFinals extends LitElement {
           </div>`
           : nothing
       }
-      ${
-        finals
-          ? this.renderTable(finals)
-          : this.finals.render({
-              pending: () => html`<p class="empty">Lade Finals …</p>`,
-              error: (error) =>
-                html`<div class="error-banner" role="alert">
+      ${renderKeepingValueWhileReloading(this.finals, {
+        complete: (finals) => this.renderTable(finals),
+        pending: () => html`<p class="empty">Lade Finals …</p>`,
+        error: (error) =>
+          html`<div class="error-banner" role="alert">
                   Finals konnten nicht geladen werden: ${errorMessage(error)}
                 </div>`,
-            })
-      }`;
+      })}`;
   }
 
   private renderTable(finals: Final[]) {
@@ -727,7 +725,6 @@ export default class CupAdminFinals extends LitElement {
 
   /** The placement of a final's slots, below its row. */
   private renderPlacement(final: Final, placing: Placing) {
-    const acts = this.acts.value;
     const dirty = final.slots.some(
       (slot) => (slot.act_id ?? "") !== (placing.draft[slot.id] ?? ""),
     );
@@ -750,8 +747,8 @@ export default class CupAdminFinals extends LitElement {
                 zuerst unter „Vorlaufklassen“ die Kategorien zuordnen, aus denen die
                 Finalplätze besetzt werden.
               </p>`
-            : acts
-              ? html`<div class="placement">
+            : renderKeepingValueWhileReloading(this.acts, {
+                complete: (acts) => html`<div class="placement">
                   ${repeat(
                     final.slots,
                     (slot) => slot.id,
@@ -759,15 +756,14 @@ export default class CupAdminFinals extends LitElement {
                         >${slot.label}</label
                       >${this.renderSlotSelect(final, placing, slot.id, acts)}`,
                   )}
-                </div>`
-              : this.acts.render({
-                  pending: () => html`<p class="empty">Lade Küren …</p>`,
-                  error: (error) =>
-                    html`<div class="error-banner" role="alert">
+                </div>`,
+                pending: () => html`<p class="empty">Lade Küren …</p>`,
+                error: (error) =>
+                  html`<div class="error-banner" role="alert">
                       Küren konnten nicht geladen werden:
                       ${errorMessage(error)}
                     </div>`,
-                })
+              })
         }
         <div class="toolbar">
           <button

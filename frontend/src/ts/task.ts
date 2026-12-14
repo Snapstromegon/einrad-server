@@ -5,7 +5,7 @@ import { type StatusRenderer, type Task, TaskStatus } from "@lit/task";
  * it runs again (e.g. reloading after a save), so forms don't vanish and the
  * page doesn't jump. The pending state shows only before the first value.
  */
-export const renderTask = <T>(
+export const renderKeepingValueWhileReloading = <T>(
   task: Pick<Task<readonly unknown[], T>, "status" | "value" | "render">,
   renderers: StatusRenderer<T>,
 ) =>

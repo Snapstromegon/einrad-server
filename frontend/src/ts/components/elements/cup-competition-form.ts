@@ -1,5 +1,5 @@
 import { Task } from "@lit/task";
-import { renderTask } from "../../task";
+import { renderKeepingValueWhileReloading } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { failureText, unwrap } from "../../api";
@@ -248,7 +248,7 @@ export default class CupCompetitionForm extends LitElement {
   }
 
   override render() {
-    return renderTask(this.settings, {
+    return renderKeepingValueWhileReloading(this.settings, {
       pending: () => html`<p class="muted">Lädt…</p>`,
       error: (error) =>
         html`<div class="error-banner" role="alert">
