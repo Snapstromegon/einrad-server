@@ -6,7 +6,8 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
-    db_backup, db_restore,
+    db_backup,
+    db_restore::{self, BackupSongsError},
     http_server::{
         ClientError, HttpError, HttpServerOptions, extractor::auth::Granted,
         routes::db_backups::db_file,
@@ -58,10 +59,20 @@ pub async fn check_db_backup(
     Query(query): Query<CheckDbBackupQuery>,
 ) -> Result<Json<CheckDbBackupResponse>, HttpError> {
     let path = db_backup::resolve_backup(&db_file(&db)?, &query.filename)?;
-    let check = db_restore::check_backup(&path, &sqlx::migrate!("./migrations")).await;
+    let migrator = sqlx::migrate!("./migrations");
+    let mut check = db_restore::check_backup(&path, &migrator).await;
     // Songs can only be listed from a readable database.
     let missing_songs = if check.blocking.is_empty() {
-        db_restore::missing_songs_in_backup(&path, &options.data_path).await?
+        match db_restore::missing_songs_in_backup(&path, &options.data_path, &migrator).await {
+            Ok(songs) => songs,
+            Err(BackupSongsError::Migration(e)) => {
+                check.blocking.push(format!(
+                    "Das Backup lässt sich nicht auf den aktuellen Stand migrieren: {e}"
+                ));
+                vec![]
+            }
+            Err(BackupSongsError::Db(e)) => return Err(e.into()),
+        }
     } else {
         vec![]
     };
