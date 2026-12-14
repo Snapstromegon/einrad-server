@@ -1,4 +1,5 @@
 import { Task } from "@lit/task";
+import { renderLoadingTask } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, queryAll, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -194,7 +195,7 @@ export default class CupViewAdminStructure extends LitElement {
               <span class="muted">${entry.description}</span></li>`,
         )}
       </ul>
-      ${this.data.render({
+      ${renderLoadingTask(this.data, {
         pending: () => html`<p class="empty">Lade Struktur …</p>`,
         error: (error) =>
           html`<div class="error-banner" role="alert">

@@ -1,4 +1,5 @@
 import { Task } from "@lit/task";
+import { renderLoadingTask } from "../../task";
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -70,7 +71,7 @@ export default class CupViewAdminSystem extends LitElement {
   override render() {
     return html`<div class="page-pad">
       <h1>System</h1>
-      ${this.settings.render({
+      ${renderLoadingTask(this.settings, {
         pending: () => html`<p>Lädt …</p>`,
         error: (e) => html`<p class="error">${errorMessage(e)}</p>`,
         complete: (s) =>
@@ -85,7 +86,7 @@ export default class CupViewAdminSystem extends LitElement {
       })}
       <h2>Nutzer</h2>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
-      ${this.users.render({
+      ${renderLoadingTask(this.users, {
         pending: () => html`<p>Lädt …</p>`,
         error: (e) => html`<p class="error">${errorMessage(e)}</p>`,
         complete: (users) =>

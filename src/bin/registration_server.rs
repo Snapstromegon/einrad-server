@@ -44,7 +44,9 @@ async fn run(local_offset_known: bool) -> eyre::Result<()> {
         warn!("Couldn't determine the local time zone: backups are named in UTC");
     }
 
-    rustls::crypto::aws_lc_rs::default_provider().install_default().expect("Couldn't install crypto provider!");
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .expect("Couldn't install crypto provider!");
 
     let config_file = ConfigFile::load(cli.config.as_deref()).map_err(|e| eyre!(e))?;
     let bootstrap = Bootstrap::resolve(&cli, &config_file);
