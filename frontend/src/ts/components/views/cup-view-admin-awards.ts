@@ -316,9 +316,9 @@ export default class CupViewAdminAwards extends LitElement {
               >${act.name ? `${act.name} – ` : ""}${actParticipantsLabel(act)}
               <span class="muted small"
                 >${act.category ?? "ohne Kategorie"} ·
-                ${act.song_file_name ?? ""} ·</span
-              >
-              ${songDurationChip(act, this.categories)}</span
+                ${act.song_file_name ?? ""} ·
+                ${songDurationChip(act, this.categories)}</span
+              ></span
             >
             <button
               class="btn small"
