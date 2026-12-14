@@ -59,7 +59,8 @@
   );
   --color-ok: #009036;
   --color-warning: #b26a00;
-  --color-orange: #d9480f;
+  --color-orange: #f07000;
+  --color-yellow: #e8b400;
   --color-error: #e2001a;
 
   /* On the primary color, in every scheme. The muted text is mixed towards
@@ -141,12 +142,16 @@
   --color-on-ok-strong: var(--color-light-on-ok-strong);
   --color-warning-strong: var(--color-light-warning-strong);
   --color-orange-strong: var(--color-light-orange-strong);
+  --color-yellow-strong: var(--color-light-yellow-strong);
   --color-warning-soft: var(--color-light-warning-soft);
   --color-orange-soft: var(--color-light-orange-soft);
+  --color-yellow-soft: var(--color-light-yellow-soft);
   --color-warning-border: var(--color-light-warning-border);
   --color-orange-border: var(--color-light-orange-border);
+  --color-yellow-border: var(--color-light-yellow-border);
   --color-on-warning-strong: var(--color-light-on-warning-strong);
   --color-on-orange-strong: var(--color-light-on-orange-strong);
+  --color-on-yellow-strong: var(--color-light-on-yellow-strong);
   --color-error-strong: var(--color-light-error-strong);
   --color-error-soft: var(--color-light-error-soft);
   --color-error-border: var(--color-light-error-border);
@@ -224,17 +229,27 @@
     from var(--color-orange) xyz-d65 calc(x * min(1, 0.15 / y))
       calc(y * min(1, 0.15 / y)) calc(z * min(1, 0.15 / y))
   );
+  --color-light-yellow-strong: color(
+    from var(--color-yellow) xyz-d65 calc(x * min(1, 0.15 / y))
+      calc(y * min(1, 0.15 / y)) calc(z * min(1, 0.15 / y))
+  );
   --color-light-warning-soft: oklch(
     from var(--color-warning) 0.955 min(c * 0.2, 0.03) h
   );
   --color-light-orange-soft: oklch(
     from var(--color-orange) 0.955 min(c * 0.2, 0.03) h
   );
+  --color-light-yellow-soft: oklch(
+    from var(--color-yellow) 0.955 min(c * 0.2, 0.03) h
+  );
   --color-light-warning-border: oklch(
     from var(--color-warning) 0.8 min(c * 0.5, 0.08) h
   );
   --color-light-orange-border: oklch(
     from var(--color-orange) 0.8 min(c * 0.5, 0.08) h
+  );
+  --color-light-yellow-border: oklch(
+    from var(--color-yellow) 0.8 min(c * 0.5, 0.08) h
   );
   --color-light-on-warning-strong: color(
     from var(--color-light-warning-strong) xyz-d65
@@ -243,6 +258,11 @@
   );
   --color-light-on-orange-strong: color(
     from var(--color-light-orange-strong) xyz-d65
+      clamp(0, (0.179 - y) * 1e6, 0.9505) clamp(0, (0.179 - y) * 1e6, 1)
+      clamp(0, (0.179 - y) * 1e6, 1.089)
+  );
+  --color-light-on-yellow-strong: color(
+    from var(--color-light-yellow-strong) xyz-d65
       clamp(0, (0.179 - y) * 1e6, 0.9505) clamp(0, (0.179 - y) * 1e6, 1)
       clamp(0, (0.179 - y) * 1e6, 1.089)
   );
@@ -324,17 +344,26 @@
   --color-dark-orange-strong: oklch(
     from var(--color-orange) max(l, 0.8) min(c, 0.13) h
   );
+  --color-dark-yellow-strong: oklch(
+    from var(--color-yellow) max(l, 0.8) min(c, 0.13) h
+  );
   --color-dark-warning-soft: oklch(
     from var(--color-warning) 0.3 min(c * 0.4, 0.06) h
   );
   --color-dark-orange-soft: oklch(
     from var(--color-orange) 0.3 min(c * 0.4, 0.06) h
   );
+  --color-dark-yellow-soft: oklch(
+    from var(--color-yellow) 0.3 min(c * 0.4, 0.06) h
+  );
   --color-dark-warning-border: oklch(
     from var(--color-warning) 0.48 min(c * 0.6, 0.1) h
   );
   --color-dark-orange-border: oklch(
     from var(--color-orange) 0.48 min(c * 0.6, 0.1) h
+  );
+  --color-dark-yellow-border: oklch(
+    from var(--color-yellow) 0.48 min(c * 0.6, 0.1) h
   );
   --color-dark-on-warning-strong: color(
     from var(--color-dark-warning-strong) xyz-d65
@@ -343,6 +372,11 @@
   );
   --color-dark-on-orange-strong: color(
     from var(--color-dark-orange-strong) xyz-d65
+      clamp(0, (0.179 - y) * 1e6, 0.9505) clamp(0, (0.179 - y) * 1e6, 1)
+      clamp(0, (0.179 - y) * 1e6, 1.089)
+  );
+  --color-dark-on-yellow-strong: color(
+    from var(--color-dark-yellow-strong) xyz-d65
       clamp(0, (0.179 - y) * 1e6, 0.9505) clamp(0, (0.179 - y) * 1e6, 1)
       clamp(0, (0.179 - y) * 1e6, 1.089)
   );
@@ -410,12 +444,16 @@
     --color-on-ok-strong: var(--color-dark-on-ok-strong);
     --color-warning-strong: var(--color-dark-warning-strong);
     --color-orange-strong: var(--color-dark-orange-strong);
+    --color-yellow-strong: var(--color-dark-yellow-strong);
     --color-warning-soft: var(--color-dark-warning-soft);
     --color-orange-soft: var(--color-dark-orange-soft);
+    --color-yellow-soft: var(--color-dark-yellow-soft);
     --color-warning-border: var(--color-dark-warning-border);
     --color-orange-border: var(--color-dark-orange-border);
+    --color-yellow-border: var(--color-dark-yellow-border);
     --color-on-warning-strong: var(--color-dark-on-warning-strong);
     --color-on-orange-strong: var(--color-dark-on-orange-strong);
+    --color-on-yellow-strong: var(--color-dark-on-yellow-strong);
     --color-error-strong: var(--color-dark-error-strong);
     --color-error-soft: var(--color-dark-error-soft);
     --color-error-border: var(--color-dark-error-border);
@@ -466,13 +504,17 @@
     --color-light-ok-border: #9bcca1;
     --color-light-on-ok-strong: #ffffff;
     --color-light-warning-strong: #9d5d00;
-    --color-light-orange-strong: #c13f0c;
+    --color-light-orange-strong: #b05000;
+    --color-light-yellow-strong: #876800;
     --color-light-warning-soft: #fdedde;
-    --color-light-orange-soft: #ffeae2;
+    --color-light-orange-soft: #ffebdf;
+    --color-light-yellow-soft: #f9efda;
     --color-light-warning-border: #dcb691;
-    --color-light-orange-border: #ecac99;
+    --color-light-orange-border: #e9af90;
+    --color-light-yellow-border: #d4bb82;
     --color-light-on-warning-strong: #ffffff;
     --color-light-on-orange-strong: #ffffff;
+    --color-light-on-yellow-strong: #ffffff;
     --color-light-error-strong: #da0019;
     --color-light-error-soft: #ffe9e5;
     --color-light-error-border: #edaaa2;
@@ -500,13 +542,17 @@
     --color-dark-ok-border: #316d3b;
     --color-dark-on-ok-strong: #000000;
     --color-dark-warning-strong: #f7ab5d;
-    --color-dark-orange-strong: #ff9f7f;
+    --color-dark-orange-strong: #ffa46f;
+    --color-dark-yellow-strong: #e1b850;
     --color-dark-warning-soft: #40280e;
-    --color-dark-orange-soft: #472217;
+    --color-dark-orange-soft: #452410;
+    --color-dark-yellow-soft: #3a2b01;
     --color-dark-warning-border: #7c5429;
-    --color-dark-orange-border: #8c4732;
+    --color-dark-orange-border: #8a4a24;
+    --color-dark-yellow-border: #755902;
     --color-dark-on-warning-strong: #000000;
     --color-dark-on-orange-strong: #000000;
+    --color-dark-on-yellow-strong: #000000;
     --color-dark-error-strong: #ff9c90;
     --color-dark-error-soft: #47211d;
     --color-dark-error-border: #8d453e;

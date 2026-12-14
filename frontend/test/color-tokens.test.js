@@ -378,7 +378,15 @@ describe("color tokens", () => {
     assert.deepEqual(fragment(darkColors), dark);
   });
 
-  const roles = ["primary", "secondary", "ok", "warning", "orange", "error"];
+  const roles = [
+    "primary",
+    "secondary",
+    "ok",
+    "warning",
+    "yellow",
+    "orange",
+    "error",
+  ];
   // The pairs components put on top of each other; AA needs 4.5:1.
   const pairs = [
     ...["surface", "surface-2"].flatMap((bg) => [
@@ -387,7 +395,7 @@ describe("color tokens", () => {
       ...roles.map((role) => [`${role}-strong`, bg]),
     ]),
     ["text", "highlight"],
-    ...["primary", "ok", "warning", "orange", "error"].map((role) => [
+    ...["primary", "ok", "warning", "yellow", "orange", "error"].map((role) => [
       `${role}-strong`,
       `${role}-soft`,
     ]),

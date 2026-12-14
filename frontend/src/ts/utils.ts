@@ -716,11 +716,11 @@ export const formatSongDuration = (ms: number | null | undefined) =>
   ms == null ? "–" : formatDuration(ms / 1000);
 
 /** A chip tone (`adminStyles`) for how well a song's length fits. */
-export type SongDurationRating = "orange" | "warn" | "ok" | "bad";
+export type SongDurationRating = "orange" | "yellow" | "ok" | "bad";
 
 /**
  * How a song's length compares to the allowed length of the act's category:
- * orange far too short, warn a bit off either way, ok fits, bad far too long.
+ * orange far too short, yellow a bit off either way, ok fits, bad far too long.
  * `undefined` without a length or an allowed length (none, or 0).
  */
 export const rateSongDuration = (
@@ -736,7 +736,7 @@ export const rateSongDuration = (
     return "orange";
   }
   if (diff < -3 || (diff > 3 && diff <= 10)) {
-    return "warn";
+    return "yellow";
   }
   return diff <= 3 ? "ok" : "bad";
 };

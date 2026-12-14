@@ -10,7 +10,7 @@ import { css } from "lit";
  *   `iconStyles`.
  * - `.field` labels a form control (`<label class="field"><span>Name</span>
  *   <input></label>`), `.form-row` lines them up and wraps.
- * - `.chip` small labels with `.ok`, `.warn`, `.orange`, `.error` (or `.bad`),
+ * - `.chip` small labels with `.ok`, `.warn`, `.yellow`, `.orange`, `.error` (or `.bad`),
  *   `.muted` variants,
  *   `.toggle-chip` filter buttons (`aria-pressed`).
  * - `.banner` messages with `.error`, `.warn`, `.info`, `.ok`.
@@ -236,6 +236,11 @@ export const clubPortalStyles = css`
   .chip.warn {
     background: var(--color-warning-soft);
     color: var(--color-warning-strong);
+  }
+
+  .chip.yellow {
+    background: var(--color-yellow-soft);
+    color: var(--color-yellow-strong);
   }
 
   .chip.orange {

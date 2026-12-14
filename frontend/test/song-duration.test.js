@@ -25,22 +25,22 @@ describe("rateSongDuration", () => {
 
   test("tiers by the difference to the allowed length", () => {
     assert.equal(rate(-31), "orange");
-    assert.equal(rate(-30), "warn");
-    assert.equal(rate(-4), "warn");
+    assert.equal(rate(-30), "yellow");
+    assert.equal(rate(-4), "yellow");
     assert.equal(rate(-3), "ok");
     assert.equal(rate(0), "ok");
     assert.equal(rate(3), "ok");
-    assert.equal(rate(4), "warn");
-    assert.equal(rate(10), "warn");
+    assert.equal(rate(4), "yellow");
+    assert.equal(rate(10), "yellow");
     assert.equal(rate(11), "bad");
   });
 
   test("the shown, rounded length is rated", () => {
     // Shown as 3:03 and 3:04.
     assert.equal(rateSongDuration(183_499, 180), "ok");
-    assert.equal(rateSongDuration(183_500, 180), "warn");
+    assert.equal(rateSongDuration(183_500, 180), "yellow");
     // Shown as 3:10 and 3:11.
-    assert.equal(rateSongDuration(190_499, 180), "warn");
+    assert.equal(rateSongDuration(190_499, 180), "yellow");
     assert.equal(rateSongDuration(190_500, 180), "bad");
   });
 

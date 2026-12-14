@@ -165,9 +165,9 @@ export default class CupViewAdminModeration extends LitElement {
         color: var(--color-ok-strong);
       }
 
-      .chip.warn {
-        background: var(--color-warning-soft);
-        color: var(--color-warning-strong);
+      .chip.yellow {
+        background: var(--color-yellow-soft);
+        color: var(--color-yellow-strong);
       }
 
       .chip.orange {
