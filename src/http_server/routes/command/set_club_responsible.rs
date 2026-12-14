@@ -9,7 +9,6 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Auth},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     system_status::Capabilities,
-    utils::is_plausible_email,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -56,7 +55,7 @@ pub async fn set_club_responsible(
     let email = non_empty(body.email);
     match (&name, &email) {
         (None, None) => {}
-        (Some(_), Some(email)) if is_plausible_email(email) => {}
+        (Some(_), Some(email)) if email.parse::<lettre::Address>().is_ok() => {}
         (Some(_), Some(_)) => {
             return Err(HttpError::ErrorMessages(
                 "Bitte eine gültige E-Mail-Adresse angeben.".to_string(),

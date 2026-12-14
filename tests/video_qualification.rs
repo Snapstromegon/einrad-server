@@ -144,7 +144,7 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
     );
     assert_eq!(settings(&app, &admin).await["settings"], downgraded);
 
-    // Every contact needs a name and a plausible address, each address once
+    // Every contact needs a name and a valid address, each address once
     // per list; rows left completely empty are dropped.
     for state_representatives in [
         json!([{ "name": "Erika Beispiel", "email": "not a mail" }]),
@@ -163,6 +163,12 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
             "{state_representatives}"
         );
     }
+    // Any address the mailer can send to is fine, even without a dot in the
+    // domain (e.g. an intranet host).
+    let mut intranet = full.clone();
+    intranet["state_representatives"] =
+        json!([{ "name": "Erika Beispiel", "email": "erika@verband" }]);
+    assert_eq!(edit(&app, &admin, intranet).await.status, StatusCode::OK);
     let mut blank_row = full.clone();
     blank_row["state_representatives"] = json!([
         { "name": "Erika Beispiel", "email": "erika@example.org" },

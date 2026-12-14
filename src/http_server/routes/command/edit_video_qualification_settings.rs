@@ -9,7 +9,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    utils::{is_http_url, is_plausible_email},
+    utils::is_http_url,
 };
 
 /// What clubs can do; each mode adds to the one before (`on_without_rep_mail`
@@ -110,7 +110,7 @@ fn validate(s: &Settings, has_pdf: bool) -> Vec<String> {
             if name.is_empty() {
                 errors.push(format!("Für {email} fehlt der Name."));
             }
-            if !is_plausible_email(email) {
+            if email.parse::<lettre::Address>().is_err() {
                 errors.push(format!("{email} ist keine gültige E-Mail-Adresse."));
             } else if !seen.insert(email.to_lowercase()) {
                 errors.push(format!("{email} steht doppelt in der Liste."));
