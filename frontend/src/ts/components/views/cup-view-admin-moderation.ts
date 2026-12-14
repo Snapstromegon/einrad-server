@@ -487,7 +487,7 @@ export default class CupViewAdminModeration extends LitElement {
     if (!file) {
       return nothing;
     }
-    return html`<cup-waveform
+    return html`${this.renderSongLength(act)}<cup-waveform
       readonly
       .src=${songUrl(file)}
       .position=${playback.position}
@@ -497,7 +497,7 @@ export default class CupViewAdminModeration extends LitElement {
     ></cup-waveform>`;
   }
 
-  /** The music's length, before any player has loaded the song. */
+  /** The music's length, rated against the allowed length. */
   private renderSongLength(act: Act) {
     return act.song_file
       ? html`<span class="label"

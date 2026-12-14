@@ -31,12 +31,10 @@ import {
   participantName,
   countRiders,
 } from "../../utils";
-import { songDurationChip } from "../../song-duration-chip";
 import { type Starts, withStarts } from "../../starts";
 
 type Rider = schemas.Rider & Starts;
 type Act = schemas.Act;
-type Category = schemas.Category;
 type ClubOverview = schemas.ClubOverview;
 type Timeplan = schemas.Timeplan;
 type TimeplanItemStatus = schemas.TimeplanItemStatus;
@@ -459,7 +457,6 @@ export default class CupViewAdminCheckIn extends LitElement {
   @state() private riders: Rider[] | null = null;
   @state() private ridersError: string | null = null;
   @state() private acts: Act[] | null = null;
-  @state() private categories: Category[] = [];
   @state() private actsError: string | null = null;
   @state() private timeplan: Timeplan | null = null;
   @state() private timeplanError: string | null = null;
@@ -1075,10 +1072,6 @@ export default class CupViewAdminCheckIn extends LitElement {
             ></span>`
           : nothing
       }${start.replacement ? html`<span class="rep">Ersatz</span>` : nothing}${
-        act?.song_file
-          ? html`${songDurationChip(act, this.categories)}`
-          : nothing
-      }${
         stats
           ? html`<span
               class=${classMap({
@@ -1496,13 +1489,11 @@ export default class CupViewAdminCheckIn extends LitElement {
     this.loadingRiders = true;
     const epoch = this.epoch;
     try {
-      const [riders, acts, requests, categories] = await Promise.all([
+      const [riders, acts, requests] = await Promise.all([
         unwrap(client.listRiders()),
         unwrap(client.listActs()),
         unwrap(client.listPairRequests()),
-        unwrap(client.listCategories()),
       ]);
-      this.categories = categories;
       if (epoch === this.epoch) {
         this.mergeCheckIns(
           new Map(riders.map((s) => [s.id, s.checked_in_at ?? null])),
