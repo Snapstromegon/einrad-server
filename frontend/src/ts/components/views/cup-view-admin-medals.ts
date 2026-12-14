@@ -1,4 +1,5 @@
 import { Task } from "@lit/task";
+import { renderTask } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -114,7 +115,7 @@ export default class CupViewAdminMedals extends LitElement {
   });
 
   override render() {
-    return this.data.render({
+    return renderTask(this.data, {
       pending: () => html`<p class="page-pad empty">Lade Startliste …</p>`,
       error: (error) =>
         html`<div class="page-pad">
