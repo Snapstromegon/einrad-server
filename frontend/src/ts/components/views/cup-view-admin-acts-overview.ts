@@ -237,7 +237,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       }
 
       col.w-music {
-        width: 4.5em;
+        width: 7.5em;
       }
 
       col.w-checked {
