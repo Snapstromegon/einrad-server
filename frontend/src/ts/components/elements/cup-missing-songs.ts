@@ -5,6 +5,7 @@ import { ApiError, errorMessage, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import { formatSongDuration } from "../../utils";
 
 type MissingSong = schemas.MissingSong;
 
@@ -86,6 +87,7 @@ export class CupMissingSongs extends LitElement {
             <th>Kür / Gruppe</th>
             <th>Verein</th>
             <th>Hochgeladene Datei</th>
+            <th>Länge</th>
             <th>Erwartet in data/</th>
             ${this.actions ? html`<th class="actions"></th>` : nothing}
           </tr>
@@ -98,6 +100,7 @@ export class CupMissingSongs extends LitElement {
               <td>${s.name}</td>
               <td>${s.club ?? "–"}</td>
               <td>${s.song_file_name ?? "–"}</td>
+              <td>${formatSongDuration(s.song_duration_ms)}</td>
               <td class="path">${s.song_file}</td>
               ${
                 this.actions

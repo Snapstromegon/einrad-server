@@ -43,6 +43,8 @@ pub struct MissingSong {
     pub song_file_name: Option<String>,
     /// The expected file, relative to the data directory.
     pub song_file: String,
+    /// The length of the song in milliseconds, if it was measured.
+    pub song_duration_ms: Option<i64>,
 }
 
 #[derive(Debug, Error)]
@@ -179,8 +181,26 @@ pub async fn missing_songs(
     pool: &SqlitePool,
     data_path: &Path,
 ) -> Result<Vec<MissingSong>, sqlx::Error> {
-    type Row = (ActId, String, Option<String>, Option<String>, String);
-    let rich = sqlx::query_as::<_, Row>(
+    // Backups from before the music length have no column: their songs had none.
+    let has_duration: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('acts') WHERE name = 'song_duration_ms')",
+    )
+    .fetch_one(pool)
+    .await?;
+    let duration = if has_duration {
+        "acts.song_duration_ms"
+    } else {
+        "NULL"
+    };
+    type Row = (
+        ActId,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<i64>,
+    );
+    let rich = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
         r#"
         SELECT acts.id, COALESCE(acts.group_name, acts.name),
             COALESCE(
@@ -191,39 +211,44 @@ pub async fn missing_songs(
                  JOIN clubs ON clubs.id = rider.club_id
                  WHERE ap.act_id = acts.id)
             ),
-            acts.song_file_name, acts.song_file
+            acts.song_file_name, acts.song_file, {duration}
         FROM acts WHERE acts.song_file IS NOT NULL
         ORDER BY COALESCE(acts.group_name, acts.name)
         "#,
-    )
+    )))
     .fetch_all(pool)
     .await;
     let rows = match rich {
         Ok(rows) => rows,
-        Err(_) => sqlx::query_as::<_, (ActId, String, Option<String>, String)>(
-            "SELECT id, COALESCE(group_name, name), song_file_name, song_file \
-             FROM acts WHERE song_file IS NOT NULL ORDER BY COALESCE(group_name, name)",
+        Err(_) => sqlx::query_as::<_, (ActId, String, Option<String>, String, Option<i64>)>(
+            sqlx::AssertSqlSafe(format!(
+                "SELECT acts.id, COALESCE(group_name, name), song_file_name, song_file, {duration} \
+                 FROM acts WHERE song_file IS NOT NULL ORDER BY COALESCE(group_name, name)"
+            )),
         )
         .fetch_all(pool)
         .await?
         .into_iter()
-        .map(|(id, name, file_name, file)| (id, name, None, file_name, file))
+        .map(|(id, name, file_name, file, duration_ms)| {
+            (id, name, None, file_name, file, duration_ms)
+        })
         .collect(),
     };
     Ok(rows
         .into_iter()
-        .filter(|(.., song_file)| {
+        .filter(|(.., song_file, _)| {
             !crate::song_files::uploaded_dir(data_path)
                 .join(song_file)
                 .is_file()
         })
         .map(
-            |(act_id, name, club, song_file_name, song_file)| MissingSong {
+            |(act_id, name, club, song_file_name, song_file, song_duration_ms)| MissingSong {
                 act_id,
                 name,
                 club,
                 song_file_name,
                 song_file,
+                song_duration_ms,
             },
         )
         .collect())

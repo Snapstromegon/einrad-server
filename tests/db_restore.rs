@@ -424,6 +424,11 @@ async fn missing_songs_are_reported_and_missing_normalized_files_requeued() {
     let lost = app.add_single_act(&cookie, club, "Erika").await;
     let kept = app.add_single_act(&cookie, club, "Anna").await;
     set_song(&app, lost, &format!("{lost}.mp3"), "Verloren.mp3", None).await;
+    sqlx::query("UPDATE acts SET song_duration_ms = 154000 WHERE id = ?")
+        .bind(lost)
+        .execute(&app.db)
+        .await
+        .unwrap();
     std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
     std::fs::write(
         app.data_path()
@@ -456,6 +461,7 @@ async fn missing_songs_are_reported_and_missing_normalized_files_requeued() {
     assert_eq!(missing[0]["club"], "Musterverein");
     assert_eq!(missing[0]["song_file_name"], "Verloren.mp3");
     assert_eq!(missing[0]["song_file"], format!("{lost}.mp3"));
+    assert_eq!(missing[0]["song_duration_ms"], 154000);
 
     let restored = restore(&app, &admin, &backup, false).await;
     assert_eq!(restored.status, StatusCode::OK, "{:?}", restored.body);
