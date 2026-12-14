@@ -83,6 +83,12 @@ export default class CupClubPortal extends LitElement {
         padding: 1.5rem 0.5rem 1.5rem 1.5rem;
       }
 
+      /* The sidebar scrolls instead: a shrunk card with overflow: hidden
+         (the money card) gets cut off. */
+      aside > * {
+        flex-shrink: 0;
+      }
+
       aside .card + .card {
         margin-top: 0;
       }
