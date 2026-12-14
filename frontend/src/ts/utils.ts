@@ -730,7 +730,8 @@ export const rateSongDuration = (
   if (ms == null || !allowedSeconds) {
     return undefined;
   }
-  const diff = ms / 1000 - allowedSeconds;
+  // The shown length, rounded like `formatSongDuration`.
+  const diff = Math.round(ms / 1000) - allowedSeconds;
   if (diff < -30) {
     return "orange";
   }
@@ -742,7 +743,7 @@ export const rateSongDuration = (
 
 /** The tooltip of a rated song length, e.g. "12 s länger als erlaubt (3:00)". */
 export const songDurationHint = (ms: number, allowedSeconds: number) => {
-  const diff = Math.round(ms / 1000 - allowedSeconds);
+  const diff = Math.round(ms / 1000) - allowedSeconds;
   const allowed = `(${formatDuration(allowedSeconds)})`;
   if (diff === 0) {
     return `Passt zur erlaubten Länge ${allowed}`;

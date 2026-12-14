@@ -35,9 +35,13 @@ describe("rateSongDuration", () => {
     assert.equal(rate(11), "bad");
   });
 
-  test("a fraction of a second counts", () => {
-    assert.equal(rateSongDuration(183_001, 180), "warn");
-    assert.equal(rateSongDuration(190_001, 180), "bad");
+  test("the shown, rounded length is rated", () => {
+    // Shown as 3:03 and 3:04.
+    assert.equal(rateSongDuration(183_499, 180), "ok");
+    assert.equal(rateSongDuration(183_500, 180), "warn");
+    // Shown as 3:10 and 3:11.
+    assert.equal(rateSongDuration(190_499, 180), "warn");
+    assert.equal(rateSongDuration(190_500, 180), "bad");
   });
 
   test("no rating without a length or an allowed length", () => {
