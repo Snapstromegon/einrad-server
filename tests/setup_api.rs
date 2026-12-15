@@ -467,6 +467,51 @@ async fn completion_writes_the_config_and_creates_the_admin() {
     }
 }
 
+async fn representative_groups(db: &SqlitePool) -> Vec<(String, i64)> {
+    sqlx::query_as(
+        "SELECT g.name, COUNT(m.representative_id) FROM federation_representative_groups g
+        LEFT JOIN federation_representative_group_members m ON m.group_id = g.id
+        GROUP BY g.id ORDER BY g.name",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn preset_representative_groups_are_added_only_on_request() {
+    let h = harness(CliArgs::default(), None).await;
+    // The status offers every preset with its members.
+    let presets = h.status().await["representative_presets"].clone();
+    let germany = presets
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "Deutschland")
+        .expect("the preset Deutschland");
+    assert_eq!(germany["members"].as_array().unwrap().len(), 3);
+    let (status, _) = h.complete(complete_body()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(representative_groups(&h.db).await.is_empty());
+
+    // An unknown preset writes nothing.
+    let h = harness(CliArgs::default(), None).await;
+    let mut body = complete_body();
+    body["representative_presets"] = json!(["Atlantis"]);
+    let (status, _) = h.complete(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(h.admins().await.is_empty());
+
+    let mut body = complete_body();
+    body["representative_presets"] = json!(["Deutschland"]);
+    let (status, done) = h.complete(body).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        representative_groups(&h.db).await,
+        vec![("Deutschland".to_string(), 3)]
+    );
+}
+
 #[tokio::test]
 async fn without_the_opt_in_there_is_no_metrics_token() {
     let h = harness(CliArgs::default(), None).await;

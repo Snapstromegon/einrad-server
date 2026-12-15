@@ -20,10 +20,14 @@ mod delete_category;
 mod delete_club_group;
 mod delete_club_judge;
 mod delete_db_backups;
+mod delete_federation_representative;
+mod delete_federation_representative_group;
 mod delete_final;
 mod delete_heat;
+mod delete_nextcloud_profile;
 mod delete_rider;
 mod delete_timeplan_entry;
+mod delete_video_share_root;
 mod dissolve_pair;
 mod edit_booking;
 mod edit_category;
@@ -36,8 +40,10 @@ mod edit_jury_session;
 mod edit_jury_unit;
 mod edit_rider;
 mod edit_timeplan_entry;
+pub mod edit_video_qualification_settings;
 mod image_support;
 mod import_competition;
+mod import_federation_representative_preset;
 mod leave_pair;
 mod link_pair;
 mod login;
@@ -67,6 +73,10 @@ mod reset_password;
 mod resolve_unmapped_registration;
 mod restore_db_backup;
 mod save_act_song;
+mod save_federation_representative;
+mod save_federation_representative_group;
+mod save_nextcloud_profile;
+mod save_video_share_root;
 mod seat_judge;
 mod send_club_mail;
 mod set_act_music_started;
@@ -88,11 +98,13 @@ mod set_image_source;
 mod set_jury_deployments_override;
 mod set_jury_plan_published;
 mod set_jury_sessions;
+mod set_official_video_form_url;
 mod set_photo_hidden;
 mod set_single;
 mod set_song_checked;
 mod set_startlist_published;
 mod set_user_roles;
+pub mod set_video_form_pdf;
 mod substitute_reserve;
 mod timeplan_backward;
 mod timeplan_forward;
@@ -158,6 +170,9 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_photo_hidden::set_photo_hidden))
         .routes(routes!(set_song_checked::set_song_checked))
         .routes(routes!(set_user_roles::set_user_roles))
+        .routes(routes!(
+            set_official_video_form_url::set_official_video_form_url
+        ))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_order::set_act_order))
@@ -180,6 +195,29 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(create_competition::create_competition))
         .routes(routes!(import_competition::import_competition))
         .routes(routes!(edit_competition::edit_competition))
+        .routes(routes!(
+            edit_video_qualification_settings::edit_video_qualification_settings
+        ))
+        .routes(routes!(save_nextcloud_profile::save_nextcloud_profile))
+        .routes(routes!(delete_nextcloud_profile::delete_nextcloud_profile))
+        .routes(routes!(save_video_share_root::save_video_share_root))
+        .routes(routes!(delete_video_share_root::delete_video_share_root))
+        .routes(routes!(set_video_form_pdf::set_video_form_pdf))
+        .routes(routes!(
+            delete_federation_representative::delete_federation_representative
+        ))
+        .routes(routes!(
+            save_federation_representative::save_federation_representative
+        ))
+        .routes(routes!(
+            import_federation_representative_preset::import_federation_representative_preset
+        ))
+        .routes(routes!(
+            save_federation_representative_group::save_federation_representative_group
+        ))
+        .routes(routes!(
+            delete_federation_representative_group::delete_federation_representative_group
+        ))
         .routes(routes!(remove_competition_logo::remove_competition_logo))
         .routes(routes!(remove_break_image::remove_break_image))
         .routes(routes!(set_image_source::set_image_source))

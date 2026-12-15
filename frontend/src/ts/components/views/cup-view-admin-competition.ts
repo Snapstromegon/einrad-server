@@ -14,13 +14,15 @@ import { adminStyles } from "../../styles/admin";
 import "../elements/cup-competition-create.js";
 import "../elements/cup-competition-form.js";
 import "../elements/cup-competition-images.js";
+import "../elements/cup-video-qualification-settings.js";
 import { iconStyles, resetStyles } from "../../styles/base";
 
 type Preview = schemas.Preview;
 
 /**
  * The competition itself (Admin, ADR 0005): editing it ("Wettkampf
- * bearbeiten", see `cup-competition-form`), its images (logo, break image, sponsors; see
+ * bearbeiten", see `cup-competition-form`), right below it the video
+ * qualification (`cup-video-qualification-settings`, saved on its own), its images (logo, break image, sponsors; see
  * `cup-competition-images`), exporting and
  * importing a competition file.
  * Without a competition (setup mode) a valid file is imported right away;
@@ -82,6 +84,7 @@ export default class CupViewAdminCompetition extends LitElement {
                 <h2>Wettkampf bearbeiten</h2>
                 <cup-competition-form></cup-competition-form>
               </section>
+              <cup-video-qualification-settings></cup-video-qualification-settings>
               <cup-competition-images></cup-competition-images>
               <section>
                 <h2>Wettkampfdatei exportieren</h2>

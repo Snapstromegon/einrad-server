@@ -1054,7 +1054,6 @@ async fn responsible_person_needs_name_and_a_valid_email() {
 
     for (name, email) in [
         ("Berta", "keine-adresse"),
-        ("Berta", "berta@verein"),
         ("Berta", "berta @verein.test"),
         ("", "berta@verein.test"),
         ("Berta", ""),
@@ -1075,6 +1074,17 @@ async fn responsible_person_needs_name_and_a_valid_email() {
     }
     let club = app.get("/api/query/get_club", Some(&cookie)).await;
     assert_eq!(club.body["responsible_name"], "Owner");
+
+    // Any address the mailer can send to is fine, even without a dot in the
+    // domain.
+    let response = app
+        .post(
+            "/api/command/set_club_responsible",
+            json!({ "club_id": club_id, "name": "Berta", "email": "berta@verein" }),
+            Some(&cookie),
+        )
+        .await;
+    assert!(response.status.is_success(), "{:?}", response.status);
 }
 
 #[tokio::test]

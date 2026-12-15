@@ -34,6 +34,7 @@ const emptyForm = (): WizardForm => ({
   base_url: "",
   smtp: { server: "", user: "", password: "" },
   metrics: false,
+  representative_presets: [],
   admin: { name: "", email: "", password: "", password_repeat: "" },
 });
 
@@ -288,6 +289,17 @@ export class CupSetupWizard extends LitElement {
     this.testTo = (event.target as HTMLInputElement).value;
     this.testToTouched = true;
     this.invalidateTest();
+  }
+
+  private onPreset(event: Event) {
+    const box = event.target as HTMLInputElement;
+    const others = this.form.representative_presets.filter(
+      (name) => name !== box.value,
+    );
+    this.form = {
+      ...this.form,
+      representative_presets: box.checked ? [...others, box.value] : others,
+    };
   }
 
   private onMetrics(event: Event) {
@@ -672,6 +684,32 @@ export class CupSetupWizard extends LitElement {
     </fieldset>`;
   }
 
+  private renderPresets(status: SetupStatus) {
+    const toggles = status.representative_presets.map(
+      (preset) =>
+        html`<label class="inline">
+            <input
+              type="checkbox"
+              .value=${preset.name}
+              .checked=${this.form.representative_presets.includes(preset.name)}
+              @change=${this.onPreset}
+            />
+            Gruppe „${preset.name}“ anlegen
+          </label>
+          <p class="hint">
+            ${preset.members.map((m) => m.name).join(", ")}
+          </p>`,
+    );
+    if (toggles.length === 0) {
+      return nothing;
+    }
+    return html`<fieldset>
+      <legend>Verbandsvertreter für die Videoqualifikation</legend>
+      ${toggles}
+      <p class="hint">Systemadmins können die Gruppen später ändern.</p>
+    </fieldset>`;
+  }
+
   private renderSecrets(views: ReturnType<typeof stepViews>) {
     const m = views.metrics;
     return html`<fieldset>
@@ -774,6 +812,7 @@ export class CupSetupWizard extends LitElement {
       <form @submit=${this.submit} novalidate>
         ${this.renderBaseUrl(status, views)} ${this.renderSmtp(status, views)}
         ${this.renderSecrets(views)} ${this.renderAdmin(status, views)}
+        ${this.renderPresets(status)}
         ${
           mode === "full" && this.test !== "ok"
             ? html`<p class="hint">

@@ -32,3 +32,49 @@ async fn only_the_system_admin_may_read_the_settings() {
     );
     assert_eq!(app.get(uri, None).await.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn the_official_video_form_url_is_a_system_setting_with_a_default() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let set = |url: serde_json::Value| {
+        app.post(
+            "/api/command/set_official_video_form_url",
+            serde_json::json!({ "url": url }),
+            Some(&admin),
+        )
+    };
+    let get = |uri: &'static str| app.get(uri, Some(&admin));
+    let system = get("/api/query/get_system_settings").await.body;
+    assert_eq!(system["official_video_form_url"], serde_json::Value::Null);
+    let default = system["official_video_form_url_default"].clone();
+
+    assert_eq!(
+        set("ftp://x.example/f.pdf".into()).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        set("https://example.org/form.pdf".into()).await.status,
+        StatusCode::OK
+    );
+    let videos = get("/api/query/get_video_qualification_settings")
+        .await
+        .body;
+    assert_eq!(videos["official_form_url"], "https://example.org/form.pdf");
+
+    assert_eq!(set(" ".into()).await.status, StatusCode::OK);
+    let videos = get("/api/query/get_video_qualification_settings")
+        .await
+        .body;
+    assert_eq!(videos["official_form_url"], default);
+
+    let organizer = app.create_organizer().await;
+    let response = app
+        .post(
+            "/api/command/set_official_video_form_url",
+            serde_json::json!({ "url": "https://example.org/x.pdf" }),
+            Some(&organizer),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}

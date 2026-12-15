@@ -10,6 +10,7 @@ pub mod db_restore;
 pub mod demo;
 pub mod email_verification;
 pub mod export;
+pub mod federation_representatives;
 pub mod fee_waivers;
 pub mod fees;
 pub mod finals;

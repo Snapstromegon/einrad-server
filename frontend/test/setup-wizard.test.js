@@ -35,12 +35,14 @@ const bare = () => ({
     },
     admin: missing,
   },
+  representative_presets: [],
 });
 
 const form = (over = {}) => ({
   base_url: "https://cup.example.org",
   smtp: { server: "mail.example.org", user: "cup@example.org", password: "pw" },
   metrics: false,
+  representative_presets: [],
   admin: {
     name: "Max Müller",
     email: "max@example.org",
@@ -343,6 +345,14 @@ describe("completion payload", () => {
     });
     assert.equal(p.metrics, true);
     assert.equal(p.admin.email, "max@example.org");
+    assert.deepEqual(p.representative_presets, []);
+  });
+  test("sends the chosen representative presets", () => {
+    const p = completePayload(
+      bare(),
+      form({ representative_presets: ["Deutschland"] }),
+    );
+    assert.deepEqual(p.representative_presets, ["Deutschland"]);
   });
   test("leaves out what isn't needed, so the server doesn't reject it", () => {
     const s = bare();

@@ -1,0 +1,189 @@
+import { css, html, LitElement, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { failureText, unwrap } from "../../api";
+import { client, type schemas } from "../../apiClient";
+import { text } from "../../form-data";
+import { adminStyles } from "../../styles/admin";
+import { resetStyles } from "../../styles/base";
+
+type Profile = schemas.NextcloudProfile;
+type ShareRoot = schemas.VideoShareRoot;
+
+/**
+ * Lists, adds, edits and deletes share roots: public Nextcloud shares with
+ * their password, optionally mapped to a profile and its user folder for
+ * shares that don't allow downloads. The password is write-only. Fires
+ * `changed` after every save or delete so the owner can load the list again.
+ */
+@customElement("cup-video-share-roots")
+export default class CupVideoShareRoots extends LitElement {
+  static override styles = [
+    resetStyles,
+    adminStyles,
+    css`
+      /* Framed inside the video section: its own Speichern saves only this. */
+      section {
+        margin-top: 0.75rem;
+        padding: 0.5rem 0.75rem 0.75rem;
+        border: 1px dashed var(--color-border);
+        border-radius: 4px;
+      }
+
+      h3 {
+        margin-top: 0;
+      }
+
+      p {
+        margin: 0.25rem 0;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+        padding: 0.25rem 0;
+        border-top: 1px solid var(--color-border);
+      }
+    `,
+  ];
+
+  @property({ attribute: false }) roots: ShareRoot[] = [];
+  /** The profiles a share root can be mapped to. */
+  @property({ attribute: false }) profiles: Profile[] = [];
+  @state() private editing: ShareRoot | null = null;
+  @state() private busy = false;
+  @state() private error = "";
+
+  override render() {
+    const editing = this.editing;
+    const profileOptions = this.profiles.map(
+      (profile) =>
+        html`<option
+          value=${profile.id}
+          ?selected=${editing?.profile_id === profile.id}
+        >
+          ${profile.name}
+        </option>`,
+    );
+    const rows = this.roots.map((root) => {
+      const profile = this.profiles.find((p) => p.id === root.profile_id);
+      return html`<div class="row">
+        <code>${root.instance_url}/s/${root.share_token}</code>
+        ${root.has_password ? "mit Passwort" : "ohne Passwort"}
+        ${profile ? html`→ ${profile.name}: ${root.folder_path}` : nothing}
+        <button
+          class="btn"
+          data-id=${root.id}
+          ?disabled=${this.busy}
+          @click=${this.edit}
+        >
+          Bearbeiten
+        </button>
+        <button
+          class="btn danger"
+          data-id=${root.id}
+          ?disabled=${this.busy}
+          @click=${this.delete}
+        >
+          Löschen
+        </button>
+      </div>`;
+    });
+    return html`<section>
+      <h3>Freigaben (Share-Roots)</h3>
+      <p class="muted">
+        Öffentliche Freigaben mit ihrem Passwort. Erlaubt eine Freigabe keine
+        Downloads, ordne sie einem Profil und dessen Benutzerordner zu.
+      </p>
+      ${
+        this.error
+          ? html`<div class="error-banner" role="alert">${this.error}</div>`
+          : nothing
+      }
+      ${rows}
+      <form @submit=${this.save}>
+        <h4>${editing ? "Freigabe bearbeiten" : "Freigabe hinzufügen"}</h4>
+        <input class="inline" name="instance_url" type="url" placeholder="https://cloud.example.org" aria-label="Nextcloud-URL" required .value=${editing?.instance_url ?? ""} />
+        <input class="inline" name="share_token" placeholder="Token der Freigabe" aria-label="Token der Freigabe" required .value=${editing?.share_token ?? ""} />
+        <input class="inline" name="password" type="password" autocomplete="new-password" placeholder=${editing?.has_password ? "unverändert" : "Passwort (optional)"} aria-label="Passwort der Freigabe" />
+        ${
+          editing?.has_password
+            ? html`<label
+                ><input type="checkbox" name="clear_password" /> Passwort
+                entfernen</label
+              >`
+            : nothing
+        }
+        <select name="profile_id" aria-label="Profil für den Benutzerordner">
+          <option value="" ?selected=${!editing?.profile_id}>Kein Profil</option>
+          ${profileOptions}
+        </select>
+        <input class="inline" name="folder_path" placeholder="Ordner im Profil (mit Profil)" aria-label="Ordner im Benutzerordner" .value=${editing?.folder_path ?? ""} />
+        <button class="btn" ?disabled=${this.busy}>Speichern</button>
+        ${
+          editing
+            ? html`<button type="button" class="btn" @click=${this.cancel}>
+                Abbrechen
+              </button>`
+            : nothing
+        }
+      </form>
+    </section>`;
+  }
+
+  /** Runs `change`; on success tells the owner the share roots changed. */
+  private async run(context: string, change: () => Promise<unknown>) {
+    this.error = "";
+    this.busy = true;
+    try {
+      await change();
+      this.dispatchEvent(new Event("changed"));
+      return true;
+    } catch (error) {
+      this.error = failureText(context, error);
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const data = new FormData(form);
+    const body = {
+      id: this.editing?.id ?? null,
+      instance_url: text(data, "instance_url"),
+      share_token: text(data, "share_token"),
+      password: text(data, "password") || null,
+      clear_password: data.has("clear_password"),
+      profile_id: text(data, "profile_id") || null,
+      folder_path: text(data, "folder_path") || null,
+    };
+    if (
+      await this.run("Freigabe nicht gespeichert", () =>
+        unwrap(client.saveVideoShareRoot({ body })),
+      )
+    ) {
+      this.editing = null;
+      form.reset();
+    }
+  };
+
+  private edit(event: Event) {
+    const id = (event.currentTarget as HTMLElement).dataset.id;
+    this.editing = this.roots.find((r) => r.id === id) ?? null;
+  }
+
+  private cancel() {
+    this.editing = null;
+  }
+
+  private delete = (event: Event) => {
+    const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
+    return this.run("Freigabe nicht gelöscht", () =>
+      unwrap(client.deleteVideoShareRoot({ body: { id } })),
+    );
+  };
+}

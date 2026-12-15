@@ -8,6 +8,7 @@ import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
 import { withRole } from "../../roles";
+import "../elements/cup-federation-representatives.js";
 
 /** One row per setting; a new setting is one more line here. */
 const rows = (
@@ -37,9 +38,33 @@ export default class CupViewAdminSystem extends LitElement {
     args: () => [],
   });
 
+  representatives = new Task(this, {
+    task: async () => unwrap(client.getFederationRepresentatives()),
+    args: () => [],
+  });
+
+  private reloadRepresentatives = () => this.representatives.run();
+
   /** Users whose role update is in flight. */
   @state() updating = new Set<string>();
   @state() error: string | null = null;
+
+  /** Saves the official video form URL; blank resets to the built-in default. */
+  async onSaveFormUrl(e: SubmitEvent) {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
+    this.error = null;
+    try {
+      await unwrap(
+        client.setOfficialVideoFormUrl({
+          body: { url: new FormData(form).get("url") as string },
+        }),
+      );
+    } catch (e) {
+      this.error = `Formular-URL konnte nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
 
   /** Sends the user's full role set, so only `system_admin` changes. */
   async onToggle(e: Event) {
@@ -82,7 +107,31 @@ export default class CupViewAdminSystem extends LitElement {
               ([label, value]) => html`<dt>${label}</dt>
                 <dd>${value}</dd>`,
             )}
-          </dl>`,
+          </dl>
+          <form @submit=${this.onSaveFormUrl}>
+            <label
+              >Offizielles Videoqualifikations-Formular (URL)
+              <input
+                type="url"
+                name="url"
+                size="70"
+                .value=${s.official_video_form_url ?? ""}
+                placeholder=${s.official_video_form_url_default}
+              />
+            </label>
+            <button type="submit">Speichern</button>
+            <p class="muted">Leer lassen für den eingebauten Standard.</p>
+          </form>`,
+      })}
+      <h2>Verbandsvertreter für die Videoqualifikation</h2>
+      ${renderLoadingTask(this.representatives, {
+        pending: () => html`<p>Lädt …</p>`,
+        error: (e) => html`<p class="error">${errorMessage(e)}</p>`,
+        complete: (data) =>
+          html`<cup-federation-representatives
+            .data=${data}
+            @changed=${this.reloadRepresentatives}
+          ></cup-federation-representatives>`,
       })}
       <h2>Nutzer</h2>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
