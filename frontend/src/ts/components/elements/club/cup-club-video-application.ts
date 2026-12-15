@@ -13,6 +13,12 @@ const STATUS: Record<string, string> = {
   denied: "Abgelehnt",
 };
 
+const STATUS_CHIP: Record<string, string> = {
+  pending: "warn",
+  confirmed: "ok",
+  denied: "error",
+};
+
 const KIND: Record<string, string> = {
   submitted: "Eingereicht",
   resubmitted: "Erneut eingereicht",
@@ -30,8 +36,9 @@ const time = (iso: string) =>
  * The video qualification application of one act (#416): the form and
  * instructions, the video URL with an optional share password (asked only for
  * a Nextcloud share the event doesn't know), an optional completed PDF and,
- * in the tracking modes, the status with the club's history. Shows nothing for
- * an act that can't apply and has no application.
+ * in the tracking modes, the status with the club's history. Collapsed to one
+ * line until opened. Shows nothing for an act that can't apply and has no
+ * application.
  */
 @customElement("cup-club-video-application")
 export default class CupClubVideoApplication extends LitElement {
@@ -47,6 +54,13 @@ export default class CupClubVideoApplication extends LitElement {
       h4 {
         font-size: 0.875rem;
         color: var(--color-text-muted);
+      }
+
+      .summary {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
         margin-bottom: 0.375rem;
       }
 
@@ -76,6 +90,7 @@ export default class CupClubVideoApplication extends LitElement {
   @state() private busy = false;
   @state() private error = "";
   @state() private saved = false;
+  @state() private open = false;
   private hintTimer: number | undefined;
 
   override connectedCallback() {
@@ -162,8 +177,16 @@ export default class CupClubVideoApplication extends LitElement {
     if (!view.eligible && !application) {
       return nothing;
     }
+    if (!this.open) {
+      return this.renderSummary(view);
+    }
     return html`<div>
-      <h4>Videoqualifikation</h4>
+      <div class="summary">
+        <h4>Videoqualifikation</h4>
+        <button class="btn small" type="button" @click=${this.toggle}>
+          <i class="material-icon">expand_less</i> Schließen
+        </button>
+      </div>
       ${
         this.error
           ? html`<p class="banner error" role="alert">${this.error}</p>`
@@ -171,6 +194,45 @@ export default class CupClubVideoApplication extends LitElement {
       }
       ${this.renderInfo(view)} ${this.renderStatus(view)}
       ${view.can_edit ? this.renderForm(view) : this.renderClosed(view)}
+    </div>`;
+  }
+
+  private toggle = () => {
+    this.open = !this.open;
+  };
+
+  /** One line: a button to apply, or the application's state with a way in. */
+  private renderSummary(view: View) {
+    const application = view.application;
+    if (!application) {
+      return view.can_edit
+        ? html`<div class="summary">
+            <button class="btn small" type="button" @click=${this.toggle}>
+              <i class="material-icon">videocam</i> Videoqualifikation
+              beantragen
+            </button>
+            ${
+              view.deadline
+                ? html`<span class="hint">bis ${time(view.deadline)}</span>`
+                : nothing
+            }
+          </div>`
+        : nothing;
+    }
+    const status = application.status;
+    return html`<div class="summary">
+      <h4>Videoqualifikation</h4>
+      ${
+        status
+          ? html`<span class="chip ${STATUS_CHIP[status] ?? "muted"}"
+              >${STATUS[status] ?? status}</span
+            >`
+          : html`<span class="chip muted">Video eingetragen</span>`
+      }
+      <button class="btn small" type="button" @click=${this.toggle}>
+        <i class="material-icon">expand_more</i>
+        ${view.can_edit ? "Ansehen und ändern" : "Ansehen"}
+      </button>
     </div>`;
   }
 
@@ -293,7 +355,7 @@ export default class CupClubVideoApplication extends LitElement {
           : nothing
       }
       ${
-        tracks
+        tracks && application
           ? html`<p class="hint">
               Eine geänderte URL oder ein neues PDF setzt die Entscheidung
               zurück auf „In Prüfung“.
