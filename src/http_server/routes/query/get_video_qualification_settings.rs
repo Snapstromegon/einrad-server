@@ -11,7 +11,7 @@ use crate::{
         ClientError, HttpError,
         extractor::auth::Granted,
         routes::command::edit_video_qualification_settings::{
-            FormSource, Mode, Settings, VideoContact,
+            FormSource, Mode, Settings, VideoContact, default_deadline,
         },
     },
     reloadable_sqlite::ReloadableSqlite,
@@ -48,6 +48,12 @@ pub struct VideoQualificationSettings {
     /// {competition}" with the competition's contact email, as it is now.
     /// None without a contact email.
     pub default_event_contact: Option<VideoContact>,
+    /// Stands in while `settings.deadline` is empty: 12 hours before the
+    /// event starts (its first timeplan entry, else midnight of its first
+    /// day in German time), as it is now; RFC 3339, UTC.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub default_deadline: Option<OffsetDateTime>,
     /// Whether an uploaded form PDF exists (selectable as the source).
     pub uploaded_form_present: bool,
     /// The official form URL, a system setting.
@@ -118,15 +124,27 @@ pub async fn get_video_qualification_settings(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let default_event_contact = sqlx::query!("SELECT name, contact_email FROM competition")
-        .fetch_optional(&mut *tx)
-        .await?
-        .and_then(|c| {
-            Some(VideoContact {
-                name: format!("Veranstalter: {}", c.name),
-                email: c.contact_email.filter(|e| !e.is_empty())?,
-            })
-        });
+    let competition = sqlx::query!(
+        r#"SELECT name, contact_email, start_date as "start_date: time::Date" FROM competition"#
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let first_entry_start = sqlx::query_scalar!(
+        r#"SELECT earliest_start_time as "start: OffsetDateTime"
+        FROM timeplan ORDER BY position, id LIMIT 1"#
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    let default_deadline = competition
+        .as_ref()
+        .map(|c| default_deadline(first_entry_start, c.start_date));
+    let default_event_contact = competition.and_then(|c| {
+        Some(VideoContact {
+            name: format!("Veranstalter: {}", c.name),
+            email: c.contact_email.filter(|e| !e.is_empty())?,
+        })
+    });
     let nextcloud_profiles = sqlx::query_as!(
         NextcloudProfile,
         r#"SELECT id as "id: Uuid", name, instance_url, username
@@ -159,6 +177,7 @@ pub async fn get_video_qualification_settings(
             deadline: row.deadline,
         },
         default_event_contact,
+        default_deadline,
         uploaded_form_present: row.uploaded,
         official_form_url: official_form_url.to_string(),
         nextcloud_profiles,

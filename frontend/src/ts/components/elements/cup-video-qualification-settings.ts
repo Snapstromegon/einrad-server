@@ -4,6 +4,7 @@ import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { toLocalInput, toOffsetTime } from "../../competition";
 import { text } from "../../form-data";
+import { formatDateTime } from "../../utils";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { videoModeUses } from "../../video-qualification";
@@ -192,13 +193,8 @@ export default class CupVideoQualificationSettings extends LitElement {
     return html`<section>
       <h2>Videoqualifikation</h2>
       ${
-        this.error
+        this.error && !loaded
           ? html`<div class="error-banner" role="alert">${this.error}</div>`
-          : nothing
-      }
-      ${
-        this.saved
-          ? html`<div class="ok-banner" role="status">Gespeichert.</div>`
           : nothing
       }
       ${
@@ -350,10 +346,31 @@ export default class CupVideoQualificationSettings extends LitElement {
           step="1"
           name="deadline"
           .value=${toLocalInput(s.deadline)}
-      /></label>
+        />
+        ${
+          loaded.default_deadline
+            ? html`<small
+                >Leer: 12 Stunden vor dem ersten Eintrag im Zeitplan (ohne
+                Zeitplan: vor Mitternacht des ersten Tages), jetzt
+                ${formatDateTime(loaded.default_deadline)}.</small
+              >`
+            : nothing
+        }</label
+      >
       </div>
+      <!-- Next to its button: the top of the form may be scrolled away. -->
+      ${
+        this.error
+          ? html`<div class="error-banner" role="alert">${this.error}</div>`
+          : nothing
+      }
       <div class="toolbar">
         <button class="btn primary" ?disabled=${this.busy}>Speichern</button>
+        ${
+          this.saved
+            ? html`<span class="ok-banner" role="status">Gespeichert.</span>`
+            : nothing
+        }
       </div>
     </form>`;
   }

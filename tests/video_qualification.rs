@@ -301,6 +301,37 @@ async fn the_events_contact_stands_in_while_no_event_contact_is_set() {
     );
 }
 
+#[tokio::test]
+async fn an_empty_deadline_means_12_hours_before_the_event_starts() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    sqlx::query("UPDATE competition SET start_date = '2027-06-05'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM timeplan")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let body = settings(&app, &admin).await;
+    assert_eq!(body["settings"]["deadline"], Value::Null);
+    // Without a timeplan the event starts at midnight of its first day, in
+    // German time (summer time here: 00:00+02:00).
+    assert_eq!(body["default_deadline"], "2027-06-04T10:00:00Z");
+
+    // With one, it starts with the first entry; always as it is now.
+    sqlx::query(
+        "INSERT INTO timeplan (earliest_start_time, duration_seconds, label, position)
+        VALUES ('2027-06-05T09:30:00+02:00', 600, 'Begrüßung', 0),
+               ('2027-06-05T08:00:00+02:00', 600, 'Später einsortiert', 1)",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let body = settings(&app, &admin).await;
+    assert_eq!(body["default_deadline"], "2027-06-04T19:30:00Z");
+}
+
 async fn kept(app: &TestApp, cookie: &str) -> Value {
     let response = app
         .get("/api/query/get_federation_representatives", Some(cookie))

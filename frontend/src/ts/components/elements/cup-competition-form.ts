@@ -610,15 +610,15 @@ export default class CupCompetitionForm extends LitElement {
             : nothing
         }
         ${warnings}
-        ${
-          this.saved
-            ? html`<div class="ok-banner" role="status">Gespeichert.</div>`
-            : nothing
-        }
         <div class="toolbar">
           <button class="btn primary" type="submit" ?disabled=${this.busy}>
             Speichern
           </button>
+          ${
+            this.saved
+              ? html`<span class="ok-banner" role="status">Gespeichert.</span>`
+              : nothing
+          }
         </div>
       </form>`;
   }

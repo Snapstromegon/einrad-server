@@ -75,6 +75,25 @@ pub struct Settings {
     pub deadline: Option<time::OffsetDateTime>,
 }
 
+/// The deadline while none is set: 12 hours before the event starts. That's
+/// the first timeplan entry's start, or without one midnight of the first
+/// day in German time (the system only targets Germany for now).
+pub fn default_deadline(
+    first_entry_start: Option<time::OffsetDateTime>,
+    start_date: time::Date,
+) -> time::OffsetDateTime {
+    let start = first_entry_start.unwrap_or_else(|| german_midnight(start_date));
+    (start - time::Duration::hours(12)).to_offset(time::UtcOffset::UTC)
+}
+
+fn german_midnight(date: time::Date) -> time::OffsetDateTime {
+    let midnight = jiff::civil::date(date.year() as i16, date.month() as i8, date.day() as i8)
+        .in_tz("Europe/Berlin")
+        .expect("bundled time zone; midnight exists in German time");
+    time::OffsetDateTime::from_unix_timestamp(midnight.timestamp().as_second())
+        .expect("a date the time crate can hold")
+}
+
 /// Trims texts, drops contact rows left empty and repeated act types.
 fn normalize(s: &mut Settings) {
     s.instructions = s.instructions.trim().to_string();
