@@ -359,7 +359,19 @@ async fn system_admins_keep_representatives_and_groups_that_events_reference() {
         .await;
     let organizer = app.cookie_for(organizer);
 
-    // The official form's contacts come built in, as the group Deutschland.
+    // A new database has none; the setup can add the official form's
+    // contacts as the group Deutschland.
+    let body = kept(&app, &organizer).await;
+    assert_eq!(body, json!({ "representatives": [], "groups": [] }));
+    let add = || einrad_server::federation_representatives::add_preset(&app.db, "Deutschland");
+    assert!(add().await.unwrap());
+    // Adding it again changes nothing; unknown presets are refused.
+    assert!(add().await.unwrap());
+    assert!(
+        !einrad_server::federation_representatives::add_preset(&app.db, "Atlantis")
+            .await
+            .unwrap()
+    );
     let body = kept(&app, &organizer).await;
     assert_eq!(body["representatives"].as_array().unwrap().len(), 3);
     assert!(

@@ -22,6 +22,7 @@ use super::{Handover, SetupState};
 use crate::{
     admin_user,
     config::{CliArgs, ConfigFile, DEFAULT_CONFIG_PATH, Settings, non_blank},
+    federation_representatives,
     mailer::{build_mailer, scrub},
     seed, startup,
     system_settings::{self, SmtpSettings},
@@ -240,6 +241,8 @@ pub struct Status {
     pub config: &'static str,
     pub config_path: PathBuf,
     pub steps: Steps,
+    /// The representative groups the completion can add, each on request.
+    pub representative_presets: &'static [federation_representatives::Preset],
 }
 
 fn step(state: Source, fields: Option<serde_json::Value>) -> StepStatus {
@@ -279,6 +282,7 @@ pub async fn status(env: &SetupEnv) -> Result<Status, String> {
             ),
             admin: step(s.admin, None),
         },
+        representative_presets: federation_representatives::PRESETS,
     })
 }
 
@@ -368,6 +372,8 @@ pub struct CompleteInput {
     /// Opt in to a generated metrics token.
     pub metrics: bool,
     pub admin: AdminInput,
+    /// Names of the preset representative groups to add.
+    pub representative_presets: Vec<String>,
 }
 
 /// What a completion did.
@@ -582,6 +588,14 @@ pub async fn complete(
     }
 
     // 1. Validate everything in memory.
+    for name in &input.representative_presets {
+        if !federation_representatives::PRESETS
+            .iter()
+            .any(|p| p.name == *name)
+        {
+            errors.push(format!("representative_presets: no preset {name}"));
+        }
+    }
     let mut write = ToWrite::default();
     let mut resolved = None;
     if !snap.needs_file {
@@ -757,6 +771,14 @@ pub async fn complete(
             .await
             .map_err(|e| CompleteError::Failed(format!("Couldn't create the admin: {e}")))?;
         info!("Created the admin {email}");
+    }
+    for name in &input.representative_presets {
+        federation_representatives::add_preset(&env.db, name)
+            .await
+            .map_err(|e| {
+                CompleteError::Failed(format!("Couldn't add the representative group {name}: {e}"))
+            })?;
+        info!("Added the representative group {name}");
     }
 
     // 4. The token file goes away; the setup is done. Setup endpoints

@@ -4,9 +4,11 @@
 //! several groups.
 
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteConnection;
+use sqlx::{SqliteConnection, SqlitePool};
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use crate::reloadable_sqlite::begin_write;
 
 /// A federation representative: clubs see them, and the workflow's mails go
 /// to the address.
@@ -112,4 +114,85 @@ pub async fn load(conn: &mut SqliteConnection) -> sqlx::Result<FederationReprese
             })
             .collect(),
     })
+}
+
+/// A group the setup can add, e.g. the contacts of an official form.
+#[derive(Debug, Serialize)]
+pub struct Preset {
+    pub name: &'static str,
+    pub members: &'static [PresetMember],
+}
+
+#[derive(Debug, Serialize)]
+pub struct PresetMember {
+    pub name: &'static str,
+    pub email: &'static str,
+    pub label: &'static str,
+}
+
+/// The preset groups; the setup offers each one, unticked.
+pub const PRESETS: &[Preset] = &[Preset {
+    // The contacts of the official application form (Antrag auf eine
+    // Videoqualifikation im Einrad Freestyle, Stand 09.06.2026).
+    name: "Deutschland",
+    members: &[
+        PresetMember {
+            name: "Tamara Bischoff",
+            email: "tamara.bischoff@gmx.net",
+            label: "Freestylebeauftragte german cycling",
+        },
+        PresetMember {
+            name: "Lisa Koehler",
+            email: "lisa.koehler@mail.de",
+            label: "Freestylebeauftragte EVD",
+        },
+        PresetMember {
+            name: "Marvin Janßen",
+            email: "marvin.janssen@rkbsoli.org",
+            label: "Freestylebeauftragter RKB",
+        },
+    ],
+}];
+
+/// Adds the preset group `name` with its members. People or a group that
+/// already exist (by address or name) are kept as they are, so adding again
+/// changes nothing. False if there's no such preset.
+pub async fn add_preset(db: &SqlitePool, name: &str) -> sqlx::Result<bool> {
+    let Some(preset) = PRESETS.iter().find(|p| p.name == name) else {
+        return Ok(false);
+    };
+    let mut tx = begin_write(db).await?;
+    let new_group = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO federation_representative_groups (id, name) VALUES (?, ?)
+        ON CONFLICT (name) DO NOTHING",
+        new_group,
+        preset.name
+    )
+    .execute(&mut *tx)
+    .await?;
+    for member in preset.members {
+        let new_person = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO federation_representatives (id, name, email, label) VALUES (?, ?, ?, ?)
+            ON CONFLICT (email) DO NOTHING",
+            new_person,
+            member.name,
+            member.email,
+            member.label
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "INSERT OR IGNORE INTO federation_representative_group_members (group_id, representative_id)
+            SELECT g.id, r.id FROM federation_representative_groups g, federation_representatives r
+            WHERE g.name = ? AND r.email = ?",
+            preset.name,
+            member.email
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }

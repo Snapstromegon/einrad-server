@@ -25,12 +25,21 @@ export interface SetupStatus {
     secrets: StepStatus;
     admin: StepStatus;
   };
+  /** Representative groups the setup can add, each on request. */
+  representative_presets: RepresentativePreset[];
+}
+
+export interface RepresentativePreset {
+  name: string;
+  members: { name: string; email: string; label: string }[];
 }
 
 export interface WizardForm {
   base_url: string;
   smtp: { server: string; user: string; password: string };
   metrics: boolean;
+  /** Names of the representative presets to add. */
+  representative_presets: string[];
   admin: {
     name: string;
     email: string;
@@ -309,6 +318,7 @@ export function completePayload(status: SetupStatus, form: WizardForm) {
       password: views.smtp.password.editable ? form.smtp.password : "",
     },
     metrics: form.metrics && views.metrics.editable && status.writes_config,
+    representative_presets: form.representative_presets,
     admin:
       status.steps.admin.state === "missing"
         ? {
