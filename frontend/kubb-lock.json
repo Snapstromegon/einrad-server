@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "3554e1a958e65b2be70bdbd8497a10bc747e15bc73971a46946deb8cacc2d659",
+      "hash": "5bbea51adfe7d90b166f44e1dd8ff7b818b9b3e2015f8574cfe777ff6942fc4a",
       "sources": [
         "../openapi.json"
       ]
@@ -289,9 +289,13 @@
       "source": "d8ece7ab5c0340e40db0e4532b861a51f9fbfa0b44a73666b6fab5d898ee951f",
       "output": "f9920de7443ab917ea0cbfe89d180b144be341dfd9a9f99555a0ce64d89f4d55"
     },
+    "src/ts/gen/clients/importFederationRepresentativePreset.ts": {
+      "source": "9015ab0a4dd8ecefdb98b3d049b19e56d2c21212e5e6804a4738c341fbeb55dc",
+      "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
+    },
     "src/ts/gen/clients/index.ts": {
-      "source": "6e77e72c86b6a736280b1d2df2a83f856135dc25b85d55ca4af4861c9caf2fc8",
-      "output": "3c76a5e94faa5e05026360742938fdc4c407661d2dafa2bf90f6a300fc91da6e"
+      "source": "f96866c757a1db2d75744a147e119334057226b62551ebc3a88d36c1ec8b61a1",
+      "output": "cd0a3e839606077cf887f69e709c3d975aa53c4e9eeb49624f48e9c2ee28267b"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -686,12 +690,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "bd2353de5b59a4d1bee8ee38a510627d49fd0c8271ee9699040ecbaf3e827c67",
-      "output": "e2b0f38ff88d56ecfa2b9a451af7153101f2257a173a33d42f25fa6693c1c96d"
+      "source": "b0e50d972f0f1213b330c7594ce1231dd4444576f2524a5d8268e98c5fec51a1",
+      "output": "47c0966b2c997a293f3c64a5a5267f9f643d2ee194967d2dddbd997c7103e0a6"
     },
     "src/ts/gen/types.ts": {
-      "source": "1ed3f1b20f75d562b48f2bde48cc22747347e579dbd0aa10bbcb57db9fc2ed00",
-      "output": "1de199069cd2fb184836fbb2853caaac50571066dc51bf2a4f12c462a0e817ef"
+      "source": "68eedcdd9d8054981f1d1b09310d8e42d6962d2121f7f3ad6373dfa8ee556281",
+      "output": "37f09a1c4981f334225284b3ccf9a960b87cd4dc2966386cae248ad5231a880f"
     }
   }
 }

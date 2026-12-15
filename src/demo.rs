@@ -51,6 +51,8 @@ pub struct DemoData {
     pub groups: Vec<DemoGroup>,
     #[serde(default)]
     pub acts: Vec<DemoAct>,
+    #[serde(default)]
+    pub representative_groups: Vec<DemoRepresentativeGroup>,
     /// Directory that relative `song_source` paths are resolved against.
     #[serde(skip)]
     pub base_dir: PathBuf,
@@ -208,6 +210,24 @@ impl DemoRider {
 /// A group act (Kleingruppe / Großgruppe) with riders from any club. Like in
 /// the app, its type follows from the number of regular riders and a rider can
 /// be in only one group of each type.
+/// A group of federation representatives (Verbandsvertreter) for the video
+/// qualification; a person (by address) can be in several.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoRepresentativeGroup {
+    pub name: String,
+    pub members: Vec<DemoRepresentative>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoRepresentative {
+    pub name: String,
+    pub email: String,
+    #[serde(default)]
+    pub label: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DemoGroup {
@@ -377,6 +397,18 @@ impl DemoData {
 
         let group_ids = self.insert_groups(db, &riders).await?;
         self.update_acts(db, &riders, &group_ids, data_path).await?;
+        for group in &self.representative_groups {
+            let members: Vec<_> = group
+                .members
+                .iter()
+                .map(|m| (m.name.as_str(), m.email.as_str(), m.label.as_str()))
+                .collect();
+            crate::federation_representatives::add_group(db, &group.name, &members)
+                .await
+                .map_err(|e| {
+                    format!("Couldn't add the representative group {}: {e}", group.name)
+                })?;
+        }
 
         info!(
             "Seeded {} users, {} clubs, {} riders and {} groups from the demo data",
@@ -1186,6 +1218,20 @@ mod tests {
             (
                 "planned finals",
                 "SELECT COUNT(*) FROM timeplan WHERE final_id IS NOT NULL",
+            ),
+            (
+                "federation_representatives",
+                "SELECT COUNT(*) FROM federation_representatives",
+            ),
+            (
+                "federation_representative_groups",
+                "SELECT COUNT(*) FROM federation_representative_groups",
+            ),
+            // A person in two groups.
+            (
+                "shared representatives",
+                "SELECT COUNT(*) FROM (SELECT representative_id FROM federation_representative_group_members
+                GROUP BY representative_id HAVING COUNT(*) > 1)",
             ),
         ] {
             assert!(count(&db, sql).await > 0, "{table} is empty");

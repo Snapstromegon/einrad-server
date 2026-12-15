@@ -4,7 +4,7 @@ import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { text } from "../../form-data";
 import { adminStyles } from "../../styles/admin";
-import { resetStyles } from "../../styles/base";
+import { iconStyles, resetStyles } from "../../styles/base";
 
 type Kept = schemas.FederationRepresentatives;
 type Person = Kept["representatives"][number];
@@ -20,6 +20,7 @@ type Group = Kept["groups"][number];
 export default class CupFederationRepresentatives extends LitElement {
   static override styles = [
     resetStyles,
+    iconStyles,
     adminStyles,
     css`
       /* Each frame's Speichern saves only what's inside. */
@@ -53,6 +54,7 @@ export default class CupFederationRepresentatives extends LitElement {
   @property({ attribute: false }) data: Kept = {
     representatives: [],
     groups: [],
+    presets: [],
   };
   @state() private editingPerson: Person | null = null;
   @state() private editingGroup: Group | null = null;
@@ -128,6 +130,22 @@ export default class CupFederationRepresentatives extends LitElement {
           ${person.name}${person.label ? html` · ${person.label}` : nothing}</label
         >`,
     );
+    const existing = new Set(this.data.groups.map((g) => g.name));
+    const imports = this.data.presets
+      .filter((preset) => !existing.has(preset.name))
+      .map(
+        (preset) =>
+          html`<button
+            class="btn"
+            data-name=${preset.name}
+            title=${preset.members.map((m) => m.name).join(", ")}
+            ?disabled=${this.busy}
+            @click=${this.importPreset}
+          >
+            <span class="material-icon">download</span> Vorlage „${preset.name}“
+            importieren
+          </button>`,
+      );
     return html`<section>
       <h3>Gruppen</h3>
       <p class="muted">
@@ -135,6 +153,7 @@ export default class CupFederationRepresentatives extends LitElement {
         sofort. Eine verwendete Gruppe lässt sich nicht löschen.
       </p>
       ${rows}
+      ${imports.length ? html`<div class="toolbar">${imports}</div>` : nothing}
       <form @submit=${this.saveGroup}>
         <h4>${editing ? "Gruppe bearbeiten" : "Gruppe hinzufügen"}</h4>
         <input class="inline" name="name" placeholder="Name" aria-label="Name der Gruppe" required .value=${editing?.name ?? ""} />
@@ -226,6 +245,13 @@ export default class CupFederationRepresentatives extends LitElement {
     const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
     return this.run("Verbandsvertreter nicht gelöscht", () =>
       unwrap(client.deleteFederationRepresentative({ body: { id } })),
+    );
+  };
+
+  private importPreset = (event: Event) => {
+    const name = (event.currentTarget as HTMLElement).dataset.name ?? "";
+    return this.run("Vorlage nicht importiert", () =>
+      unwrap(client.importFederationRepresentativePreset({ body: { name } })),
     );
   };
 

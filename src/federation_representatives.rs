@@ -47,6 +47,8 @@ pub struct FederationRepresentatives {
     pub representatives: Vec<StoredRepresentative>,
     /// By name.
     pub groups: Vec<RepresentativeGroup>,
+    /// The preset groups system admins can import.
+    pub presets: &'static [Preset],
 }
 
 /// Trims the texts and drops rows left completely empty.
@@ -100,6 +102,7 @@ pub async fn load(conn: &mut SqliteConnection) -> sqlx::Result<FederationReprese
     .fetch_all(&mut *conn)
     .await?;
     Ok(FederationRepresentatives {
+        presets: PRESETS,
         representatives,
         groups: groups
             .into_iter()
@@ -117,20 +120,21 @@ pub async fn load(conn: &mut SqliteConnection) -> sqlx::Result<FederationReprese
 }
 
 /// A group the setup can add, e.g. the contacts of an official form.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct Preset {
     pub name: &'static str,
     pub members: &'static [PresetMember],
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct PresetMember {
     pub name: &'static str,
     pub email: &'static str,
     pub label: &'static str,
 }
 
-/// The preset groups; the setup offers each one, unticked.
+/// The preset groups; the setup offers each one, unticked, and system admins
+/// can import them later.
 pub const PRESETS: &[Preset] = &[Preset {
     // The contacts of the official application form (Antrag auf eine
     // Videoqualifikation im Einrad Freestyle, Stand 09.06.2026).
@@ -154,32 +158,48 @@ pub const PRESETS: &[Preset] = &[Preset {
     ],
 }];
 
-/// Adds the preset group `name` with its members. People or a group that
-/// already exist (by address or name) are kept as they are, so adding again
-/// changes nothing. False if there's no such preset.
+/// Adds the preset group `name` with its members, see [`add_group`]. False
+/// if there's no such preset.
 pub async fn add_preset(db: &SqlitePool, name: &str) -> sqlx::Result<bool> {
     let Some(preset) = PRESETS.iter().find(|p| p.name == name) else {
         return Ok(false);
     };
+    let members: Vec<_> = preset
+        .members
+        .iter()
+        .map(|m| (m.name, m.email, m.label))
+        .collect();
+    add_group(db, preset.name, &members).await?;
+    Ok(true)
+}
+
+/// Adds the group `name` with `members` (name, address, label). People or a
+/// group that already exist (by address or name) are kept as they are, so
+/// adding again changes nothing.
+pub async fn add_group(
+    db: &SqlitePool,
+    name: &str,
+    members: &[(&str, &str, &str)],
+) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     let new_group = Uuid::now_v7();
     sqlx::query!(
         "INSERT INTO federation_representative_groups (id, name) VALUES (?, ?)
         ON CONFLICT (name) DO NOTHING",
         new_group,
-        preset.name
+        name
     )
     .execute(&mut *tx)
     .await?;
-    for member in preset.members {
+    for &(person, email, label) in members {
         let new_person = Uuid::now_v7();
         sqlx::query!(
             "INSERT INTO federation_representatives (id, name, email, label) VALUES (?, ?, ?, ?)
             ON CONFLICT (email) DO NOTHING",
             new_person,
-            member.name,
-            member.email,
-            member.label
+            person,
+            email,
+            label
         )
         .execute(&mut *tx)
         .await?;
@@ -187,12 +207,11 @@ pub async fn add_preset(db: &SqlitePool, name: &str) -> sqlx::Result<bool> {
             "INSERT OR IGNORE INTO federation_representative_group_members (group_id, representative_id)
             SELECT g.id, r.id FROM federation_representative_groups g, federation_representatives r
             WHERE g.name = ? AND r.email = ?",
-            preset.name,
-            member.email
+            name,
+            email
         )
         .execute(&mut *tx)
         .await?;
     }
-    tx.commit().await?;
-    Ok(true)
+    tx.commit().await
 }

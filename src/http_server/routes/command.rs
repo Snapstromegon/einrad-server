@@ -43,6 +43,7 @@ mod edit_timeplan_entry;
 pub mod edit_video_qualification_settings;
 mod image_support;
 mod import_competition;
+mod import_federation_representative_preset;
 mod leave_pair;
 mod link_pair;
 mod login;
@@ -207,6 +208,9 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(
             save_federation_representative::save_federation_representative
+        ))
+        .routes(routes!(
+            import_federation_representative_preset::import_federation_representative_preset
         ))
         .routes(routes!(
             save_federation_representative_group::save_federation_representative_group

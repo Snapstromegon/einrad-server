@@ -7,7 +7,8 @@ CREATE TABLE "video_qualification_settings" (
   "mode" TEXT NOT NULL DEFAULT 'off'
     CHECK ("mode" IN ('off', 'link_to_form', 'link_tracking', 'on', 'on_without_rep_mail')),
   -- Where the form comes from; every mode but `off` shows it, so one must be chosen.
-  "form_source" TEXT CHECK ("form_source" IN ('bundled', 'official', 'custom', 'uploaded')),
+  -- New events link the federation's official form.
+  "form_source" TEXT DEFAULT 'official' CHECK ("form_source" IN ('bundled', 'official', 'custom', 'uploaded')),
   "form_url" TEXT,
   -- Bare file name in the data folder `video_forms` (ADR 0026).
   "form_pdf" TEXT,

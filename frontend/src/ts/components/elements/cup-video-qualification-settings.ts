@@ -20,12 +20,29 @@ type Representative = Settings["federation_representatives"][number];
 type ContactList = "eventContacts" | "federationRepresentatives";
 type Kept = schemas.FederationRepresentatives;
 
-const MODES: [Mode, string][] = [
-  ["off", "Aus"],
-  ["link_to_form", "Link zum Formular"],
-  ["link_tracking", "Link + Verfolgung"],
-  ["on", "Ein"],
-  ["on_without_rep_mail", "Ein, ohne Mail an die Vertreter"],
+/** Each mode with its label and what it does (#412); each adds to the one before. */
+const MODES: [Mode, string, string][] = [
+  ["off", "Aus", "Keine Videoqualifikation: Vereine sehen nichts davon."],
+  [
+    "link_to_form",
+    "Link zum Formular",
+    "Vereine sehen Formular, Hinweise und Kontakte und tragen je Kür einen Video-Link ein. Kein Status, keine Mails.",
+  ],
+  [
+    "link_tracking",
+    "Link + Verfolgung",
+    "Dazu Antrag als PDF, Status (offen, bestätigt, abgelehnt) und Mails an die Kontakte der Veranstaltung und die Vereine.",
+  ],
+  [
+    "on",
+    "Ein",
+    "Der volle Ablauf: dazu lädt der Server die Videos herunter, und die Verbandsvertreter bekommen Mails.",
+  ],
+  [
+    "on_without_rep_mail",
+    "Ein, ohne Mail an die Vertreter",
+    "Wie „Ein“, nur ohne Mails an die Verbandsvertreter.",
+  ],
 ];
 
 const SOURCES: [Source, string][] = [
@@ -267,6 +284,7 @@ export default class CupVideoQualificationSettings extends LitElement {
           ${modeOptions}
         </select></label
       >
+      <p class="muted">${MODES.find(([value]) => value === this.mode)?.[2]}</p>
       <!-- Hidden, not left out: the save reads every value from the form. -->
       <div ?hidden=${!uses.form}>
       <label

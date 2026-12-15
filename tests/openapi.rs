@@ -31,6 +31,7 @@ const COMMANDS: &[&str] = &[
     "delete_video_share_root",
     "set_video_form_pdf",
     "save_federation_representative",
+    "import_federation_representative_preset",
     "delete_federation_representative",
     "save_federation_representative_group",
     "delete_federation_representative_group",

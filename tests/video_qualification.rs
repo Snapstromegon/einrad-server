@@ -44,11 +44,13 @@ async fn post(app: &TestApp, cookie: &str, path: &str, body: Value) -> TestRespo
 }
 
 #[tokio::test]
-async fn new_events_are_off_without_a_form_source() {
+async fn new_events_are_off_and_link_the_official_form() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let admin = app.create_admin().await;
     let body = settings(&app, &admin).await;
-    assert_eq!(body["settings"], off());
+    let mut expected = off();
+    expected["form_source"] = json!("official");
+    assert_eq!(body["settings"], expected);
     assert_eq!(body["uploaded_form_present"], false);
     assert_eq!(body["nextcloud_profiles"], json!([]));
     assert_eq!(body["share_roots"], json!([]));
@@ -107,12 +109,16 @@ async fn every_mode_but_off_needs_a_form_source_and_never_falls_back() {
         edit(&app, &admin, uploaded).await.status,
         StatusCode::BAD_REQUEST
     );
-    assert_eq!(settings(&app, &admin).await["settings"], off());
+    // Nothing was stored: still the new event's settings.
+    let mut unchanged = off();
+    unchanged["form_source"] = json!("official");
+    assert_eq!(settings(&app, &admin).await["settings"], unchanged);
 
     // The database enforces the rule too, whatever the handler does.
-    let bare = sqlx::query("UPDATE video_qualification_settings SET mode = 'on'")
-        .execute(&app.db)
-        .await;
+    let bare =
+        sqlx::query("UPDATE video_qualification_settings SET mode = 'on', form_source = NULL")
+            .execute(&app.db)
+            .await;
     assert!(bare.is_err());
 }
 
@@ -362,15 +368,40 @@ async fn system_admins_keep_representatives_and_groups_that_events_reference() {
     // A new database has none; the setup can add the official form's
     // contacts as the group Deutschland.
     let body = kept(&app, &organizer).await;
-    assert_eq!(body, json!({ "representatives": [], "groups": [] }));
-    let add = || einrad_server::federation_representatives::add_preset(&app.db, "Deutschland");
-    assert!(add().await.unwrap());
-    // Adding it again changes nothing; unknown presets are refused.
-    assert!(add().await.unwrap());
+    assert_eq!(body["representatives"], json!([]));
+    assert_eq!(body["groups"], json!([]));
+    // The presets can still be imported later, by system admins only.
     assert!(
-        !einrad_server::federation_representatives::add_preset(&app.db, "Atlantis")
-            .await
+        body["presets"]
+            .as_array()
             .unwrap()
+            .iter()
+            .any(|p| p["name"] == "Deutschland")
+    );
+    let import = "/api/command/import_federation_representative_preset";
+    let germany_preset = json!({ "name": "Deutschland" });
+    assert_eq!(
+        post(&app, &organizer, import, germany_preset.clone())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, &admin, import, germany_preset.clone())
+            .await
+            .status,
+        StatusCode::OK
+    );
+    // Importing again changes nothing; unknown presets don't exist.
+    assert_eq!(
+        post(&app, &admin, import, germany_preset).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&app, &admin, import, json!({ "name": "Atlantis" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
     );
     let body = kept(&app, &organizer).await;
     assert_eq!(body["representatives"].as_array().unwrap().len(), 3);
