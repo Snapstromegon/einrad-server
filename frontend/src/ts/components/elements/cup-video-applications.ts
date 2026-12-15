@@ -7,10 +7,12 @@ import { iconStyles, resetStyles } from "../../styles/base";
 
 type Application = schemas.VideoApplicationSummary;
 
-const STATUS: [string, string][] = [
-  ["pending", "In Prüfung"],
-  ["confirmed", "Bestätigt"],
-  ["denied", "Abgelehnt"],
+type Status = Application["status"];
+
+const STATUS: [Status, string, string][] = [
+  ["pending", "In Prüfung", "warn"],
+  ["confirmed", "Bestätigt", "ok"],
+  ["denied", "Abgelehnt", "bad"],
 ];
 
 const KIND: Record<string, string> = {
@@ -30,7 +32,9 @@ const time = (iso: string) =>
  * The video qualification applications of the clubs (Admin, #416): the video
  * URL, the completed PDF and the history, and the federation representatives'
  * external decision with a public note. Share passwords are never shown; they
- * are in the mails to the event contacts and representatives. Available in every mode and after the deadline.
+ * are in the mails to the event contacts and representatives. Available in
+ * every mode and after the deadline. One collapsible row per application,
+ * open while it waits for a decision; filter chips narrow the list by status.
  */
 @customElement("cup-video-applications")
 export default class CupVideoApplications extends LitElement {
@@ -39,14 +43,25 @@ export default class CupVideoApplications extends LitElement {
     iconStyles,
     adminStyles,
     css`
+      /* Framed like the video qualification settings above it. */
       section {
         max-width: 64rem;
-        margin-top: 1rem;
+        margin-top: 1.5rem;
+        padding: 0.75rem 1rem;
+        border: 1px solid var(--color-border);
+        border-radius: 6px;
       }
 
-      .application {
-        padding: 0.5rem 0;
-        border-top: 1px solid var(--color-border);
+      h2 {
+        margin-top: 0;
+      }
+
+      .body {
+        padding: 0.5rem 8px;
+      }
+
+      .body p {
+        margin: 0.25rem 0;
       }
 
       form {
@@ -54,6 +69,15 @@ export default class CupVideoApplications extends LitElement {
         flex-wrap: wrap;
         gap: 0.5rem;
         align-items: center;
+        margin: 0.5rem 0;
+      }
+
+      form input[type="text"] {
+        flex: 1 1 16rem;
+      }
+
+      summary .muted {
+        font-weight: 400;
       }
     `,
   ];
@@ -61,6 +85,8 @@ export default class CupVideoApplications extends LitElement {
   @state() private applications: Application[] | null = null;
   @state() private busy = false;
   @state() private error = "";
+  /** The status shown, or null for all. */
+  @state() private filter: Status | null = null;
 
   override connectedCallback() {
     super.connectedCallback?.();
@@ -105,6 +131,10 @@ export default class CupVideoApplications extends LitElement {
   };
 
   override render() {
+    const applications = this.applications ?? [];
+    const shown = applications
+      .filter((a) => !this.filter || a.status === this.filter)
+      .map((a) => this.renderApplication(a));
     return html`<section>
       <h2>Anträge auf Videoqualifikation</h2>
       ${
@@ -115,10 +145,38 @@ export default class CupVideoApplications extends LitElement {
       ${
         this.applications?.length === 0
           ? html`<p class="muted">Noch keine Anträge.</p>`
-          : nothing
+          : applications.length
+            ? html`<div class="toolbar">${this.renderFilters(applications)}</div>`
+            : nothing
       }
-      ${this.applications?.map((a) => this.renderApplication(a))}
+      ${shown}
     </section>`;
+  }
+
+  private pickFilter = (event: Event) => {
+    const status = (event.currentTarget as HTMLElement).dataset.status;
+    this.filter = (status || null) as Status | null;
+  };
+
+  private renderFilters(applications: Application[]) {
+    const count = (status: Status | null) =>
+      applications.filter((a) => !status || a.status === status).length;
+    const chips: [Status | null, string][] = [
+      [null, "Alle"],
+      ...STATUS.map(([value, label]): [Status, string] => [value, label]),
+    ];
+    return chips.map(
+      ([value, label]) =>
+        html`<button
+          class="chip"
+          type="button"
+          data-status=${value ?? ""}
+          aria-pressed=${this.filter === value ? "true" : "false"}
+          @click=${this.pickFilter}
+        >
+          ${label} ${count(value)}
+        </button>`,
+    );
   }
 
   private renderApplication(a: Application) {
@@ -128,15 +186,28 @@ export default class CupVideoApplications extends LitElement {
           ${label}
         </option>`,
     );
-    const history = a.history.map(
-      (entry) =>
-        html`<li>${time(entry.at)}: ${KIND[entry.kind] ?? entry.kind}</li>`,
-    );
-    return html`<div class="application">
-      <p>
-        <b>${a.act_name}</b> (${a.clubs}) – eingereicht
-        ${time(a.submitted_at)}
-      </p>
+    const [, label, tone] = STATUS.find(([value]) => value === a.status) ?? [
+      a.status,
+      a.status,
+      "muted",
+    ];
+    const history = a.history
+      .map((entry) => `${time(entry.at)} ${KIND[entry.kind] ?? entry.kind}`)
+      .join(" · ");
+    return html`<details class="block" ?open=${a.status === "pending"}>
+      <summary>
+        ${a.act_name || html`<span class="muted">Ohne Titel</span>`}
+        <span class="muted">${a.clubs}</span>
+        <span class="chip ${tone}">${label}</span>
+        ${
+          a.status === "denied" && a.public_note
+            ? html`<span class="muted">„${a.public_note}“</span>`
+            : nothing
+        }
+        <span class="spacer"></span>
+        <span class="muted">eingereicht ${time(a.submitted_at)}</span>
+      </summary>
+      <div class="body">
       <p>
         Video:
         <a href=${a.video_url} target="_blank" rel="noopener noreferrer"
@@ -166,13 +237,12 @@ export default class CupVideoApplications extends LitElement {
           placeholder="Öffentliche Anmerkung (optional)"
           .value=${a.public_note}
         />
-        <button class="btn" type="submit" ?disabled=${this.busy}>
-          Speichern
+        <button class="btn primary" type="submit" ?disabled=${this.busy}>
+          Entscheidung speichern
         </button>
       </form>
-      <ul class="muted">
-        ${history}
-      </ul>
-    </div>`;
+      <p class="muted">Verlauf: ${history}</p>
+      </div>
+    </details>`;
   }
 }
