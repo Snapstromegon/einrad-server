@@ -44,15 +44,22 @@ export default class CupClubVideoApplication extends LitElement {
         display: block;
       }
 
-      label {
-        display: block;
-        margin: 0.5rem 0;
+      h4 {
+        font-size: 0.875rem;
+        color: var(--color-text-muted);
+        margin-bottom: 0.375rem;
       }
 
-      input[type="url"],
-      input[type="password"] {
-        width: 100%;
-        box-sizing: border-box;
+      form {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        margin-top: 0.75rem;
+      }
+
+      input[type="file"] {
+        font: inherit;
+        font-size: 0.875rem;
       }
 
       ul {
@@ -127,6 +134,13 @@ export default class CupClubVideoApplication extends LitElement {
       );
       this.asksForPassword = this.view.application?.asks_for_password ?? false;
       this.saved = true;
+      // Write-only: what is stored shows as the placeholder and the PDF link.
+      for (const name of ["share_password", "file"]) {
+        const input = field(name);
+        if (input) {
+          input.value = "";
+        }
+      }
     } catch (error) {
       this.error = failureText("Antrag nicht gespeichert", error);
     } finally {
@@ -236,8 +250,8 @@ export default class CupClubVideoApplication extends LitElement {
     const application = view.application;
     const tracks = view.mode !== "link_to_form";
     return html`<form @submit=${this.save}>
-      <label
-        >Video-URL
+      <label class="field"
+        ><span>Video-URL</span>
         <input
           type="url"
           name="video_url"
@@ -247,8 +261,8 @@ export default class CupClubVideoApplication extends LitElement {
       /></label>
       ${
         this.asksForPassword
-          ? html`<label
-              >Passwort der Freigabe (optional)
+          ? html`<label class="field"
+              ><span>Passwort der Freigabe (optional)</span>
               <input
                 type="password"
                 name="share_password"
@@ -263,8 +277,8 @@ export default class CupClubVideoApplication extends LitElement {
       }
       ${
         tracks
-          ? html`<label
-              >Ausgefüllter Antrag als PDF (optional)
+          ? html`<label class="field"
+              ><span>Ausgefüllter Antrag als PDF (optional)</span>
               <input type="file" name="file" accept="application/pdf" />
               ${
                 application?.has_pdf
@@ -287,7 +301,7 @@ export default class CupClubVideoApplication extends LitElement {
           : nothing
       }
       <div class="toolbar">
-        <button class="btn" type="submit" ?disabled=${this.busy}>
+        <button class="btn primary" type="submit" ?disabled=${this.busy}>
           ${application ? "Speichern" : "Einreichen"}
         </button>
         ${

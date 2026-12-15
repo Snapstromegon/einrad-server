@@ -293,7 +293,7 @@ export default class CupClubStepActs extends LitElement {
       }
 
       .upload input[type="file"] {
-        flex: 1 1 12rem;
+        flex: 1 1 16rem;
         min-width: 0;
         font: inherit;
         font-size: 0.875rem;
