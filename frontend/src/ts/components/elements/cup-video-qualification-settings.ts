@@ -98,6 +98,11 @@ export default class CupVideoQualificationSettings extends LitElement {
         margin-bottom: 0.5rem;
       }
 
+      .hint {
+        display: block;
+        margin-top: 0.25rem;
+      }
+
       .form-link .material-icon {
         font-size: 1em;
         vertical-align: -0.125em;
@@ -349,10 +354,10 @@ export default class CupVideoQualificationSettings extends LitElement {
         />
         ${
           loaded.default_deadline
-            ? html`<small
-                >Leer: 12 Stunden vor dem ersten Eintrag im Zeitplan (ohne
-                Zeitplan: vor Mitternacht des ersten Tages), jetzt
-                ${formatDateTime(loaded.default_deadline)}.</small
+            ? html`<small class="hint"
+                >Leer: <b>${formatDateTime(loaded.default_deadline)}</b><br />12
+                Stunden vor Beginn (erster Eintrag im Zeitplan, sonst Mitternacht
+                des ersten Tages)</small
               >`
             : nothing
         }</label
