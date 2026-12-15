@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "d8da7991923f1733ecbefe9c96e617ea5a4d8427b818d0abbd90401fde659c61",
+      "hash": "d8cf215720e0175921111b12f2f29d84e0c7caa409a593e515d63f18898b2d3e",
       "sources": [
         "../openapi.json"
       ]
@@ -133,6 +133,14 @@
       "source": "720fa4909337d69cac147db8fc8b9b62fb2c921141506a65746fd4b1d41efea3",
       "output": "93f43ae8225b0aeba63ffba566a33bbfb482ebc2073c827cbebadcbefe572900"
     },
+    "src/ts/gen/clients/deleteFederationRepresentative.ts": {
+      "source": "f51e48dae29b51452475f93e0b9c5a236287a66867ca35cab5f7ed2e89149ac4",
+      "output": "196427840fef6fcc849b2ea6d3e02192f37a541f710a3fccef73c516def37ecd"
+    },
+    "src/ts/gen/clients/deleteFederationRepresentativeGroup.ts": {
+      "source": "ac5ff66eac6bb0240a539e279acee846c5ed1b72ae02778b4e7d681581c0dabd",
+      "output": "0bc1c938a00d5e9607b4a0c8d0030209256cda0c21ccb810f3b3772c5a26e378"
+    },
     "src/ts/gen/clients/deleteFinal.ts": {
       "source": "d2ee6641b6c193ccd37e8900cb452746cfdd11c14012b5b3a6f54eeb62702583",
       "output": "0f3ef0019ed72c8573675418e91136fbea5fee1575cdb624b62d59c99c7a2259"
@@ -206,8 +214,8 @@
       "output": "35e2e7cd9393a4006f52a8905a033afee5fdf0d4f5be64e90576d7bc2a67913c"
     },
     "src/ts/gen/clients/editVideoQualificationSettings.ts": {
-      "source": "a0c642c765de1b1b646421d76de79ec6fa7908318e2a01e0eab6c0acac6e2d66",
-      "output": "c434d1d69f4c837aec805f820d1fee232f345b83aadaa9b6d22f19b3153e1059"
+      "source": "f09ec96acc51f9e79d6c465f7aad7d8b9e7812ec5bc095e33aacb095030ab87f",
+      "output": "a2b3e0afb6fee1a7839c279e17fcd7c88a39c38969274c7c1e8813fa54f14cb4"
     },
     "src/ts/gen/clients/exportCompetition.ts": {
       "source": "963211ea47f9b8dc03265938ae828396834d20b64d0f9e1c1d371836be33e8d3",
@@ -236,6 +244,10 @@
     "src/ts/gen/clients/getCompetitionSettings.ts": {
       "source": "7a44d14710f0392a5b989b636b79fa61f5f345040c26ec3668ba00a3a962f0a0",
       "output": "d2ff77af58806a56a3fc0d4af04b2fdc8a9e44f88b02c6a7241328ae2e170147"
+    },
+    "src/ts/gen/clients/getFederationRepresentatives.ts": {
+      "source": "7676ef33bfc3a54416cff1d77e29b8fed276db4aacdd6d9c51aeeac77ae7d345",
+      "output": "e07ce3f5c372ed2756ab44e845888c7de43b4f6fb148577ea4cee72d7c072a30"
     },
     "src/ts/gen/clients/getPhotos.ts": {
       "source": "e2162d65eff7c3a021f69ba2db9cf76b3530e741b8811f4e1bee383dba298052",
@@ -278,8 +290,8 @@
       "output": "f9920de7443ab917ea0cbfe89d180b144be341dfd9a9f99555a0ce64d89f4d55"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "98117416d803fef65988b65d32124848ed402a63190c05886779b7a8773ad553",
-      "output": "46298842172706d2daa69c32803fca91ae56271cf9333d67fc557f28d063439e"
+      "source": "6e77e72c86b6a736280b1d2df2a83f856135dc25b85d55ca4af4861c9caf2fc8",
+      "output": "3c76a5e94faa5e05026360742938fdc4c407661d2dafa2bf90f6a300fc91da6e"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -509,6 +521,14 @@
       "source": "f73a287987c76904eb65aab60966bc7fa4386ada4256469c9dd0c2754ceda294",
       "output": "f5b26892d490b17debe75b1bf9927e73ce068684dc90f2e5e9dc1d673438a77a"
     },
+    "src/ts/gen/clients/saveFederationRepresentative.ts": {
+      "source": "6258b2ee1b225a4c5f9092094ddb7977512ab280fb1e3b0400fab4d856f37b29",
+      "output": "c909970bbd2526ff8e21c9b1383fe0d7f21d0bf0f55c2920019918219f693869"
+    },
+    "src/ts/gen/clients/saveFederationRepresentativeGroup.ts": {
+      "source": "bfafb0b9cd0605db23a08a1e2091ed824f8e1e3213665f0d64cb7690709cac7e",
+      "output": "2400007cb0301f3da14cf44d9caf7cf0c3a6c41589b9367419a6935b07d0b53a"
+    },
     "src/ts/gen/clients/saveNextcloudProfile.ts": {
       "source": "8f442ba4b33345942f3a9894a329ec5613a6cbf1cd0b330d0337dc3e4bbb6325",
       "output": "24e7d8f1ace7ad30169df1e8276fb0a7b79aba4352dd9ea202cded0f1a846324"
@@ -666,12 +686,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "00a017a148fcfe98c474ddcf36eaf5fbf49d44aa0c91245e791cc1951f3939e0",
-      "output": "61cda4b84610f69f05f593ae46148b3a487f1925e1845e1d11ebd72a4ea15ae8"
+      "source": "bd2353de5b59a4d1bee8ee38a510627d49fd0c8271ee9699040ecbaf3e827c67",
+      "output": "e2b0f38ff88d56ecfa2b9a451af7153101f2257a173a33d42f25fa6693c1c96d"
     },
     "src/ts/gen/types.ts": {
-      "source": "f8eb51ce7cc516f584284d4bdb08e7ef3a739cc573d106504847b904937eaf21",
-      "output": "6ea30dc79460f2d2f0a6f886f89348d76fa786abcfcfa7ac8eddb7c367746748"
+      "source": "e08d7ca8e5671a09c562b672f8669cdf50d376c3a255069f8d3342829fcf4c13",
+      "output": "dea7b00d7f8aadecfa00e46fca8381774ca3e99942d8e2be40b7cc5fde1ccbe3"
     }
   }
 }

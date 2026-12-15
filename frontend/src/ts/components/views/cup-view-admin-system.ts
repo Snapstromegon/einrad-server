@@ -8,6 +8,7 @@ import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
 import { withRole } from "../../roles";
+import "../elements/cup-federation-representatives.js";
 
 /** One row per setting; a new setting is one more line here. */
 const rows = (
@@ -36,6 +37,13 @@ export default class CupViewAdminSystem extends LitElement {
     task: async () => unwrap(client.listUsers()),
     args: () => [],
   });
+
+  representatives = new Task(this, {
+    task: async () => unwrap(client.getFederationRepresentatives()),
+    args: () => [],
+  });
+
+  private reloadRepresentatives = () => this.representatives.run();
 
   /** Users whose role update is in flight. */
   @state() updating = new Set<string>();
@@ -114,6 +122,16 @@ export default class CupViewAdminSystem extends LitElement {
             <button type="submit">Speichern</button>
             <p class="muted">Leer lassen für den eingebauten Standard.</p>
           </form>`,
+      })}
+      <h2>Verbandsvertreter für die Videoqualifikation</h2>
+      ${renderLoadingTask(this.representatives, {
+        pending: () => html`<p>Lädt …</p>`,
+        error: (e) => html`<p class="error">${errorMessage(e)}</p>`,
+        complete: (data) =>
+          html`<cup-federation-representatives
+            .data=${data}
+            @changed=${this.reloadRepresentatives}
+          ></cup-federation-representatives>`,
       })}
       <h2>Nutzer</h2>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}

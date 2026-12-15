@@ -8,6 +8,7 @@ mod get_club;
 mod get_club_mail_options;
 mod get_competition_images;
 mod get_competition_settings;
+mod get_federation_representatives;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
@@ -58,6 +59,9 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(get_competition_settings::get_competition_settings))
         .routes(routes!(
             get_video_qualification_settings::get_video_qualification_settings
+        ))
+        .routes(routes!(
+            get_federation_representatives::get_federation_representatives
         ))
         .routes(routes!(list_sponsors::list_sponsors))
         .routes(routes!(export_competition::export_competition))

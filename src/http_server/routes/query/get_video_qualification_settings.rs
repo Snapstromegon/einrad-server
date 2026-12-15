@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    federation_representatives::Representative,
     http_server::{
         ClientError, HttpError,
         extractor::auth::Granted,
@@ -43,6 +44,10 @@ pub struct VideoShareRoot {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VideoQualificationSettings {
     pub settings: Settings,
+    /// Stands in while `settings.event_contacts` is empty: "Veranstalter:
+    /// {competition}" with the competition's contact email, as it is now.
+    /// None without a contact email.
+    pub default_event_contact: Option<VideoContact>,
     /// Whether an uploaded form PDF exists (selectable as the source).
     pub uploaded_form_present: bool,
     /// The official form URL, a system setting.
@@ -88,19 +93,40 @@ pub async fn get_video_qualification_settings(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let contacts = sqlx::query!("SELECT role, name, email FROM video_contacts ORDER BY id")
+    let contacts = sqlx::query!("SELECT role, name, email, label FROM video_contacts ORDER BY id")
         .fetch_all(&mut *tx)
         .await?;
-    let contacts_of = |role: &str| {
-        contacts
-            .iter()
-            .filter(|c| c.role == role)
-            .map(|c| VideoContact {
-                name: c.name.clone(),
-                email: c.email.clone(),
+    let event_contacts = contacts
+        .iter()
+        .filter(|c| c.role == "event")
+        .map(|c| VideoContact {
+            name: c.name.clone(),
+            email: c.email.clone(),
+        })
+        .collect();
+    let federation_representatives = contacts
+        .iter()
+        .filter(|c| c.role == "federation_representative")
+        .map(|c| Representative {
+            name: c.name.clone(),
+            email: c.email.clone(),
+            label: c.label.clone(),
+        })
+        .collect();
+    let federation_representative_groups = sqlx::query_scalar!(
+        r#"SELECT group_id as "group_id!: Uuid" FROM video_federation_representative_groups"#
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let default_event_contact = sqlx::query!("SELECT name, contact_email FROM competition")
+        .fetch_optional(&mut *tx)
+        .await?
+        .and_then(|c| {
+            Some(VideoContact {
+                name: format!("Veranstalter: {}", c.name),
+                email: c.contact_email.filter(|e| !e.is_empty())?,
             })
-            .collect()
-    };
+        });
     let nextcloud_profiles = sqlx::query_as!(
         NextcloudProfile,
         r#"SELECT id as "id: Uuid", name, instance_url, username
@@ -126,11 +152,13 @@ pub async fn get_video_qualification_settings(
             form_source: row.form_source,
             form_url: row.form_url,
             instructions: row.instructions,
-            event_contacts: contacts_of("event"),
-            state_representatives: contacts_of("state_representative"),
+            event_contacts,
+            federation_representatives,
+            federation_representative_groups,
             eligible_act_types: parse_list(&row.eligible_act_types)?,
             deadline: row.deadline,
         },
+        default_event_contact,
         uploaded_form_present: row.uploaded,
         official_form_url: official_form_url.to_string(),
         nextcloud_profiles,

@@ -23,7 +23,8 @@ fn off() -> Value {
         "form_url": null,
         "instructions": "",
         "event_contacts": [],
-        "state_representatives": [],
+        "federation_representatives": [],
+        "federation_representative_groups": [],
         "eligible_act_types": [],
         "deadline": null,
     })
@@ -125,10 +126,11 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
         "form_url": "https://example.org/antrag.pdf",
         "instructions": "Video bis zum Stichtag einreichen.",
         "event_contacts": [{ "name": "Max Müller", "email": "event@example.org" }],
-        "state_representatives": [
-            { "name": "Erika Beispiel", "email": "erika@example.org" },
-            { "name": "Lena Schmitz", "email": "lena@example.org" },
+        "federation_representatives": [
+            { "name": "Erika Beispiel", "email": "erika@example.org", "label": "Landesverband Nord" },
+            { "name": "Lena Schmitz", "email": "lena@example.org", "label": "" },
         ],
+        "federation_representative_groups": [],
         "eligible_act_types": ["single", "pair"],
         "deadline": "2027-04-30T23:59:59+02:00",
     });
@@ -146,7 +148,7 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
 
     // Every contact needs a name and a valid address, each address once
     // per list; rows left completely empty are dropped.
-    for state_representatives in [
+    for federation_representatives in [
         json!([{ "name": "Erika Beispiel", "email": "not a mail" }]),
         json!([{ "name": "", "email": "erika@example.org" }]),
         json!([
@@ -155,29 +157,29 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
         ]),
     ] {
         let mut bad = full.clone();
-        bad["state_representatives"] = state_representatives.clone();
+        bad["federation_representatives"] = federation_representatives.clone();
         let response = edit(&app, &admin, bad).await;
         assert_eq!(
             response.status,
             StatusCode::BAD_REQUEST,
-            "{state_representatives}"
+            "{federation_representatives}"
         );
     }
     // Any address the mailer can send to is fine, even without a dot in the
     // domain (e.g. an intranet host).
     let mut intranet = full.clone();
-    intranet["state_representatives"] =
+    intranet["federation_representatives"] =
         json!([{ "name": "Erika Beispiel", "email": "erika@verband" }]);
     assert_eq!(edit(&app, &admin, intranet).await.status, StatusCode::OK);
     let mut blank_row = full.clone();
-    blank_row["state_representatives"] = json!([
+    blank_row["federation_representatives"] = json!([
         { "name": "Erika Beispiel", "email": "erika@example.org" },
-        { "name": " ", "email": "" },
+        { "name": " ", "email": "", "label": " " },
     ]);
     assert_eq!(edit(&app, &admin, blank_row).await.status, StatusCode::OK);
     assert_eq!(
-        settings(&app, &admin).await["settings"]["state_representatives"],
-        json!([{ "name": "Erika Beispiel", "email": "erika@example.org" }])
+        settings(&app, &admin).await["settings"]["federation_representatives"],
+        json!([{ "name": "Erika Beispiel", "email": "erika@example.org", "label": "" }])
     );
 
     // The database enforces names, addresses and their uniqueness too.
@@ -190,12 +192,20 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
     .await;
     assert!(empty_name.is_err());
     let twice = sqlx::query(
-        "INSERT INTO video_contacts (id, role, name, email) VALUES (?, 'state_representative', 'Erika', 'erika@example.org')",
+        "INSERT INTO video_contacts (id, role, name, email) VALUES (?, 'federation_representative', 'Erika', 'erika@example.org')",
     )
     .bind(id)
     .execute(&app.db)
     .await;
     assert!(twice.is_err());
+    // Only representatives carry a label.
+    let labelled_event = sqlx::query(
+        "INSERT INTO video_contacts (id, role, name, email, label) VALUES (?, 'event', 'Max', 'max@example.org', 'Verband')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .execute(&app.db)
+    .await;
+    assert!(labelled_event.is_err());
 }
 
 #[tokio::test]
@@ -211,6 +221,8 @@ async fn an_uploaded_pdf_can_be_chosen_as_the_source() {
         )
         .await;
     assert_eq!(not_pdf.status, StatusCode::BAD_REQUEST);
+    let none = app.get_raw("/api/video-form/uploaded", &[]).await;
+    assert_eq!(none.status, StatusCode::NOT_FOUND);
 
     let pdf = app
         .post_file(
@@ -245,6 +257,227 @@ async fn an_uploaded_pdf_can_be_chosen_as_the_source() {
         .unwrap()
         .count();
     assert_eq!(files, 1);
+    // Anyone can open the uploaded form, without logging in.
+    let served = app.get_raw("/api/video-form/uploaded", &[]).await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(served.headers["content-type"], "application/pdf");
+    assert_eq!(served.bytes, b"%PDF-1.7 newer");
+}
+
+#[tokio::test]
+async fn the_bundled_form_is_served_to_anyone() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let served = app.get_raw("/api/video-form/bundled", &[]).await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(served.headers["content-type"], "application/pdf");
+    assert!(served.bytes.starts_with(b"%PDF"));
+}
+
+#[tokio::test]
+async fn the_events_contact_stands_in_while_no_event_contact_is_set() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    sqlx::query("UPDATE competition SET name = 'Cup 2027', contact_email = NULL")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        settings(&app, &admin).await["default_event_contact"],
+        Value::Null
+    );
+
+    sqlx::query("UPDATE competition SET contact_email = 'orga@example.org'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    // Always as the competition is now, never stored.
+    assert_eq!(
+        settings(&app, &admin).await["default_event_contact"],
+        json!({ "name": "Veranstalter: Cup 2027", "email": "orga@example.org" })
+    );
+    assert_eq!(
+        settings(&app, &admin).await["settings"]["event_contacts"],
+        json!([])
+    );
+}
+
+async fn kept(app: &TestApp, cookie: &str) -> Value {
+    let response = app
+        .get("/api/query/get_federation_representatives", Some(cookie))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.body
+}
+
+/// The id of the entry of `list` whose `field` is `value`.
+fn id_of(list: &Value, field: &str, value: &str) -> Value {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e[field] == value)
+        .unwrap_or_else(|| panic!("no {field} {value}"))["id"]
+        .clone()
+}
+
+#[tokio::test]
+async fn system_admins_keep_representatives_and_groups_that_events_reference() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let organizer = app
+        .create_user_with_roles("Max Müller", &["organizer"])
+        .await;
+    let organizer = app.cookie_for(organizer);
+
+    // The official form's contacts come built in, as the group Deutschland.
+    let body = kept(&app, &organizer).await;
+    assert_eq!(body["representatives"].as_array().unwrap().len(), 3);
+    assert!(
+        body["representatives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["label"] != "")
+    );
+    let germany = id_of(&body["groups"], "name", "Deutschland");
+    assert_eq!(body["groups"][0]["members"].as_array().unwrap().len(), 3);
+
+    // Organizers use them but can't change them.
+    let save_person = "/api/command/save_federation_representative";
+    let erika = json!({ "id": null, "name": "Erika Beispiel", "email": "erika@example.org", "label": "Landesverband Nord" });
+    assert_eq!(
+        post(&app, &organizer, save_person, erika.clone())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let created = post(&app, &admin, save_person, erika.clone()).await;
+    assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+    let erika_id = created.body["id"].clone();
+    // Each address once; a person needs a name and a valid address.
+    let same_address =
+        json!({ "id": null, "name": "E. B.", "email": "ERIKA@example.org", "label": "" });
+    assert_eq!(
+        post(&app, &admin, save_person, same_address).await.status,
+        StatusCode::CONFLICT
+    );
+    for (name, email) in [("", "lena@example.org"), ("Lena", "keine-adresse")] {
+        let body = json!({ "id": null, "name": name, "email": email, "label": "" });
+        assert_eq!(
+            post(&app, &admin, save_person, body).await.status,
+            StatusCode::BAD_REQUEST,
+            "{name} {email}"
+        );
+    }
+
+    // One person can be in several groups.
+    let save_group = "/api/command/save_federation_representative_group";
+    let nord = json!({ "id": null, "name": "Nord", "members": [erika_id, erika_id] });
+    assert_eq!(
+        post(&app, &organizer, save_group, nord.clone())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let created = post(&app, &admin, save_group, nord.clone()).await;
+    assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+    let nord_id = created.body["id"].clone();
+    let mut members = kept(&app, &admin).await["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == "Deutschland")
+        .unwrap()["members"]
+        .clone();
+    members.as_array_mut().unwrap().push(erika_id.clone());
+    let germany_with_erika = json!({ "id": germany, "name": "Deutschland", "members": members });
+    assert_eq!(
+        post(&app, &admin, save_group, germany_with_erika)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let body = kept(&app, &admin).await;
+    for group in body["groups"].as_array().unwrap() {
+        assert!(
+            group["members"].as_array().unwrap().contains(&erika_id),
+            "{group}"
+        );
+    }
+    // Group names are unique and needed; members must exist.
+    assert_eq!(
+        post(&app, &admin, save_group, nord.clone()).await.status,
+        StatusCode::CONFLICT
+    );
+    let unnamed = json!({ "id": null, "name": " ", "members": [] });
+    assert_eq!(
+        post(&app, &admin, save_group, unnamed).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    let stranger = json!({ "id": nord_id, "name": "Nord", "members": [uuid::Uuid::now_v7()] });
+    assert_eq!(
+        post(&app, &admin, save_group, stranger).await.status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // The event references groups; unknown ones are refused.
+    let mut using = off();
+    using["federation_representative_groups"] = json!([germany, nord_id, nord_id]);
+    let response = edit(&app, &organizer, using).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let referenced =
+        &settings(&app, &organizer).await["settings"]["federation_representative_groups"];
+    assert_eq!(referenced.as_array().unwrap().len(), 2);
+    let mut unknown = off();
+    unknown["federation_representative_groups"] = json!([uuid::Uuid::now_v7()]);
+    assert_eq!(
+        edit(&app, &organizer, unknown).await.status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Deleting a person takes them out of every group.
+    let delete_person = "/api/command/delete_federation_representative";
+    let body = json!({ "id": erika_id });
+    assert_eq!(
+        post(&app, &organizer, delete_person, body.clone())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, &admin, delete_person, body).await.status,
+        StatusCode::OK
+    );
+    let body = kept(&app, &admin).await;
+    assert_eq!(body["representatives"].as_array().unwrap().len(), 3);
+    for group in body["groups"].as_array().unwrap() {
+        assert!(
+            !group["members"].as_array().unwrap().contains(&erika_id),
+            "{group}"
+        );
+    }
+
+    // A group in use can't be deleted; once it's no longer used, it can.
+    let delete_group = "/api/command/delete_federation_representative_group";
+    let body = json!({ "id": nord_id });
+    assert_eq!(
+        post(&app, &organizer, delete_group, body.clone())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, &admin, delete_group, body.clone()).await.status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(edit(&app, &organizer, off()).await.status, StatusCode::OK);
+    assert_eq!(
+        post(&app, &admin, delete_group, body.clone()).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&app, &admin, delete_group, body).await.status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

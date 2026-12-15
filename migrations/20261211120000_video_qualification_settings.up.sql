@@ -24,13 +24,18 @@ CREATE TABLE "video_qualification_settings" (
 
 INSERT INTO "video_qualification_settings" ("id") VALUES (1);
 
--- The event's contacts and the state representatives (Landesvertreter): clubs see
--- their names and addresses, and the workflow's mails go to them (#412).
+-- The event's own contacts and federation representatives (Verbandsvertreter):
+-- clubs see their names and addresses, and the workflow's mails go to them
+-- (#412). Representatives can also come from groups, see
+-- `video_federation_representative_groups`.
 CREATE TABLE "video_contacts" (
   "id" BLOB PRIMARY KEY,
-  "role" TEXT NOT NULL CHECK ("role" IN ('event', 'state_representative')),
+  "role" TEXT NOT NULL CHECK ("role" IN ('event', 'federation_representative')),
   "name" TEXT NOT NULL CHECK ("name" <> ''),
   "email" TEXT NOT NULL COLLATE NOCASE CHECK ("email" <> ''),
+  -- E.g. the federation a representative belongs to.
+  "label" TEXT NOT NULL DEFAULT ''
+    CHECK ("label" = '' OR "role" = 'federation_representative'),
   UNIQUE ("role", "email")
 ) STRICT;
 

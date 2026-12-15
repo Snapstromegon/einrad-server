@@ -15,8 +15,9 @@ type Settings = Loaded["settings"];
 type Mode = Settings["mode"];
 type Source = NonNullable<Settings["form_source"]>;
 type ActType = Settings["eligible_act_types"][number];
-type Contact = Settings["event_contacts"][number];
-type ContactList = "eventContacts" | "stateRepresentatives";
+type Representative = Settings["federation_representatives"][number];
+type ContactList = "eventContacts" | "federationRepresentatives";
+type Kept = schemas.FederationRepresentatives;
 
 const MODES: [Mode, string][] = [
   ["off", "Aus"],
@@ -40,9 +41,18 @@ const ACT_TYPES: [ActType, string][] = [
   ["group_large", "Großgruppe"],
 ];
 
+/** A link that opens a form in a new tab, showing the full address it leads to. */
+function formLink(url: string) {
+  const full = new URL(url, location.href).href;
+  return html`<a class="form-link" href=${full} target="_blank" rel="noopener"
+    >${full} <span class="material-icon">open_in_new</span></a
+  >`;
+}
+
 /**
  * The event's video qualification settings (Admin, #415, ADR 0030): mode,
- * form source, instructions, contacts, eligible act types and deadline. In
+ * form source, instructions, contacts, federation representatives (own ones
+ * and groups the system admins keep), eligible act types and deadline. In
  * the modes that download videos it adds the Nextcloud profiles and share
  * roots they are fetched from; their edits reload only those lists, so
  * unsaved changes in the settings form stay.
@@ -82,8 +92,28 @@ export default class CupVideoQualificationSettings extends LitElement {
 
       .contact {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.5rem;
         margin-bottom: 0.5rem;
+      }
+
+      .form-link .material-icon {
+        font-size: 1em;
+        vertical-align: -0.125em;
+      }
+
+      .group {
+        margin-bottom: 0.5rem;
+      }
+
+      .group ul {
+        margin: 0.25rem 0 0;
+        padding-left: 1.25rem;
+      }
+
+      .toolbar.left {
+        justify-content: flex-start;
+        flex-wrap: wrap;
       }
 
       textarea {
@@ -96,8 +126,11 @@ export default class CupVideoQualificationSettings extends LitElement {
   @state() private loaded: Loaded | null = null;
   @state() private mode: Mode = "off";
   @state() private source: Source | "" = "";
-  @state() private eventContacts: Contact[] = [];
-  @state() private stateRepresentatives: Contact[] = [];
+  @state() private kept: Kept | null = null;
+  @state() private formUrl = "";
+  @state() private eventContacts: Representative[] = [];
+  @state() private federationRepresentatives: Representative[] = [];
+  @state() private groupIds: string[] = [];
   @state() private busy = false;
   @state() private error = "";
   @state() private saved = false;
@@ -114,11 +147,18 @@ export default class CupVideoQualificationSettings extends LitElement {
     this.busy = true;
     try {
       await change();
-      const loaded = await unwrap(client.getVideoQualificationSettings());
+      const [loaded, kept] = await Promise.all([
+        unwrap(client.getVideoQualificationSettings()),
+        unwrap(client.getFederationRepresentatives()),
+      ]);
       this.mode = loaded.settings.mode;
       this.source = loaded.settings.form_source ?? "";
+      this.formUrl = loaded.settings.form_url ?? "";
       this.eventContacts = loaded.settings.event_contacts;
-      this.stateRepresentatives = loaded.settings.state_representatives;
+      this.federationRepresentatives =
+        loaded.settings.federation_representatives;
+      this.groupIds = loaded.settings.federation_representative_groups;
+      this.kept = kept;
       this.loaded = loaded;
     } catch (error) {
       this.error = failureText(context, error);
@@ -248,22 +288,29 @@ export default class CupVideoQualificationSettings extends LitElement {
           : nothing
       }
       ${
+        this.source === "bundled"
+          ? html`<p>${formLink("/api/video-form/bundled")}</p>`
+          : nothing
+      }
+      ${
         this.source === "official"
-          ? html`<p class="muted"><code>${loaded.official_form_url}</code></p>`
+          ? html`<p>${formLink(loaded.official_form_url)}</p>`
           : nothing
       }
       ${
         this.source === "custom"
           ? html`<label
-              >URL des Formulars
-              <input
-                class="inline"
-                type="url"
-                name="form_url"
-                size="60"
-                ?required=${uses.form}
-                .value=${s.form_url ?? ""}
-            /></label>`
+                >URL des Formulars
+                <input
+                  class="inline"
+                  type="url"
+                  name="form_url"
+                  size="60"
+                  ?required=${uses.form}
+                  .value=${this.formUrl}
+                  @input=${this.editFormUrl}
+              /></label>
+              ${this.formUrl ? html`<p>${formLink(this.formUrl)}</p>` : nothing}`
           : nothing
       }
       ${
@@ -271,7 +318,8 @@ export default class CupVideoQualificationSettings extends LitElement {
           ? html`<p>
                 ${
                   loaded.uploaded_form_present
-                    ? "Ein PDF ist hochgeladen."
+                    ? html`Ein PDF ist hochgeladen:
+                      ${formLink("/api/video-form/uploaded")}`
                     : "Noch kein PDF hochgeladen."
                 }
               </p>
@@ -288,8 +336,8 @@ export default class CupVideoQualificationSettings extends LitElement {
         >Hinweise für die Vereine
         <textarea class="inline" name="instructions" .value=${s.instructions}></textarea
       ></label>
-      ${this.renderContacts("Kontakte der Veranstaltung", "eventContacts")}
-      ${this.renderContacts("Landesvertreter", "stateRepresentatives")}
+      ${this.renderContacts("Kontakte der Veranstaltung", "eventContacts", this.renderDefaultContact(loaded))}
+      ${this.renderContacts("Verbandsvertreter", "federationRepresentatives", this.renderGroups())}
       <fieldset>
         <legend>Berechtigte Kürarten</legend>
         ${actTypeBoxes}
@@ -310,8 +358,109 @@ export default class CupVideoQualificationSettings extends LitElement {
     </form>`;
   }
 
-  /** A list of contacts with name and address; clubs see them all. */
-  private renderContacts(legend: string, list: ContactList) {
+  /** While the event has no contact of its own, its contact address stands in. */
+  private renderDefaultContact(loaded: Loaded) {
+    const fallback = loaded.default_event_contact;
+    if (this.eventContacts.length > 0) {
+      return nothing;
+    }
+    return html`<p class="muted">
+      ${
+        fallback
+          ? html`Standard: ${fallback.name} &lt;${fallback.email}&gt;`
+          : "Ohne Kontakt: Die Veranstaltung hat keine Kontaktadresse."
+      }
+    </p>`;
+  }
+
+  /**
+   * The groups the system admins keep: the event uses them as they stand,
+   * so their members show read-only; one button adds each unused group.
+   */
+  private renderGroups() {
+    const kept = this.kept;
+    if (!kept) {
+      return nothing;
+    }
+    const people = new Map(kept.representatives.map((r) => [r.id, r]));
+    const used = kept.groups
+      .filter((g) => this.groupIds.includes(g.id))
+      .map((g) => this.renderUsedGroup(g, people));
+    const addButtons = kept.groups
+      .filter((g) => !this.groupIds.includes(g.id))
+      .map(
+        (group) =>
+          html`<button
+            type="button"
+            class="btn"
+            data-id=${group.id}
+            @click=${this.addGroup}
+          >
+            <span class="material-icon">group_add</span> ${group.name}
+          </button>`,
+      );
+    return html`${used}
+      ${
+        addButtons.length
+          ? html`<div class="toolbar left">${addButtons}</div>`
+          : nothing
+      }`;
+  }
+
+  private renderUsedGroup(
+    group: Kept["groups"][number],
+    people: Map<string, Kept["representatives"][number]>,
+  ) {
+    const members = group.members.flatMap((id) => {
+      const person = people.get(id);
+      return person
+        ? [
+            html`<li>
+              ${person.name} &lt;${person.email}&gt;${
+                person.label ? html` · ${person.label}` : nothing
+              }
+            </li>`,
+          ]
+        : [];
+    });
+    return html`<div class="group">
+      <strong>Gruppe ${group.name}</strong>
+      <button
+        type="button"
+        class="btn"
+        title="Gruppe entfernen"
+        aria-label="Gruppe ${group.name} entfernen"
+        data-id=${group.id}
+        @click=${this.removeGroup}
+      >
+        <span class="material-icon">delete</span>
+      </button>
+      <ul>
+        ${members}
+      </ul>
+    </div>`;
+  }
+
+  private addGroup(event: Event) {
+    const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
+    this.groupIds = [...this.groupIds, id];
+  }
+
+  private removeGroup(event: Event) {
+    const id = (event.currentTarget as HTMLElement).dataset.id;
+    this.groupIds = this.groupIds.filter((g) => g !== id);
+  }
+
+  private editFormUrl(event: Event) {
+    this.formUrl = (event.target as HTMLInputElement).value;
+  }
+
+  /**
+   * A list of contacts with name and address; clubs see them all.
+   * Representatives also get a label, e.g. their federation.
+   */
+  private renderContacts(legend: string, list: ContactList, extra: unknown) {
+    const withLabel = list === "federationRepresentatives";
     const rows = this[list].map(
       (contact, i) =>
         html`<div class="contact">
@@ -338,6 +487,21 @@ export default class CupVideoQualificationSettings extends LitElement {
             .value=${contact.email}
             @input=${this.editContact}
           />
+          ${
+            withLabel
+              ? html`<input
+                  class="inline"
+                  size="28"
+                  placeholder="Bezeichnung, z. B. Verband"
+                  aria-label="Bezeichnung"
+                  data-list=${list}
+                  data-index=${i}
+                  data-field="label"
+                  .value=${contact.label ?? ""}
+                  @input=${this.editContact}
+                />`
+              : nothing
+          }
           <button
             type="button"
             class="btn"
@@ -353,6 +517,7 @@ export default class CupVideoQualificationSettings extends LitElement {
     );
     return html`<fieldset>
       <legend>${legend}</legend>
+      ${extra}
       ${rows}
       <button
         type="button"
@@ -370,7 +535,7 @@ export default class CupVideoQualificationSettings extends LitElement {
     const { list, index, field } = input.dataset as {
       list: ContactList;
       index: string;
-      field: keyof Contact;
+      field: keyof Representative;
     };
     this[list] = this[list].map((c, i) =>
       i === Number(index) ? { ...c, [field]: input.value } : c,
@@ -380,7 +545,7 @@ export default class CupVideoQualificationSettings extends LitElement {
   private addContact(event: Event) {
     const list = (event.currentTarget as HTMLElement).dataset
       .list as ContactList;
-    this[list] = [...this[list], { name: "", email: "" }];
+    this[list] = [...this[list], { name: "", email: "", label: "" }];
   }
 
   private removeContact(event: Event) {
@@ -407,8 +572,12 @@ export default class CupVideoQualificationSettings extends LitElement {
       form_source: this.source || null,
       form_url: text(data, "form_url") || null,
       instructions: text(data, "instructions"),
-      event_contacts: this.eventContacts,
-      state_representatives: this.stateRepresentatives,
+      event_contacts: this.eventContacts.map(({ name, email }) => ({
+        name,
+        email,
+      })),
+      federation_representatives: this.federationRepresentatives,
+      federation_representative_groups: this.groupIds,
       eligible_act_types: data.getAll("act_type") as ActType[],
       deadline: deadline ? toOffsetTime(deadline) : null,
     };

@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::{
     act_type::ActType,
+    federation_representatives::{self, Representative, contact_errors},
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
@@ -13,7 +14,7 @@ use crate::{
 };
 
 /// What clubs can do; each mode adds to the one before (`on_without_rep_mail`
-/// is `on` minus mail to the state representatives).
+/// is `on` minus mail to the federation representatives).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema, Default,
 )]
@@ -43,8 +44,8 @@ pub enum FormSource {
     Uploaded,
 }
 
-/// A contact of the event or a state representative (Landesvertreter): clubs see
-/// both, and the workflow's mails go to the address.
+/// A contact of the event: clubs see it, and the workflow's mails go to the
+/// address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct VideoContact {
     pub name: String,
@@ -59,8 +60,14 @@ pub struct Settings {
     /// Used with the source `custom`.
     pub form_url: Option<String>,
     pub instructions: String,
+    /// Empty: the event's own contact (see `default_event_contact` of the
+    /// query) stands in.
     pub event_contacts: Vec<VideoContact>,
-    pub state_representatives: Vec<VideoContact>,
+    /// The event's own federation representatives (Verbandsvertreter).
+    pub federation_representatives: Vec<Representative>,
+    /// Groups whose members are representatives too, as the groups stand.
+    #[schema(value_type = Vec<String>, format = Uuid)]
+    pub federation_representative_groups: Vec<Uuid>,
     pub eligible_act_types: Vec<ActType>,
     /// Submissions close at or after it; RFC 3339.
     #[serde(with = "time::serde::rfc3339::option")]
@@ -71,13 +78,16 @@ pub struct Settings {
 /// Trims texts, drops contact rows left empty and repeated act types.
 fn normalize(s: &mut Settings) {
     s.instructions = s.instructions.trim().to_string();
-    for list in [&mut s.event_contacts, &mut s.state_representatives] {
-        for contact in list.iter_mut() {
-            contact.name = contact.name.trim().to_string();
-            contact.email = contact.email.trim().to_string();
-        }
-        list.retain(|c| !c.name.is_empty() || !c.email.is_empty());
+    for contact in &mut s.event_contacts {
+        contact.name = contact.name.trim().to_string();
+        contact.email = contact.email.trim().to_string();
     }
+    s.event_contacts
+        .retain(|c| !c.name.is_empty() || !c.email.is_empty());
+    federation_representatives::normalize(&mut s.federation_representatives);
+    let mut groups = std::collections::HashSet::new();
+    s.federation_representative_groups
+        .retain(|id| groups.insert(*id));
     s.form_url = s
         .form_url
         .take()
@@ -104,19 +114,16 @@ fn validate(s: &Settings, has_pdf: bool) -> Vec<String> {
         }
         _ => {}
     }
-    for list in [&s.event_contacts, &s.state_representatives] {
-        let mut seen = std::collections::HashSet::new();
-        for VideoContact { name, email } in list {
-            if name.is_empty() {
-                errors.push(format!("Für {email} fehlt der Name."));
-            }
-            if email.parse::<lettre::Address>().is_err() {
-                errors.push(format!("{email} ist keine gültige E-Mail-Adresse."));
-            } else if !seen.insert(email.to_lowercase()) {
-                errors.push(format!("{email} steht doppelt in der Liste."));
-            }
-        }
-    }
+    errors.extend(contact_errors(
+        s.event_contacts
+            .iter()
+            .map(|c| (c.name.as_str(), c.email.as_str())),
+    ));
+    errors.extend(contact_errors(
+        s.federation_representatives
+            .iter()
+            .map(|r| (r.name.as_str(), r.email.as_str())),
+    ));
     errors
 }
 
@@ -129,8 +136,8 @@ pub struct EditVideoQualificationSettingsBody {
 pub struct EditVideoQualificationSettingsResponse {}
 
 /// Saves the competition's video qualification settings: mode, form source,
-/// instructions, event contacts, state representatives, eligible act types and
-/// deadline.
+/// instructions, event contacts, federation representatives and the groups
+/// used, eligible act types and deadline.
 /// Every mode but `off` needs a usable form source; nothing falls back to
 /// another one. A mode change keeps existing applications and media. Admin.
 #[utoipa::path(
@@ -161,7 +168,18 @@ pub async fn edit_video_qualification_settings(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let errors = validate(&settings, has_pdf);
+    let mut errors = validate(&settings, has_pdf);
+    for id in &settings.federation_representative_groups {
+        let known = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM federation_representative_groups WHERE id = ?) as "known!: bool""#,
+            id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !known {
+            errors.push("Eine gewählte Gruppe von Verbandsvertretern gibt es nicht mehr.".into());
+        }
+    }
     if !errors.is_empty() {
         return Err(HttpError::BadRequestMessage(errors.join(" ")));
     }
@@ -185,22 +203,40 @@ pub async fn edit_video_qualification_settings(
     sqlx::query!("DELETE FROM video_contacts")
         .execute(&mut *tx)
         .await?;
-    for (role, list) in [
-        ("event", &settings.event_contacts),
-        ("state_representative", &settings.state_representatives),
-    ] {
-        for contact in list {
-            let id = Uuid::now_v7();
-            sqlx::query!(
-                "INSERT INTO video_contacts (id, role, name, email) VALUES (?, ?, ?, ?)",
-                id,
-                role,
-                contact.name,
-                contact.email,
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
+    for contact in &settings.event_contacts {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO video_contacts (id, role, name, email) VALUES (?, 'event', ?, ?)",
+            id,
+            contact.name,
+            contact.email,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    for r in &settings.federation_representatives {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO video_contacts (id, role, name, email, label)
+            VALUES (?, 'federation_representative', ?, ?, ?)",
+            id,
+            r.name,
+            r.email,
+            r.label,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query!("DELETE FROM video_federation_representative_groups")
+        .execute(&mut *tx)
+        .await?;
+    for id in &settings.federation_representative_groups {
+        sqlx::query!(
+            "INSERT INTO video_federation_representative_groups (group_id) VALUES (?)",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     info!("Video qualification mode is now {:?}", settings.mode);
