@@ -708,7 +708,6 @@ export default class CupViewAdmin extends LitElement {
       <h1 class="sr-only">Übersicht</h1>
       ${this.renderKpis(data, rows)}
       ${this.renderIssues(issues)} ${this.renderUnconfirmedPairs(data)}
-      <cup-video-applications></cup-video-applications>
       <div class="toolbar">
         <h2>Vereine</h2>
         <input
@@ -731,6 +730,7 @@ export default class CupViewAdmin extends LitElement {
         </button>
       </div>
       ${this.renderClubTable(rows)}
+      <cup-video-applications></cup-video-applications>
       <details class="block" open>
         <summary>
           Nutzer
