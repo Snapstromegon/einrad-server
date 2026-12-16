@@ -132,6 +132,8 @@ export default class CupVideoApplications extends LitElement {
 
   override render() {
     const applications = this.applications ?? [];
+    // The overview shows the panel only once there is something to check.
+    if (!applications.length && !this.error) return nothing;
     const shown = applications
       .filter((a) => !this.filter || a.status === this.filter)
       .map((a) => this.renderApplication(a));
@@ -142,13 +144,7 @@ export default class CupVideoApplications extends LitElement {
           ? html`<div class="error-banner" role="alert">${this.error}</div>`
           : nothing
       }
-      ${
-        this.applications?.length === 0
-          ? html`<p class="muted">Noch keine Anträge.</p>`
-          : applications.length
-            ? html`<div class="toolbar">${this.renderFilters(applications)}</div>`
-            : nothing
-      }
+      <div class="toolbar">${this.renderFilters(applications)}</div>
       ${shown}
     </section>`;
   }

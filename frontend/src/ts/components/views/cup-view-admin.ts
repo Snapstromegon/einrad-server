@@ -23,6 +23,7 @@ import {
 } from "../../roles";
 import type { PickerOption } from "../elements/cup-rider-picker";
 import "../elements/cup-rider-picker.js";
+import "../elements/cup-video-applications.js";
 import { linkPartners } from "../elements/club/club-actions";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -707,6 +708,7 @@ export default class CupViewAdmin extends LitElement {
       <h1 class="sr-only">Übersicht</h1>
       ${this.renderKpis(data, rows)}
       ${this.renderIssues(issues)} ${this.renderUnconfirmedPairs(data)}
+      <cup-video-applications></cup-video-applications>
       <div class="toolbar">
         <h2>Vereine</h2>
         <input
