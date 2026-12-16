@@ -106,6 +106,7 @@ mod set_single;
 mod set_song_checked;
 mod set_startlist_published;
 mod set_user_roles;
+mod set_video_downloads;
 pub mod set_video_form_pdf;
 mod substitute_reserve;
 mod timeplan_backward;
@@ -175,6 +176,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(
             set_official_video_form_url::set_official_video_form_url
         ))
+        .routes(routes!(set_video_downloads::set_video_downloads))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_order::set_act_order))

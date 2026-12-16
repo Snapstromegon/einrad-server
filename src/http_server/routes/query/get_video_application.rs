@@ -16,10 +16,10 @@ pub struct GetVideoApplicationQuery {
     act_id: ActId,
 }
 
-/// The video qualification of an act as its club sees it: the mode, the
-/// selected form and instructions, and the application with its status and
-/// history (only in the modes that track). Clubs see only their own acts;
-/// passwords are never returned.
+/// The video qualification of an act as its club sees it: the settings
+/// it needs, the selected form and instructions, the act, and the application
+/// with its status and history (only with club tracking). Clubs see only their
+/// own acts; passwords are never returned.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],

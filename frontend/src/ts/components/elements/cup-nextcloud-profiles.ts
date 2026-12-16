@@ -9,10 +9,12 @@ import { resetStyles } from "../../styles/base";
 type Profile = schemas.NextcloudProfile;
 
 /**
- * Lists, adds, edits and deletes Nextcloud profiles: a read-only WebDAV login
- * (app password) per Nextcloud instance. The app password is write-only: the
- * server never sends it, and an empty field keeps the stored one. Fires
- * `changed` after every save or delete so the owner can load the list again.
+ * Lists, adds, edits and deletes the Nextcloud profiles of one `scope` (the
+ * system's or the event's): a read-only WebDAV login (app password) per
+ * Nextcloud instance. The app password is write-only: the server never sends
+ * it, and an empty field keeps the stored one. Fires `changed` after every
+ * save or delete so the owner can load the list again. With `readonly` it
+ * only lists, e.g. the system's profiles in an event.
  */
 @customElement("cup-nextcloud-profiles")
 export default class CupNextcloudProfiles extends LitElement {
@@ -48,39 +50,48 @@ export default class CupNextcloudProfiles extends LitElement {
   ];
 
   @property({ attribute: false }) profiles: Profile[] = [];
+  @property() scope: Profile["scope"] = "event";
+  @property({ type: Boolean }) readonly = false;
   @state() private editing: Profile | null = null;
   @state() private busy = false;
   @state() private error = "";
 
   override render() {
-    const editing = this.editing;
     const rows = this.profiles.map(
       (profile) =>
         html`<div class="row">
           <b>${profile.name}</b> ${profile.username} @ ${profile.instance_url}
-          <button
-            class="btn"
-            data-id=${profile.id}
-            ?disabled=${this.busy}
-            @click=${this.edit}
-          >
-            Bearbeiten
-          </button>
-          <button
-            class="btn danger"
-            data-id=${profile.id}
-            ?disabled=${this.busy}
-            @click=${this.delete}
-          >
-            Löschen
-          </button>
+          ${
+            this.readonly
+              ? nothing
+              : html`<button
+                    class="btn"
+                    data-id=${profile.id}
+                    ?disabled=${this.busy}
+                    @click=${this.edit}
+                  >
+                    Bearbeiten
+                  </button>
+                  <button
+                    class="btn danger"
+                    data-id=${profile.id}
+                    ?disabled=${this.busy}
+                    @click=${this.delete}
+                  >
+                    Löschen
+                  </button>`
+          }
         </div>`,
     );
     return html`<section>
-      <h3>Nextcloud-Profile</h3>
+      <h3>${this.scope === "system" ? "Nextcloud-Profile (System)" : "Nextcloud-Profile"}</h3>
       <p class="muted">
         Ein eigener, nur lesender WebDAV-Zugang (App-Passwort) je Nextcloud.
-        Das Passwort wird nie angezeigt; ein leeres Feld lässt es unverändert.
+        Das Passwort wird nie angezeigt${
+          this.readonly
+            ? ". Diese Profile pflegt der Systemadmin für alle Veranstaltungen."
+            : "; ein leeres Feld lässt es unverändert."
+        }
       </p>
       ${
         this.error
@@ -88,7 +99,13 @@ export default class CupNextcloudProfiles extends LitElement {
           : nothing
       }
       ${rows}
-      <form @submit=${this.save}>
+      ${this.readonly ? nothing : this.renderForm()}
+    </section>`;
+  }
+
+  private renderForm() {
+    const editing = this.editing;
+    return html`<form @submit=${this.save}>
         <h4>${editing ? "Profil bearbeiten" : "Profil hinzufügen"}</h4>
         <input class="inline" name="name" placeholder="Name" aria-label="Name" required .value=${editing?.name ?? ""} />
         <input class="inline" name="instance_url" type="url" placeholder="https://cloud.example.org" aria-label="Nextcloud-URL" required .value=${editing?.instance_url ?? ""} />
@@ -102,8 +119,7 @@ export default class CupNextcloudProfiles extends LitElement {
               </button>`
             : nothing
         }
-      </form>
-    </section>`;
+      </form>`;
   }
 
   /** Runs `change`; on success tells the owner the profiles changed. */
@@ -127,6 +143,7 @@ export default class CupNextcloudProfiles extends LitElement {
     const form = event.target as HTMLFormElement;
     const data = new FormData(form);
     const body = {
+      scope: this.scope,
       id: this.editing?.id ?? null,
       name: text(data, "name"),
       instance_url: text(data, "instance_url"),
@@ -155,7 +172,9 @@ export default class CupNextcloudProfiles extends LitElement {
   private delete = (event: Event) => {
     const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
     return this.run("Profil nicht gelöscht", () =>
-      unwrap(client.deleteNextcloudProfile({ body: { id } })),
+      unwrap(
+        client.deleteNextcloudProfile({ body: { scope: this.scope, id } }),
+      ),
     );
   };
 }

@@ -4,7 +4,14 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError,
+        extractor::auth::Granted,
+        routes::command::edit_video_qualification_settings::Scope,
+        routes::query::get_video_qualification_settings::{
+            NextcloudProfile, VideoShareRoot, load_nextcloud,
+        },
+    },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
     system_settings,
@@ -21,6 +28,13 @@ pub struct SystemSettingsView {
     pub official_video_form_url: Option<String>,
     /// The built-in default of the official video form URL.
     pub official_video_form_url_default: &'static str,
+    /// Whether the server downloads the videos of video qualification
+    /// applications.
+    pub video_downloads: bool,
+    /// The Nextcloud profiles of all events, without secrets.
+    pub nextcloud_profiles: Vec<NextcloudProfile>,
+    /// The share roots of all events, without secrets.
+    pub share_roots: Vec<VideoShareRoot>,
 }
 
 /// Read the system settings, secrets masked. Systemadmin only.
@@ -40,10 +54,18 @@ pub async fn get_system_settings(
     Extension(db): Extension<ReloadableSqlite>,
     _: Granted<permit::ManageSystem>,
 ) -> Result<Json<SystemSettingsView>, HttpError> {
-    let settings = system_settings::get(&*db.get().await).await?;
+    let db = db.get().await.clone();
+    let settings = system_settings::get(&db).await?;
+    let (mut nextcloud_profiles, mut share_roots) =
+        load_nextcloud(&mut *db.acquire().await?).await?;
+    nextcloud_profiles.retain(|p| p.scope == Scope::System);
+    share_roots.retain(|r| r.scope == Scope::System);
     Ok(Json(SystemSettingsView {
         jwt_secret_set: settings.jwt_secret.is_some(),
         official_video_form_url: settings.official_video_form_url,
         official_video_form_url_default: system_settings::DEFAULT_OFFICIAL_VIDEO_FORM_URL,
+        video_downloads: settings.video_downloads,
+        nextcloud_profiles,
+        share_roots,
     }))
 }

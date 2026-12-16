@@ -96,6 +96,7 @@ const COMMANDS: &[&str] = &[
     "set_song_checked",
     "set_user_roles",
     "set_official_video_form_url",
+    "set_video_downloads",
     "set_act_withdrawn",
     "timeplan_backward",
     "timeplan_forward",

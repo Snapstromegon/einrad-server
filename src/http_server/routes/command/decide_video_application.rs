@@ -31,10 +31,10 @@ pub struct DecideVideoApplicationResponse {}
 
 /// Records the freestyle representatives' decision on an application: the
 /// status and an optional public note, kept in the history. The system does
-/// not decide eligibility. Available in every mode and after the deadline.
-/// A confirmed or denied decision is mailed to the user who submitted the
-/// application (verified address only, no PDF, no password) in the modes
-/// that track applications. Admin.
+/// not decide eligibility. Available whether the video qualification is enabled
+/// or not, and after the deadline. A confirmed or denied decision is mailed to
+/// the user who submitted the application (verified address only, no PDF, no
+/// password) with club tracking. Admin.
 #[utoipa::path(
     post,
     tags=["command", "video-qualification"],
@@ -105,8 +105,8 @@ pub async fn decide_video_application(
     tx.commit().await?;
     info!("Decided the video application of act {:?}", body.act_id);
 
-    // Only a decision is news; the mode decides whether clubs hear of status.
-    if settings.mode.tracks()
+    // Only a decision is news; club tracking decides whether clubs hear of it.
+    if settings.club_tracking
         && body.status != ApplicationStatus::Pending
         && status != body.status
         && let Some(mailer) = &mailer

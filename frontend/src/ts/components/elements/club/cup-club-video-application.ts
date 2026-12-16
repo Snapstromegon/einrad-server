@@ -4,6 +4,7 @@ import { failureText, unwrap } from "../../../api";
 import { client, type schemas } from "../../../apiClient";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import { clubMailto } from "../../../video-qualification";
 
 type View = schemas.VideoApplicationView;
 
@@ -35,9 +36,10 @@ const time = (iso: string) =>
 /**
  * The video qualification application of one act (#416): the form and
  * instructions, the video URL with an optional share password (asked only for
- * a Nextcloud share the event doesn't know), an optional completed PDF and,
- * in the tracking modes, the status with the club's history. Collapsed to one
- * line until opened. Shows nothing for an act that can't apply and has no
+ * a Nextcloud share the event doesn't know), an optional completed PDF (only
+ * for the upload submissions) and, with club tracking, the status with the
+ * club's history. When the club sends the application mail itself it gets a
+ * notice and a prepared mail link. Collapsed to one line until opened. Shows nothing for an act that can't apply and has no
  * application.
  */
 @customElement("cup-club-video-application")
@@ -87,6 +89,8 @@ export default class CupClubVideoApplication extends LitElement {
 
   @state() private view: View | null = null;
   @state() private asksForPassword = false;
+  /** The URL as typed, for the prepared mail. */
+  @state() private videoUrl = "";
   @state() private busy = false;
   @state() private error = "";
   @state() private saved = false;
@@ -104,6 +108,7 @@ export default class CupClubVideoApplication extends LitElement {
         client.getVideoApplication({ query: { act_id: this.actId } }),
       );
       this.asksForPassword = this.view.application?.asks_for_password ?? false;
+      this.videoUrl = this.view.application?.video_url ?? "";
     } catch (error) {
       this.error = failureText("Videoqualifikation nicht geladen", error);
     }
@@ -112,6 +117,7 @@ export default class CupClubVideoApplication extends LitElement {
   /** Asks the server whether the typed URL needs a password field. */
   private urlInput = (event: Event) => {
     const url = (event.target as HTMLInputElement).value.trim();
+    this.videoUrl = url;
     clearTimeout(this.hintTimer);
     this.hintTimer = window.setTimeout(async () => {
       try {
@@ -171,7 +177,7 @@ export default class CupClubVideoApplication extends LitElement {
         : nothing;
     }
     const application = view.application;
-    if (view.mode === "off" && !application) {
+    if (!view.enabled && !application) {
       return nothing;
     }
     if (!view.eligible && !application) {
@@ -308,9 +314,28 @@ export default class CupClubVideoApplication extends LitElement {
       : nothing;
   }
 
+  /** The club sends the mail itself: say so and prepare it. */
+  private renderMailNotice(view: View, uploads: boolean) {
+    if (view.submission === "upload_auto_mail") {
+      return nothing;
+    }
+    return html`<div class="banner warn" role="status">
+      <i class="material-icon">mail</i>
+      <div class="grow">
+        Die Mail mit dem Antrag schickst du selbst an die Verbandsvertreter.
+        Die App sendet sie nicht${
+          uploads ? ", auch wenn du das Formular hier hochlädst" : ""
+        }.
+        <a class="btn small" href=${clubMailto(view, this.videoUrl)}
+          ><i class="material-icon">mail</i> Mail vorbereiten</a
+        >
+      </div>
+    </div>`;
+  }
+
   private renderForm(view: View) {
     const application = view.application;
-    const tracks = view.mode !== "link_to_form";
+    const uploads = view.submission !== "club_mail";
     return html`<form @submit=${this.save}>
       <label class="field"
         ><span>Video-URL für den Veranstalter</span>
@@ -342,7 +367,7 @@ export default class CupClubVideoApplication extends LitElement {
           : nothing
       }
       ${
-        tracks
+        uploads
           ? html`<label class="field"
               ><span>Ausgefüllter Antrag als PDF (optional)</span>
               <input type="file" name="file" accept="application/pdf" />
@@ -359,13 +384,14 @@ export default class CupClubVideoApplication extends LitElement {
           : nothing
       }
       ${
-        tracks && application
+        view.club_tracking && application
           ? html`<p class="hint">
               Eine geänderte URL oder ein neues PDF setzt die Entscheidung
               zurück auf „In Prüfung“.
             </p>`
           : nothing
       }
+      ${this.renderMailNotice(view, uploads)}
       <div class="toolbar">
         <button class="btn primary" type="submit" ?disabled=${this.busy}>
           ${application ? "Speichern" : "Einreichen"}

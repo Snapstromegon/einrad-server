@@ -1,5 +1,6 @@
 use axum::{Extension, Json};
 use serde::Serialize;
+use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 use tracing::instrument;
 use utoipa::ToSchema;
@@ -9,7 +10,7 @@ use crate::{
     http_server::{
         ClientError, HttpError,
         extractor::auth::Granted,
-        routes::command::edit_video_qualification_settings::{Settings, VideoContact},
+        routes::command::edit_video_qualification_settings::{Scope, Settings, VideoContact},
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
@@ -21,6 +22,7 @@ use crate::{
 #[derive(Debug, Serialize, ToSchema)]
 pub struct NextcloudProfile {
     pub id: Uuid,
+    pub scope: Scope,
     pub name: String,
     pub instance_url: String,
     pub username: String,
@@ -30,6 +32,7 @@ pub struct NextcloudProfile {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VideoShareRoot {
     pub id: Uuid,
+    pub scope: Scope,
     pub instance_url: String,
     pub share_token: String,
     pub has_password: bool,
@@ -60,8 +63,34 @@ pub struct VideoQualificationSettings {
     pub share_roots: Vec<VideoShareRoot>,
 }
 
+/// The Nextcloud profiles and share roots of both scopes, without secrets
+/// (they are write-only), the system's after the event's.
+pub async fn load_nextcloud(
+    conn: &mut SqliteConnection,
+) -> sqlx::Result<(Vec<NextcloudProfile>, Vec<VideoShareRoot>)> {
+    let profiles = sqlx::query_as!(
+        NextcloudProfile,
+        r#"SELECT id as "id: Uuid", scope as "scope: Scope", name, instance_url, username
+        FROM nextcloud_profiles ORDER BY scope, name"#
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let roots = sqlx::query_as!(
+        VideoShareRoot,
+        r#"SELECT
+            id as "id: Uuid", scope as "scope: Scope", instance_url, share_token,
+            password IS NOT NULL as "has_password!: bool",
+            profile_id as "profile_id: Uuid", folder_path
+        FROM video_share_roots ORDER BY scope, instance_url, share_token"#
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok((profiles, roots))
+}
+
 /// The video qualification settings of the competition to edit, with the
-/// Nextcloud profiles and share roots (their secrets are write-only). Admin.
+/// Nextcloud profiles and share roots of the event and, read-only, of the
+/// system (their secrets are write-only). Admin.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
@@ -80,23 +109,7 @@ pub async fn get_video_qualification_settings(
     let db = db.get().await.clone();
     let mut tx = db.begin().await?;
     let loaded = load_settings(&mut tx).await?;
-    let nextcloud_profiles = sqlx::query_as!(
-        NextcloudProfile,
-        r#"SELECT id as "id: Uuid", name, instance_url, username
-        FROM nextcloud_profiles ORDER BY name"#
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    let share_roots = sqlx::query_as!(
-        VideoShareRoot,
-        r#"SELECT
-            id as "id: Uuid", instance_url, share_token,
-            password IS NOT NULL as "has_password!: bool",
-            profile_id as "profile_id: Uuid", folder_path
-        FROM video_share_roots ORDER BY instance_url, share_token"#
-    )
-    .fetch_all(&mut *tx)
-    .await?;
+    let (nextcloud_profiles, share_roots) = load_nextcloud(&mut tx).await?;
     let official_form_url = system_settings::get(&db).await?;
     let official_form_url = official_form_url.official_video_form_url();
     Ok(Json(VideoQualificationSettings {

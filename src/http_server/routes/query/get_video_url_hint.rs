@@ -17,7 +17,7 @@ pub struct GetVideoUrlHintQuery {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VideoUrlHint {
     /// Whether the club frontend shows the optional share password field:
-    /// only for a Nextcloud public share the event has no entry for. Which
+    /// only for a Nextcloud public share without a share root. Which
     /// entry matches is never said (share tokens are secret).
     pub asks_for_password: bool,
 }

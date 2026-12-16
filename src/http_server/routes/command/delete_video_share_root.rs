@@ -5,20 +5,25 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError, extractor::auth::Granted,
+        routes::command::edit_video_qualification_settings::Scope,
+    },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct DeleteVideoShareRootBody {
+    scope: Scope,
     id: Uuid,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeleteVideoShareRootResponse {}
 
-/// Deletes a public share root entry. Admin.
+/// Deletes a public share root entry. Event entries: admin; system entries:
+/// system admin.
 #[utoipa::path(
     post,
     tags=["command", "video-qualification"],
@@ -35,13 +40,18 @@ pub struct DeleteVideoShareRootResponse {}
 #[axum::debug_handler]
 pub async fn delete_video_share_root(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::ManageCompetition>,
+    granted: Granted<permit::ManageCompetition>,
     Json(body): Json<DeleteVideoShareRootBody>,
 ) -> Result<Json<DeleteVideoShareRootResponse>, HttpError> {
+    body.scope.ensure_may_edit(&granted)?;
     let db = db.get().await.clone();
-    let deleted = sqlx::query!("DELETE FROM video_share_roots WHERE id = ?", body.id)
-        .execute(&db)
-        .await?;
+    let deleted = sqlx::query!(
+        "DELETE FROM video_share_roots WHERE id = ? AND scope = ?",
+        body.id,
+        body.scope
+    )
+    .execute(&db)
+    .await?;
     if deleted.rows_affected() == 0 {
         return Err(HttpError::NotFound);
     }

@@ -10,10 +10,12 @@ type Profile = schemas.NextcloudProfile;
 type ShareRoot = schemas.VideoShareRoot;
 
 /**
- * Lists, adds, edits and deletes share roots: public Nextcloud shares with
- * their password, optionally mapped to a profile and its user folder for
- * shares that don't allow downloads. The password is write-only. Fires
- * `changed` after every save or delete so the owner can load the list again.
+ * Lists, adds, edits and deletes the share roots of one `scope` (the system's
+ * or the event's): public Nextcloud shares with their password, optionally
+ * mapped to a profile and its user folder for shares that don't allow
+ * downloads. The password is write-only. Fires `changed` after every save or
+ * delete so the owner can load the list again. With `readonly` it only lists,
+ * e.g. the system's share roots in an event.
  */
 @customElement("cup-video-share-roots")
 export default class CupVideoShareRoots extends LitElement {
@@ -51,50 +53,50 @@ export default class CupVideoShareRoots extends LitElement {
   @property({ attribute: false }) roots: ShareRoot[] = [];
   /** The profiles a share root can be mapped to. */
   @property({ attribute: false }) profiles: Profile[] = [];
+  @property() scope: ShareRoot["scope"] = "event";
+  @property({ type: Boolean }) readonly = false;
   @state() private editing: ShareRoot | null = null;
   @state() private busy = false;
   @state() private error = "";
 
   override render() {
-    const editing = this.editing;
-    const profileOptions = this.profiles.map(
-      (profile) =>
-        html`<option
-          value=${profile.id}
-          ?selected=${editing?.profile_id === profile.id}
-        >
-          ${profile.name}
-        </option>`,
-    );
     const rows = this.roots.map((root) => {
       const profile = this.profiles.find((p) => p.id === root.profile_id);
       return html`<div class="row">
         <code>${root.instance_url}/s/${root.share_token}</code>
         ${root.has_password ? "mit Passwort" : "ohne Passwort"}
         ${profile ? html`→ ${profile.name}: ${root.folder_path}` : nothing}
-        <button
-          class="btn"
-          data-id=${root.id}
-          ?disabled=${this.busy}
-          @click=${this.edit}
-        >
-          Bearbeiten
-        </button>
-        <button
-          class="btn danger"
-          data-id=${root.id}
-          ?disabled=${this.busy}
-          @click=${this.delete}
-        >
-          Löschen
-        </button>
+        ${
+          this.readonly
+            ? nothing
+            : html`<button
+                  class="btn"
+                  data-id=${root.id}
+                  ?disabled=${this.busy}
+                  @click=${this.edit}
+                >
+                  Bearbeiten
+                </button>
+                <button
+                  class="btn danger"
+                  data-id=${root.id}
+                  ?disabled=${this.busy}
+                  @click=${this.delete}
+                >
+                  Löschen
+                </button>`
+        }
       </div>`;
     });
     return html`<section>
-      <h3>Freigaben (Share-Roots)</h3>
+      <h3>${this.scope === "system" ? "Freigaben (Share-Roots, System)" : "Freigaben (Share-Roots)"}</h3>
       <p class="muted">
         Öffentliche Freigaben mit ihrem Passwort. Erlaubt eine Freigabe keine
-        Downloads, ordne sie einem Profil und dessen Benutzerordner zu.
+        Downloads, ordne sie einem Profil und dessen Benutzerordner zu.${
+          this.readonly
+            ? " Diese Freigaben pflegt der Systemadmin für alle Veranstaltungen."
+            : ""
+        }
       </p>
       ${
         this.error
@@ -102,7 +104,22 @@ export default class CupVideoShareRoots extends LitElement {
           : nothing
       }
       ${rows}
-      <form @submit=${this.save}>
+      ${this.readonly ? nothing : this.renderForm()}
+    </section>`;
+  }
+
+  private renderForm() {
+    const editing = this.editing;
+    const profileOptions = this.profiles.map(
+      (profile) =>
+        html`<option
+          value=${profile.id}
+          ?selected=${editing?.profile_id === profile.id}
+        >
+          ${profile.scope === "system" ? `${profile.name} (System)` : profile.name}
+        </option>`,
+    );
+    return html`<form @submit=${this.save}>
         <h4>${editing ? "Freigabe bearbeiten" : "Freigabe hinzufügen"}</h4>
         <input class="inline" name="instance_url" type="url" placeholder="https://cloud.example.org" aria-label="Nextcloud-URL" required .value=${editing?.instance_url ?? ""} />
         <input class="inline" name="share_token" placeholder="Token der Freigabe" aria-label="Token der Freigabe" required .value=${editing?.share_token ?? ""} />
@@ -128,8 +145,7 @@ export default class CupVideoShareRoots extends LitElement {
               </button>`
             : nothing
         }
-      </form>
-    </section>`;
+      </form>`;
   }
 
   /** Runs `change`; on success tells the owner the share roots changed. */
@@ -153,6 +169,7 @@ export default class CupVideoShareRoots extends LitElement {
     const form = event.target as HTMLFormElement;
     const data = new FormData(form);
     const body = {
+      scope: this.scope,
       id: this.editing?.id ?? null,
       instance_url: text(data, "instance_url"),
       share_token: text(data, "share_token"),
@@ -183,7 +200,7 @@ export default class CupVideoShareRoots extends LitElement {
   private delete = (event: Event) => {
     const id = (event.currentTarget as HTMLElement).dataset.id ?? "";
     return this.run("Freigabe nicht gelöscht", () =>
-      unwrap(client.deleteVideoShareRoot({ body: { id } })),
+      unwrap(client.deleteVideoShareRoot({ body: { scope: this.scope, id } })),
     );
   };
 }

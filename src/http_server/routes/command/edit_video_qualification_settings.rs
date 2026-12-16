@@ -7,43 +7,64 @@ use uuid::Uuid;
 use crate::{
     act_type::ActType,
     federation_representatives::{self, Representative, contact_errors},
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError,
+        extractor::auth::{Auth, Granted},
+    },
     reloadable_sqlite::{ReloadableSqlite, begin_write},
-    roles::permit,
+    roles::{Permission, permit},
     utils::is_http_url,
 };
 
-/// What clubs can do; each mode adds to the one before (`on_without_rep_mail`
-/// is `on` minus mail to the federation representatives).
+/// How clubs submit their application (ADR 0031).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema, Default,
 )]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
-pub enum Mode {
+pub enum Submission {
+    /// The club enters the video URL and sends the application mail itself.
+    ClubMail,
+    /// The club also uploads the completed PDF, and still sends the mail itself.
+    UploadClubMail,
+    /// The club uploads the PDF; the app mails the representatives and the
+    /// event contacts.
     #[default]
-    Off,
-    LinkToForm,
-    LinkTracking,
-    On,
-    OnWithoutRepMail,
+    UploadAutoMail,
 }
 
-impl Mode {
-    /// Whether clubs get a status, an optional PDF and a history (everything
-    /// above `link_to_form`).
-    pub fn tracks(self) -> bool {
-        matches!(self, Self::LinkTracking | Self::On | Self::OnWithoutRepMail)
+impl Submission {
+    /// Whether the club uploads the completed PDF in the app.
+    pub fn uploads(self) -> bool {
+        self != Self::ClubMail
     }
 
-    /// Whether the event contacts get a mail per submission.
-    pub fn mails_event(self) -> bool {
-        self.tracks()
+    /// Whether the app sends the application mail (and the receipt), else
+    /// the club does.
+    pub fn app_sends_mail(self) -> bool {
+        self == Self::UploadAutoMail
     }
+}
 
-    /// Whether the representatives get the application mail: only in `on`.
-    pub fn mails_representatives(self) -> bool {
-        self == Self::On
+/// Whose entries a Nextcloud profile or share root is: the system admins keep
+/// the system ones for all events, an event keeps its own (ADR 0030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum Scope {
+    System,
+    Event,
+}
+
+impl Scope {
+    /// The system's entries need the system admin, the event's the organizer.
+    pub fn ensure_may_edit(self, auth: &Auth) -> Result<(), HttpError> {
+        if self == Self::System && !auth.can(Permission::ManageSystem) {
+            return Err(HttpError::ForbiddenMessage(
+                "Das darf nur der Systemadmin.".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -73,7 +94,11 @@ pub struct VideoContact {
 /// The editable settings, as the admin UI sends and gets them.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Settings {
-    pub mode: Mode,
+    /// Switched off, clubs can't apply (existing applications stay).
+    pub enabled: bool,
+    pub submission: Submission,
+    /// Whether clubs see the status and history and get decision mails.
+    pub club_tracking: bool,
     pub form_source: Option<FormSource>,
     /// Used with the source `custom`.
     pub form_url: Option<String>,
@@ -134,12 +159,13 @@ fn normalize(s: &mut Settings) {
     s.eligible_act_types.retain(|t| seen.insert(*t));
 }
 
-/// The problems that stop a save. Never falls back to another source: a mode
-/// that shows the form needs one that is usable as chosen.
+/// The problems that stop a save. Never falls back to another source: an
+/// enabled video qualification shows the form and needs one that is usable as
+/// chosen.
 fn validate(s: &Settings, has_pdf: bool) -> Vec<String> {
     let mut errors = vec![];
     match s.form_source {
-        None if s.mode != Mode::Off => errors.push(
+        None if s.enabled => errors.push(
             "Wähle eine Quelle für das Antragsformular, bevor du die Videoqualifikation einschaltest."
                 .into(),
         ),
@@ -172,11 +198,11 @@ pub struct EditVideoQualificationSettingsBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EditVideoQualificationSettingsResponse {}
 
-/// Saves the competition's video qualification settings: mode, form source,
-/// instructions, event contacts, federation representatives and the groups
+/// Saves the competition's video qualification settings: enabled, submission,
+/// club tracking, form source, instructions, event contacts, federation representatives and the groups
 /// used, eligible act types and deadline.
-/// Every mode but `off` needs a usable form source; nothing falls back to
-/// another one. A mode change keeps existing applications and media. Admin.
+/// Enabled needs a usable form source; nothing falls back to another one.
+/// Disabling keeps existing applications and media. Admin.
 #[utoipa::path(
     post,
     tags=["command", "video-qualification"],
@@ -224,10 +250,12 @@ pub async fn edit_video_qualification_settings(
         .map_err(|_| HttpError::InternalServerError)?;
     sqlx::query!(
         "UPDATE video_qualification_settings SET
-            mode = ?, form_source = ?, form_url = ?, instructions = ?,
-            eligible_act_types = ?, deadline = ?
+            enabled = ?, submission = ?, club_tracking = ?, form_source = ?, form_url = ?,
+            instructions = ?, eligible_act_types = ?, deadline = ?
         WHERE id = 1",
-        settings.mode,
+        settings.enabled,
+        settings.submission,
+        settings.club_tracking,
         settings.form_source,
         settings.form_url,
         settings.instructions,
@@ -276,6 +304,15 @@ pub async fn edit_video_qualification_settings(
         .await?;
     }
     tx.commit().await?;
-    info!("Video qualification mode is now {:?}", settings.mode);
+    info!(
+        "Video qualification is now {} ({:?}, club tracking {})",
+        if settings.enabled {
+            "enabled"
+        } else {
+            "disabled"
+        },
+        settings.submission,
+        settings.club_tracking
+    );
     Ok(Json(EditVideoQualificationSettingsResponse {}))
 }

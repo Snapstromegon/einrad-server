@@ -82,7 +82,8 @@ async fn a_video_share_password_does_not_reach_the_logs() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let admin = app.create_admin().await;
     let settings = json!({
-        "mode": "link_to_form", "form_source": "bundled", "form_url": null,
+        "enabled": true, "submission": "club_mail", "club_tracking": false,
+        "form_source": "bundled", "form_url": null,
         "instructions": "", "event_contacts": [], "federation_representatives": [],
         "federation_representative_groups": [],
         "eligible_act_types": ["single"], "deadline": null,

@@ -22,7 +22,7 @@ use crate::{
     http_server::{
         HttpError,
         routes::command::edit_video_qualification_settings::{
-            FormSource, Mode, Settings, VideoContact, default_deadline,
+            FormSource, Settings, Submission, VideoContact, default_deadline,
         },
     },
     ids::ActId,
@@ -87,11 +87,11 @@ pub fn classify_change(
 /// for a share password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoUrlKind {
-    /// An authenticated WebDAV URL of an event Nextcloud profile.
+    /// An authenticated WebDAV URL of a Nextcloud profile (system or event).
     MatchedProfile,
-    /// A public share of an event-configured share root (its password is used).
+    /// A public share of a configured share root, system or event (its password is used).
     MatchedShareRoot,
-    /// A Nextcloud public share the event knows nothing about: the club may
+    /// A Nextcloud public share without a share root: the club may
     /// give the password.
     UnmatchedNextcloudShare,
     /// Any other link: nothing to ask.
@@ -137,7 +137,7 @@ fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
     .map(|instance| (instance, token.to_string()))
 }
 
-/// Classifies a video URL against the event's Nextcloud profiles (instance
+/// Classifies a video URL against the Nextcloud profiles (instance
 /// URLs) and share roots (instance URL, token).
 pub fn classify_video_url(
     video_url: &str,
@@ -177,25 +177,21 @@ pub fn classify_video_url(
 }
 
 /// The addresses that get the application mail of a submission, each in a
-/// message of its own: the event contacts, and in `on` the representatives
-/// too. Repeats across the lists are dropped.
+/// message of its own: the event contacts and the representatives, but only
+/// where the app sends the mail (else the club does). Repeats across the
+/// lists are dropped.
 pub fn application_recipients(
-    mode: Mode,
+    submission: Submission,
     event: &[String],
     representatives: &[String],
 ) -> Vec<String> {
-    if !mode.mails_event() {
+    if !submission.app_sends_mail() {
         return vec![];
     }
-    let reps = if mode.mails_representatives() {
-        representatives
-    } else {
-        &[]
-    };
     let mut seen = std::collections::HashSet::new();
     event
         .iter()
-        .chain(reps)
+        .chain(representatives)
         .filter(|mail| seen.insert(mail.to_lowercase()))
         .cloned()
         .collect()
@@ -265,7 +261,9 @@ fn parse_list<T: serde::de::DeserializeOwned>(json: &str) -> Result<Vec<T>, Http
 pub async fn load_settings(conn: &mut SqliteConnection) -> Result<LoadedSettings, HttpError> {
     let row = sqlx::query!(
         r#"SELECT
-            mode as "mode: Mode",
+            enabled as "enabled: bool",
+            submission as "submission: Submission",
+            club_tracking as "club_tracking: bool",
             form_source as "form_source: FormSource",
             form_url,
             form_pdf,
@@ -334,7 +332,9 @@ pub async fn load_settings(conn: &mut SqliteConnection) -> Result<LoadedSettings
     });
     Ok(LoadedSettings {
         settings: Settings {
-            mode: row.mode,
+            enabled: row.enabled,
+            submission: row.submission,
+            club_tracking: row.club_tracking,
             form_source: row.form_source,
             form_url: row.form_url,
             instructions: row.instructions,
@@ -351,7 +351,7 @@ pub async fn load_settings(conn: &mut SqliteConnection) -> Result<LoadedSettings
     })
 }
 
-/// How the event's Nextcloud profiles and share roots see a video URL.
+/// How the Nextcloud profiles and share roots, system and event, see a video URL.
 pub async fn classify_url(
     conn: &mut SqliteConnection,
     url: &str,
@@ -366,12 +366,16 @@ pub async fn classify_url(
     Ok(classify_video_url(url, &profiles, &roots))
 }
 
-/// An act as the application sees it.
+/// An act as the application sees it, and the mail the club prepares.
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ActInfo {
+    /// Empty while the act has no title.
     pub name: String,
     pub act_type: ActType,
     /// The clubs of the act's riders and its owner club.
     pub clubs: String,
+    /// The act's riders, "Firstname Lastname".
+    pub riders: Vec<String>,
 }
 
 pub async fn load_act(conn: &mut SqliteConnection, act_id: ActId) -> Result<ActInfo, HttpError> {
@@ -390,10 +394,19 @@ pub async fn load_act(conn: &mut SqliteConnection, act_id: ActId) -> Result<ActI
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(HttpError::NotFound)?;
+    let riders = sqlx::query_scalar(
+        "SELECT rider.firstname || ' ' || rider.lastname FROM act_participants
+        JOIN rider ON rider.id = act_participants.rider_id
+        WHERE act_participants.act_id = ? ORDER BY rider.lastname, rider.firstname",
+    )
+    .bind(act_id)
+    .fetch_all(&mut *conn)
+    .await?;
     Ok(ActInfo {
         name,
         act_type,
         clubs: clubs.unwrap_or_default(),
+        riders,
     })
 }
 
@@ -452,14 +465,15 @@ pub struct ApplicationView {
     pub has_password: bool,
     /// Whether the club may give a password for this URL.
     pub asks_for_password: bool,
-    /// Only when the mode tracks applications.
+    /// Only with club tracking.
     pub status: Option<ApplicationStatus>,
     pub public_note: String,
+    /// Only where the club uploads PDFs.
     pub has_pdf: bool,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub submitted_at: OffsetDateTime,
-    /// Only when the mode tracks applications.
+    /// Only with club tracking.
     pub history: Vec<HistoryEntry>,
 }
 
@@ -475,10 +489,12 @@ pub struct FormLink {
 /// Nextcloud profiles or share roots, no passwords.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VideoApplicationView {
-    pub mode: Mode,
+    pub enabled: bool,
+    pub submission: Submission,
+    pub club_tracking: bool,
     /// The act's type may apply.
     pub eligible: bool,
-    /// The club can save now: the mode takes applications, the act is
+    /// The club can save now: the video qualification is enabled, the act is
     /// eligible and the deadline hasn't passed.
     pub can_edit: bool,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -490,13 +506,15 @@ pub struct VideoApplicationView {
     /// The event's own representatives and the members of its groups.
     pub federation_representatives: Vec<Representative>,
     pub form: Option<FormLink>,
+    /// The act, for the mail a club sends itself.
+    pub act: ActInfo,
     pub application: Option<ApplicationView>,
 }
 
-/// The form the clubs get, in every mode but `off`; never replaced by another.
+/// The form the clubs get while enabled; never replaced by another.
 fn form_link(loaded: &LoadedSettings, official_form_url: &str) -> Option<FormLink> {
     let settings = &loaded.settings;
-    if settings.mode == Mode::Off {
+    if !settings.enabled {
         return None;
     }
     let (kind, url) = match settings.form_source? {
@@ -542,14 +560,14 @@ pub async fn build_view(
     let application = match row {
         None => None,
         Some((id, video_url, has_password, status, public_note, has_pdf, submitted_at)) => {
-            let tracks = settings.mode.tracks();
+            let tracks = settings.club_tracking;
             Some(ApplicationView {
                 asks_for_password: classify_url(conn, &video_url).await?.asks_for_password(),
                 video_url,
                 has_password,
                 status: tracks.then_some(status),
                 public_note: if tracks { public_note } else { String::new() },
-                has_pdf: tracks && has_pdf,
+                has_pdf: settings.submission.uploads() && has_pdf,
                 submitted_at,
                 history: if tracks {
                     load_history(conn, id).await?
@@ -560,14 +578,17 @@ pub async fn build_view(
         }
     };
     Ok(VideoApplicationView {
-        mode: settings.mode,
+        enabled: settings.enabled,
+        submission: settings.submission,
+        club_tracking: settings.club_tracking,
         eligible,
-        can_edit: settings.mode != Mode::Off && eligible && !loaded.deadline_passed(now),
+        can_edit: settings.enabled && eligible && !loaded.deadline_passed(now),
         deadline: loaded.deadline(),
         instructions: settings.instructions.clone(),
         event_contacts: loaded.event_contacts(),
         federation_representatives: loaded.representatives(),
         form: form_link(&loaded, official_form_url.official_video_form_url()),
+        act,
         application,
     })
 }
@@ -601,8 +622,8 @@ pub struct MailContext<'a> {
 }
 
 /// Sends the application mail (or with `is_update` the marked password
-/// update) to the event contacts, and in mode `on` the representatives, each
-/// recipient in a message of its own. A failing mail is logged and doesn't
+/// update) to the event contacts and the representatives where the app sends
+/// it, each recipient in a message of its own. A failing mail is logged and doesn't
 /// fail the request: the application is saved.
 pub async fn send_application_mails(
     mailer: &Mailer,
@@ -635,7 +656,7 @@ pub async fn send_application_mails(
         context.act.name
     );
     for to in application_recipients(
-        loaded.settings.mode,
+        loaded.settings.submission,
         &loaded
             .event_contacts()
             .into_iter()
@@ -830,14 +851,15 @@ mod tests {
     }
 
     #[test]
-    fn representatives_get_mail_only_in_on() {
+    fn only_the_automatic_submission_mails_event_and_representatives() {
         let event = vec!["e@example.org".to_string()];
         let reps = vec!["r@example.org".to_string(), "E@example.org".to_string()];
-        let to = |mode| application_recipients(mode, &event, &reps);
-        assert_eq!(to(Mode::On), ["e@example.org", "r@example.org"]);
-        assert_eq!(to(Mode::OnWithoutRepMail), ["e@example.org"]);
-        assert_eq!(to(Mode::LinkTracking), ["e@example.org"]);
-        assert!(to(Mode::LinkToForm).is_empty());
-        assert!(to(Mode::Off).is_empty());
+        let to = |submission| application_recipients(submission, &event, &reps);
+        assert_eq!(
+            to(Submission::UploadAutoMail),
+            ["e@example.org", "r@example.org"]
+        );
+        assert!(to(Submission::UploadClubMail).is_empty());
+        assert!(to(Submission::ClubMail).is_empty());
     }
 }

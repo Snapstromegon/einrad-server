@@ -9,10 +9,7 @@ use uuid::Uuid;
 use crate::{
     competition::Competition,
     groups::ensure_act_access,
-    http_server::{
-        ClientError, HttpError, HttpServerOptions, extractor::auth::Auth,
-        routes::command::edit_video_qualification_settings::Mode,
-    },
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Auth},
     ids::ActId,
     mailer::Mailer,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
@@ -33,10 +30,10 @@ pub struct SaveVideoApplicationBody {
     #[allow(dead_code)]
     pub video_url: String,
     /// Optional share password, write-only; kept only for a Nextcloud public
-    /// share the event has no entry for, ignored otherwise.
+    /// share without a share root, ignored otherwise.
     #[allow(dead_code)]
     pub share_password: Option<String>,
-    /// The completed official application as PDF (not in `link_to_form`).
+    /// The completed official application as PDF (only in the upload submissions).
     #[allow(dead_code)]
     #[schema(value_type = Option<String>, format = Binary)]
     pub file: Option<Vec<u8>>,
@@ -55,10 +52,11 @@ type Existing = (
 /// per-act share password and an optional completed PDF. Creates the
 /// application or changes it; a changed URL or a new PDF resets the decision
 /// to pending, a new password alone doesn't. Only for clubs with access to an
-/// eligible act, while the mode takes applications and before the deadline.
-/// Event contacts (and in mode `on` the representatives) get a mail per
-/// submission; the submitter gets a receipt at their verified address. A mail
-/// that fails to send doesn't fail the save.
+/// eligible act, while the video qualification is enabled and before the
+/// deadline. Where the app sends the application mail, the event contacts and
+/// the representatives get one per submission and the submitter a receipt at
+/// their verified address; the club sends it itself otherwise. A mail that
+/// fails to send doesn't fail the save.
 #[utoipa::path(
     post,
     tags=["command", "video-qualification"],
@@ -129,7 +127,7 @@ pub async fn save_video_application(
     let loaded = load_settings(&mut tx).await?;
     let settings = &loaded.settings;
     let now = OffsetDateTime::now_utc();
-    if settings.mode == Mode::Off {
+    if !settings.enabled {
         return Err(HttpError::ForbiddenMessage(
             "Die Videoqualifikation ist für diese Veranstaltung nicht freigeschaltet.".into(),
         ));
@@ -145,9 +143,9 @@ pub async fn save_video_application(
             "Die Frist für Videoqualifikationen ist abgelaufen.".into(),
         ));
     }
-    if pdf.is_some() && !settings.mode.tracks() {
+    if pdf.is_some() && !settings.submission.uploads() {
         return Err(HttpError::ForbiddenMessage(
-            "In diesem Modus kann kein PDF hochgeladen werden.".into(),
+            "Bei dieser Einreichung kann kein PDF hochgeladen werden.".into(),
         ));
     }
     // A password only for a share the event doesn't know: the server decides,
@@ -281,7 +279,7 @@ pub async fn save_video_application(
     info!("Saved the video application of act {act_id:?} ({kind})");
 
     // Without SMTP the application is saved and nobody is mailed (ADR 0033).
-    if let Some(mailer) = mailer.filter(|_| settings.mode.tracks()) {
+    if let Some(mailer) = mailer.filter(|_| settings.submission.app_sends_mail()) {
         let pdf = match (&file, change) {
             (Some(name), Change::New | Change::Resubmit) if is_pdf_name(name) => {
                 tokio::fs::read(options.data_path.join(APPLICATIONS_DIR).join(name))

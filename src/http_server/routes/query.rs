@@ -19,7 +19,7 @@ mod get_system_settings;
 mod get_system_status;
 mod get_video_application;
 mod get_video_application_pdf;
-mod get_video_qualification_settings;
+pub mod get_video_qualification_settings;
 mod get_video_url_hint;
 mod juryplan;
 mod list_acts;

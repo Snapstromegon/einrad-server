@@ -144,8 +144,14 @@ A mail the organizer team writes once and sends to selected clubs, each club get
 _Avoid_: Newsletter, Massenmail, Serienbrief
 
 **Video qualification** (Videoqualifikation):
-The application of a club's act to qualify with a video instead of a competition result. Each competition has a **Video qualification mode**: `off` (default), `link_to_form`, `link_tracking`, `on` or `on_without_rep_mail`, each adding to the one before; changing it never deletes applications or media. Except in `off`, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, the event's contacts (while there are none, the event's own contact address stands in) and the **Federation representatives**, own ones and **Representative groups**, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder). The passwords are write-only. (ADR 0030)
+The application of a club's act to qualify with a video instead of a competition result. Each competition switches it on or off (default off) and chooses a **Submission** (how clubs hand it in) and whether clubs track their application (**Club tracking**); switching it off never deletes applications or media. While it is on, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, the event's contacts (while there are none, the event's own contact address stands in) and the **Federation representatives**, own ones and **Representative groups**, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder), kept by the system admins for all events or by the event itself; whether the server downloads videos at all is a system setting. The passwords are write-only. (ADR 0030)
 _Avoid_: Video application (for the setting)
+
+**Submission** (Einreichung):
+How clubs hand in a video qualification: `club_mail` (the club enters the video URL and sends the application mail itself), `upload_club_mail` (it also uploads the completed PDF, still sending the mail itself) or `upload_auto_mail` (the app mails the application to the **Federation representatives** and the event contacts). Where the club sends the mail, the app prepares a mail link for it.
+
+**Club tracking** (Verfolgung für Vereine):
+Whether clubs see the status and history of their **Video qualification application** and get a mail on a decision. Admins record decisions either way.
 
 **Federation representative** (Verbandsvertreter/in):
 One of the people of a federation who decide on video qualifications, with a label such as the federation they belong to; clubs see their names and addresses, and the workflow mails them.
@@ -155,11 +161,11 @@ _Avoid_: State representative, Landesvertreter, Representative (alone), Club rep
 A named set of **Federation representatives** kept by the system admins for all events, e.g. "Deutschland"; a person can be in several. An event's video qualification uses groups as they stand.
 _Avoid_: Vertreterliste
 **Video qualification application** (Antrag auf Videoqualifikation):
-A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in tracking modes an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Federation representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
+A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in the upload submissions an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Federation representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
 _Avoid_: Video qualification (for one act's application)
 
 **Share password**:
-The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share the event has no **Share root** for. Stored in clear text for now, write-only, mailed only to the event contacts and (mode `on`) the **Federation representatives**. (ADR 0031)
+The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share without a **Share root** (system or event). Stored in clear text for now, write-only, mailed only to the event contacts and the **Federation representatives**, and only where the app sends the application mail (**Submission** `upload_auto_mail`). (ADR 0031)
 
 **Rider** (FahrerIn):
 A person of a club who rides in acts.

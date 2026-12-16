@@ -50,7 +50,7 @@ pub struct VideoApplicationList {
 }
 
 /// Every video qualification application, oldest first, for the review.
-/// Available in every mode and after the deadline. Admin.
+/// Available whether the video qualification is enabled or not, and after the deadline. Admin.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
