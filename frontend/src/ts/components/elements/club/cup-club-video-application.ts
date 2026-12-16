@@ -313,14 +313,18 @@ export default class CupClubVideoApplication extends LitElement {
     const tracks = view.mode !== "link_to_form";
     return html`<form @submit=${this.save}>
       <label class="field"
-        ><span>Video-URL</span>
+        ><span>Video-URL für den Veranstalter</span>
         <input
           type="url"
           name="video_url"
           required
+          aria-describedby="video-url-hint"
           .value=${application?.video_url ?? ""}
           @input=${this.urlInput}
       /></label>
+      <p class="hint" id="video-url-hint">
+        Ersetzt nicht den Eintrag im Antragsformular: Die URL dort auch angeben.
+      </p>
       ${
         this.asksForPassword
           ? html`<label class="field"
