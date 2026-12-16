@@ -100,15 +100,70 @@ async fn view(app: &TestApp, cookie: &str, act: &str) -> TestResponse {
     .await
 }
 
-async fn decide(app: &TestApp, admin: &str, act: &str, status: &str, note: &str) {
-    let response = app
-        .post(
-            "/api/command/decide_video_application",
-            json!({ "act_id": act, "status": status, "public_note": note }),
-            Some(admin),
-        )
+/// The admin list's entry for `act`.
+async fn listed(app: &TestApp, admin: &str, act: &str) -> Value {
+    let list = app
+        .get("/api/query/list_video_applications", Some(admin))
         .await;
+    list.body["applications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["act_id"] == act)
+        .unwrap()
+        .clone()
+}
+
+async fn review(
+    app: &TestApp,
+    admin: &str,
+    act: &str,
+    status: &str,
+    note: &str,
+    url: &str,
+) -> TestResponse {
+    app.post(
+        "/api/command/decide_video_application",
+        json!({ "act_id": act, "status": status, "public_note": note, "video_url": url }),
+        Some(admin),
+    )
+    .await
+}
+
+/// Decides with the stored video URL unchanged.
+async fn decide(app: &TestApp, admin: &str, act: &str, status: &str, note: &str) {
+    let url = listed(app, admin, act).await["video_url"].clone();
+    let response = review(app, admin, act, status, note, url.as_str().unwrap()).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+#[tokio::test]
+async fn admins_correct_the_video_url_without_touching_the_decision() {
+    let app = TestApp::with_mailpit(common::in_memory_migrated().await).await;
+    let (admin, club, act) = setup(&app, AUTO_MAIL).await;
+    let saved = save(&app, &club, &act, SHARE, Some("geheim-pw"), PDF).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    decide(&app, &admin, &act, "confirmed", "Passt.").await;
+
+    let bad = review(&app, &admin, &act, "confirmed", "Passt.", "kein link").await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+
+    // A typo fixed: the status stays, the old share's password goes.
+    let fixed = "https://cloud.example.org/s/Richtig";
+    let response = review(&app, &admin, &act, "confirmed", "Passt.", fixed).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let entry = listed(&app, &admin, &act).await;
+    assert_eq!(entry["video_url"], fixed);
+    assert_eq!(entry["status"], "confirmed");
+    assert_eq!(entry["has_password"], false);
+    let last = entry["history"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "url_corrected");
+    assert_eq!(last["video_url"], fixed);
+
+    // The club sees the corrected URL.
+    let body = view(&app, &club, &act).await.body;
+    assert_eq!(body["application"]["video_url"], fixed);
+    assert_eq!(body["application"]["status"], "confirmed");
 }
 
 #[tokio::test]

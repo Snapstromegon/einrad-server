@@ -12,6 +12,7 @@ use crate::{
     mailer::Mailer,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
+    utils::is_http_url,
     video_applications::{
         ApplicationStatus, load_act, load_settings, send_status, verified_contact,
     },
@@ -24,13 +25,16 @@ pub struct DecideVideoApplicationBody {
     status: ApplicationStatus,
     /// Shown to the club; may be empty.
     public_note: String,
+    /// The video URL, corrected by the admin if needed.
+    video_url: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DecideVideoApplicationResponse {}
 
 /// Records the freestyle representatives' decision on an application: the
-/// status and an optional public note, kept in the history. The system does
+/// status and an optional public note, kept in the history. Also corrects the
+/// video URL: the status stays, the old share's password goes. The system does
 /// not decide eligibility. Available whether the video qualification is enabled
 /// or not, and after the deadline. A confirmed or denied decision is mailed to
 /// the user who submitted the application (verified address only, no PDF, no
@@ -56,6 +60,12 @@ pub async fn decide_video_application(
     Json(body): Json<DecideVideoApplicationBody>,
 ) -> Result<Json<DecideVideoApplicationResponse>, HttpError> {
     let note = body.public_note.trim().to_string();
+    let url = body.video_url.trim().to_string();
+    if !is_http_url(&url) {
+        return Err(HttpError::BadRequestMessage(
+            "Gib die http(s)-URL des Videos an.".into(),
+        ));
+    }
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
     let row: Option<(Uuid, ApplicationStatus, String, String, bool, Option<Uuid>)> =
@@ -68,33 +78,48 @@ pub async fn decide_video_application(
         .await?;
     let (id, status, old_note, video_url, has_pdf, submitted_by) =
         row.ok_or(HttpError::NotFound)?;
-    if status == body.status && old_note == note {
+    let corrected = url != video_url;
+    let decided = status != body.status || old_note != note;
+    if !corrected && !decided {
         return Ok(Json(DecideVideoApplicationResponse {}));
     }
+    let now = OffsetDateTime::now_utc();
+    // A password belongs to its share: a corrected URL drops it.
     sqlx::query(
-        "UPDATE video_applications SET status = ?, public_note = ?, updated_at = ? WHERE id = ?",
+        "UPDATE video_applications SET status = ?, public_note = ?, video_url = ?,
+            share_password = CASE WHEN video_url = ? THEN share_password END,
+            updated_at = ?
+        WHERE id = ?",
     )
     .bind(body.status)
     .bind(&note)
-    .bind(OffsetDateTime::now_utc())
+    .bind(&url)
+    .bind(&url)
+    .bind(now)
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO video_application_history
-            (id, application_id, at, kind, status, public_note, video_url, has_pdf, user_id)
-        VALUES (?, ?, ?, 'decided', ?, ?, ?, ?, ?)",
-    )
-    .bind(Uuid::now_v7())
-    .bind(id)
-    .bind(OffsetDateTime::now_utc())
-    .bind(body.status)
-    .bind(&note)
-    .bind(&video_url)
-    .bind(has_pdf)
-    .bind(granted.user_id)
-    .execute(&mut *tx)
-    .await?;
+    for kind in [(corrected, "url_corrected"), (decided, "decided")]
+        .into_iter()
+        .filter_map(|(happened, kind)| happened.then_some(kind))
+    {
+        sqlx::query(
+            "INSERT INTO video_application_history
+                (id, application_id, at, kind, status, public_note, video_url, has_pdf, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(id)
+        .bind(now)
+        .bind(kind)
+        .bind(body.status)
+        .bind(&note)
+        .bind(&url)
+        .bind(has_pdf)
+        .bind(granted.user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let settings = load_settings(&mut tx).await?.settings;
     let act = load_act(&mut tx, body.act_id).await?;
     let event_name = Competition::event_name(&mut *tx).await?;

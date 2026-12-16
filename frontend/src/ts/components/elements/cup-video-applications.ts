@@ -19,6 +19,7 @@ const KIND: Record<string, string> = {
   submitted: "Eingereicht",
   resubmitted: "Erneut eingereicht",
   password_updated: "Passwort nachgereicht",
+  url_corrected: "URL korrigiert",
   decided: "Entscheidung",
 };
 
@@ -124,6 +125,7 @@ export default class CupVideoApplications extends LitElement {
             act_id: form.dataset.actId ?? "",
             status: text("status") as Application["status"],
             public_note: text("public_note"),
+            video_url: text("video_url"),
           },
         }),
       ),
@@ -222,6 +224,16 @@ export default class CupVideoApplications extends LitElement {
         }
       </p>
       <form data-act-id=${a.act_id} @submit=${this.decide}>
+        <input
+          class="inline"
+          type="url"
+          name="video_url"
+          size="40"
+          required
+          aria-label="Video-URL"
+          title="Korrigieren, falls der Verein sich vertippt hat; ein Passwort der alten Freigabe entfällt."
+          .value=${a.video_url}
+        />
         <select name="status">
           ${options}
         </select>
@@ -234,7 +246,7 @@ export default class CupVideoApplications extends LitElement {
           .value=${a.public_note}
         />
         <button class="btn primary" type="submit" ?disabled=${this.busy}>
-          Entscheidung speichern
+          Speichern
         </button>
       </form>
       <p class="muted">Verlauf: ${history}</p>

@@ -24,6 +24,7 @@ const KIND: Record<string, string> = {
   submitted: "Eingereicht",
   resubmitted: "Erneut eingereicht",
   password_updated: "Passwort nachgereicht",
+  url_corrected: "URL korrigiert",
   decided: "Entscheidung",
 };
 
@@ -64,6 +65,18 @@ export default class CupClubVideoApplication extends LitElement {
         align-items: center;
         gap: 0.5rem;
         margin-bottom: 0.375rem;
+      }
+
+      /* The banner keeps line breaks for messages; this text is markup. */
+      .mail-notice {
+        white-space: normal;
+      }
+
+      .mail-notice > .grow {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
       }
 
       form {
@@ -319,13 +332,15 @@ export default class CupClubVideoApplication extends LitElement {
     if (view.submission === "upload_auto_mail") {
       return nothing;
     }
-    return html`<div class="banner warn" role="status">
+    return html`<div class="banner warn mail-notice" role="status">
       <i class="material-icon">mail</i>
       <div class="grow">
-        Die Mail mit dem Antrag schickst du selbst an die Verbandsvertreter.
-        Die App sendet sie nicht${
-          uploads ? ", auch wenn du das Formular hier hochlädst" : ""
-        }.
+        <p>
+          Die Mail mit dem Antrag schickst du selbst an die Verbandsvertreter.
+          Die App sendet sie nicht${
+            uploads ? ", auch wenn du das Formular hier hochlädst" : ""
+          }.
+        </p>
         <a class="btn small" href=${clubMailto(view, this.videoUrl)}
           ><i class="material-icon">mail</i> Mail vorbereiten</a
         >

@@ -22,7 +22,7 @@ CREATE TABLE "video_application_history" (
   "application_id" BLOB NOT NULL REFERENCES "video_applications" ("id") ON DELETE CASCADE,
   -- UTC timestamp.
   "at" TEXT NOT NULL,
-  "kind" TEXT NOT NULL CHECK ("kind" IN ('submitted', 'resubmitted', 'password_updated', 'decided')),
+  "kind" TEXT NOT NULL CHECK ("kind" IN ('submitted', 'resubmitted', 'password_updated', 'url_corrected', 'decided')),
   -- The status after the entry.
   "status" TEXT NOT NULL CHECK ("status" IN ('pending', 'confirmed', 'denied')),
   "public_note" TEXT NOT NULL DEFAULT '',

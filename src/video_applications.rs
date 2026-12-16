@@ -416,7 +416,8 @@ pub struct HistoryEntry {
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub at: OffsetDateTime,
-    /// `submitted`, `resubmitted`, `password_updated` or `decided`.
+    /// `submitted`, `resubmitted`, `password_updated`, `url_corrected` or
+    /// `decided`.
     pub kind: String,
     pub status: ApplicationStatus,
     pub public_note: String,
