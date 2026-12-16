@@ -34,7 +34,9 @@ pub struct VideoShareRoot {
     pub id: Uuid,
     pub scope: Scope,
     pub instance_url: String,
-    pub share_token: String,
+    /// None in the event's view of a system share: the token opens the share
+    /// like a password.
+    pub share_token: Option<String>,
     pub has_password: bool,
     /// With `folder_path`: the profile's user folder the share maps to, for
     /// shares that disallow downloads.
@@ -78,7 +80,8 @@ pub async fn load_nextcloud(
     let roots = sqlx::query_as!(
         VideoShareRoot,
         r#"SELECT
-            id as "id: Uuid", scope as "scope: Scope", instance_url, share_token,
+            id as "id: Uuid", scope as "scope: Scope", instance_url,
+            share_token as "share_token?",
             password IS NOT NULL as "has_password!: bool",
             profile_id as "profile_id: Uuid", folder_path
         FROM video_share_roots ORDER BY scope, instance_url, share_token"#
@@ -109,7 +112,12 @@ pub async fn get_video_qualification_settings(
     let db = db.get().await.clone();
     let mut tx = db.begin().await?;
     let loaded = load_settings(&mut tx).await?;
-    let (nextcloud_profiles, share_roots) = load_nextcloud(&mut tx).await?;
+    let (nextcloud_profiles, mut share_roots) = load_nextcloud(&mut tx).await?;
+    for root in &mut share_roots {
+        if root.scope == Scope::System {
+            root.share_token = None;
+        }
+    }
     let official_form_url = system_settings::get(&db).await?;
     let official_form_url = official_form_url.official_video_form_url();
     Ok(Json(VideoQualificationSettings {

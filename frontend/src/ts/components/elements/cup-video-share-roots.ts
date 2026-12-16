@@ -63,7 +63,7 @@ export default class CupVideoShareRoots extends LitElement {
     const rows = this.roots.map((root) => {
       const profile = this.profiles.find((p) => p.id === root.profile_id);
       return html`<div class="row">
-        <code>${root.instance_url}/s/${root.share_token}</code>
+        <code>${root.instance_url}/s/${root.share_token ?? "…"}</code>
         ${root.has_password ? "mit Passwort" : "ohne Passwort"}
         ${profile ? html`→ ${profile.name}: ${root.folder_path}` : nothing}
         ${

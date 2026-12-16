@@ -984,4 +984,7 @@ async fn share_roots_may_use_a_system_profile_but_a_system_root_only_a_system_on
         .map(|r| r["scope"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(scopes, ["event", "system"]);
+    // The event sees that a system share exists, not its token.
+    assert_eq!(roots[0]["share_token"], json!("AbC123"));
+    assert_eq!(roots[1]["share_token"], Value::Null);
 }
