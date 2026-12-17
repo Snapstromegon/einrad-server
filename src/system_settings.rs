@@ -32,10 +32,17 @@ pub struct SystemSettings {
     /// Whether the server downloads the videos of video qualification
     /// applications.
     pub video_downloads: bool,
+    /// The largest video in GiB; unset means [`DEFAULT_VIDEO_MAX_SIZE_GIB`].
+    pub video_max_size_gib: Option<i64>,
+    /// The total storage of all downloaded videos in GiB; unset means no cap.
+    pub video_storage_cap_gib: Option<i64>,
 }
 
 /// The built-in official form URL, in use while the setting is unset.
 pub const DEFAULT_OFFICIAL_VIDEO_FORM_URL: &str = "https://einradverband.de/wp-content/uploads/2026/06/Antrag-auf-eine-Videoqualifikation-im-Einrad-Freestyle_2026.pdf";
+
+/// The built-in size limit of one video, in use while the setting is unset.
+pub const DEFAULT_VIDEO_MAX_SIZE_GIB: i64 = 10;
 
 // No derive: the secrets must never be printed.
 impl std::fmt::Debug for SystemSettings {
@@ -47,6 +54,8 @@ impl std::fmt::Debug for SystemSettings {
             .field("smtp_password", &Redacted(&self.smtp_password))
             .field("official_video_form_url", &self.official_video_form_url)
             .field("video_downloads", &self.video_downloads)
+            .field("video_max_size_gib", &self.video_max_size_gib)
+            .field("video_storage_cap_gib", &self.video_storage_cap_gib)
             .finish()
     }
 }
@@ -77,6 +86,19 @@ impl SystemSettings {
             .unwrap_or(DEFAULT_OFFICIAL_VIDEO_FORM_URL)
     }
 
+    /// The largest video in bytes: the stored limit, else the built-in default.
+    pub fn video_max_size(&self) -> u64 {
+        gib_to_bytes(
+            self.video_max_size_gib
+                .unwrap_or(DEFAULT_VIDEO_MAX_SIZE_GIB),
+        )
+    }
+
+    /// The total storage of all downloaded videos in bytes; `None` is no cap.
+    pub fn video_storage_cap(&self) -> Option<u64> {
+        self.video_storage_cap_gib.map(gib_to_bytes)
+    }
+
     /// The stored SMTP settings, if there are any.
     #[must_use]
     pub fn smtp(&self) -> Option<SmtpSettings> {
@@ -88,6 +110,10 @@ impl SystemSettings {
     }
 }
 
+fn gib_to_bytes(gib: i64) -> u64 {
+    u64::try_from(gib).unwrap_or(0).saturating_mul(1 << 30)
+}
+
 /// Reads the system settings.
 ///
 /// # Errors
@@ -96,7 +122,7 @@ pub async fn get(db: &SqlitePool) -> sqlx::Result<SystemSettings> {
     sqlx::query_as!(
         SystemSettings,
         r#"SELECT jwt_secret, smtp_server, smtp_user, smtp_password, official_video_form_url,
-            video_downloads as "video_downloads: bool"
+            video_downloads as "video_downloads: bool", video_max_size_gib, video_storage_cap_gib
         FROM system_settings WHERE id = 1"#
     )
     .fetch_one(db)

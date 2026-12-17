@@ -28,6 +28,8 @@ mod delete_heat;
 mod delete_nextcloud_profile;
 mod delete_rider;
 mod delete_timeplan_entry;
+mod delete_video_application_pdf;
+mod delete_video_download;
 mod delete_video_share_root;
 mod dissolve_pair;
 mod edit_booking;
@@ -73,6 +75,7 @@ mod reset_block_order;
 mod reset_password;
 mod resolve_unmapped_registration;
 mod restore_db_backup;
+mod retry_video_download;
 mod save_act_song;
 mod save_federation_representative;
 mod save_federation_representative_group;
@@ -108,6 +111,7 @@ mod set_startlist_published;
 mod set_user_roles;
 mod set_video_downloads;
 pub mod set_video_form_pdf;
+mod set_video_size_limits;
 mod substitute_reserve;
 mod timeplan_backward;
 mod timeplan_forward;
@@ -177,6 +181,7 @@ pub fn get_command_router() -> OpenApiRouter {
             set_official_video_form_url::set_official_video_form_url
         ))
         .routes(routes!(set_video_downloads::set_video_downloads))
+        .routes(routes!(set_video_size_limits::set_video_size_limits))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_order::set_act_order))
@@ -224,6 +229,11 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(save_video_application::save_video_application))
         .routes(routes!(decide_video_application::decide_video_application))
+        .routes(routes!(retry_video_download::retry_video_download))
+        .routes(routes!(delete_video_download::delete_video_download))
+        .routes(routes!(
+            delete_video_application_pdf::delete_video_application_pdf
+        ))
         .routes(routes!(remove_competition_logo::remove_competition_logo))
         .routes(routes!(remove_break_image::remove_break_image))
         .routes(routes!(set_image_source::set_image_source))

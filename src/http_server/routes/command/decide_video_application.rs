@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -7,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     competition::Competition,
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
     ids::ActId,
     mailer::Mailer,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
@@ -16,6 +18,7 @@ use crate::{
     video_applications::{
         ApplicationStatus, load_act, load_settings, send_status, verified_contact,
     },
+    video_download::{change_video_url, remove_video_file},
 };
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -34,7 +37,8 @@ pub struct DecideVideoApplicationResponse {}
 
 /// Records the freestyle representatives' decision on an application: the
 /// status and an optional public note, kept in the history. Also corrects the
-/// video URL: the status stays, the old share's password goes. The system does
+/// video URL: the status stays, the old share's password goes and the video is
+/// downloaded again. The system does
 /// not decide eligibility. Available whether the video qualification is enabled
 /// or not, and after the deadline. A confirmed or denied decision is mailed to
 /// the user who submitted the application (verified address only, no PDF, no
@@ -52,9 +56,10 @@ pub struct DecideVideoApplicationResponse {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, mailer))]
+#[instrument(skip(db, options, mailer))]
 pub async fn decide_video_application(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     mailer: Option<Mailer>,
     granted: Granted<permit::ManageCompetition>,
     Json(body): Json<DecideVideoApplicationBody>,
@@ -68,33 +73,39 @@ pub async fn decide_video_application(
     }
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
-    let row: Option<(Uuid, ApplicationStatus, String, String, bool, Option<Uuid>)> =
-        sqlx::query_as(
-            "SELECT id, status, public_note, video_url, pdf_file IS NOT NULL, submitted_by
-            FROM video_applications WHERE act_id = ?",
-        )
-        .bind(body.act_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    // id, status, note, video URL, has PDF, submitter.
+    type Row = (Uuid, ApplicationStatus, String, String, bool, Option<Uuid>);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT id, status, public_note, video_url, pdf_file IS NOT NULL, submitted_by
+        FROM video_applications WHERE act_id = ?",
+    )
+    .bind(body.act_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let (id, status, old_note, video_url, has_pdf, submitted_by) =
         row.ok_or(HttpError::NotFound)?;
-    let corrected = url != video_url;
+    let corrected = video_url != url;
     let decided = status != body.status || old_note != note;
     if !corrected && !decided {
         return Ok(Json(DecideVideoApplicationResponse {}));
     }
     let now = OffsetDateTime::now_utc();
-    // A password belongs to its share: a corrected URL drops it.
+    // A corrected URL is another video: the old copy goes, the download is
+    // queued, and the old share's password goes with it.
+    let old_copy = if corrected {
+        change_video_url(&mut tx, id, &url).await?
+    } else {
+        None
+    };
     sqlx::query(
-        "UPDATE video_applications SET status = ?, public_note = ?, video_url = ?,
-            share_password = CASE WHEN video_url = ? THEN share_password END,
+        "UPDATE video_applications SET status = ?, public_note = ?,
+            share_password = CASE WHEN ? THEN NULL ELSE share_password END,
             updated_at = ?
         WHERE id = ?",
     )
     .bind(body.status)
     .bind(&note)
-    .bind(&url)
-    .bind(&url)
+    .bind(corrected)
     .bind(now)
     .bind(id)
     .execute(&mut *tx)
@@ -128,6 +139,12 @@ pub async fn decide_video_application(
         None => None,
     };
     tx.commit().await?;
+    if let Some(old) = old_copy {
+        remove_video_file(&options.data_path, &old).await;
+    }
+    if corrected {
+        options.video_downloads.trigger();
+    }
     info!("Decided the video application of act {:?}", body.act_id);
 
     // Only a decision is news; club tracking decides whether clubs hear of it.

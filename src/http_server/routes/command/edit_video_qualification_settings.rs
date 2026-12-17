@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -8,7 +10,7 @@ use crate::{
     act_type::ActType,
     federation_representatives::{self, Representative, contact_errors},
     http_server::{
-        ClientError, HttpError,
+        ClientError, HttpError, HttpServerOptions,
         extractor::auth::{Auth, Granted},
     },
     reloadable_sqlite::{ReloadableSqlite, begin_write},
@@ -215,10 +217,11 @@ pub struct EditVideoQualificationSettingsResponse {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 #[axum::debug_handler]
 pub async fn edit_video_qualification_settings(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     _: Granted<permit::ManageCompetition>,
     Json(body): Json<EditVideoQualificationSettingsBody>,
 ) -> Result<Json<EditVideoQualificationSettingsResponse>, HttpError> {
@@ -304,6 +307,8 @@ pub async fn edit_video_qualification_settings(
         .await?;
     }
     tx.commit().await?;
+    // Enabled, there may be queued applications waiting.
+    options.video_downloads.trigger();
     info!(
         "Video qualification is now {} ({:?}, club tracking {})",
         if settings.enabled {

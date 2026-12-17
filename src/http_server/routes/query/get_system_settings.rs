@@ -31,6 +31,12 @@ pub struct SystemSettingsView {
     /// Whether the server downloads the videos of video qualification
     /// applications.
     pub video_downloads: bool,
+    /// The size limit of one video in GiB; `None` while the default is in use.
+    pub video_max_size_gib: Option<i64>,
+    /// The built-in default of the size limit of one video, in GiB.
+    pub video_max_size_gib_default: i64,
+    /// The limit of all downloaded videos together in GiB; `None` is no cap.
+    pub video_storage_cap_gib: Option<i64>,
     /// The Nextcloud profiles of all events, without secrets.
     pub nextcloud_profiles: Vec<NextcloudProfile>,
     /// The share roots of all events, without secrets.
@@ -65,6 +71,9 @@ pub async fn get_system_settings(
         official_video_form_url: settings.official_video_form_url,
         official_video_form_url_default: system_settings::DEFAULT_OFFICIAL_VIDEO_FORM_URL,
         video_downloads: settings.video_downloads,
+        video_max_size_gib: settings.video_max_size_gib,
+        video_max_size_gib_default: system_settings::DEFAULT_VIDEO_MAX_SIZE_GIB,
+        video_storage_cap_gib: settings.video_storage_cap_gib,
         nextcloud_profiles,
         share_roots,
     }))
