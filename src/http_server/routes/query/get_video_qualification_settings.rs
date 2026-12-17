@@ -1,28 +1,28 @@
 use axum::{Extension, Json};
 use serde::Serialize;
+use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 use tracing::instrument;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    federation_representatives::Representative,
     http_server::{
         ClientError, HttpError,
         extractor::auth::Granted,
-        routes::command::edit_video_qualification_settings::{
-            FormSource, Mode, Settings, VideoContact, default_deadline,
-        },
+        routes::command::edit_video_qualification_settings::{Scope, Settings, VideoContact},
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
     system_settings,
+    video_applications::load_settings,
 };
 
 /// A named Nextcloud WebDAV account. The app password is never returned.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct NextcloudProfile {
     pub id: Uuid,
+    pub scope: Scope,
     pub name: String,
     pub instance_url: String,
     pub username: String,
@@ -32,8 +32,11 @@ pub struct NextcloudProfile {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VideoShareRoot {
     pub id: Uuid,
+    pub scope: Scope,
     pub instance_url: String,
-    pub share_token: String,
+    /// None in the event's view of a system share: the token opens the share
+    /// like a password.
+    pub share_token: Option<String>,
     pub has_password: bool,
     /// With `folder_path`: the profile's user folder the share maps to, for
     /// shares that disallow downloads.
@@ -62,13 +65,35 @@ pub struct VideoQualificationSettings {
     pub share_roots: Vec<VideoShareRoot>,
 }
 
-fn parse_list<T: serde::de::DeserializeOwned>(json: &str) -> Result<Vec<T>, HttpError> {
-    // The column's CHECK guarantees an array; entries come from this server.
-    serde_json::from_str(json).map_err(|_| HttpError::InternalServerError)
+/// The Nextcloud profiles and share roots of both scopes, without secrets
+/// (they are write-only), the system's after the event's.
+pub async fn load_nextcloud(
+    conn: &mut SqliteConnection,
+) -> sqlx::Result<(Vec<NextcloudProfile>, Vec<VideoShareRoot>)> {
+    let profiles = sqlx::query_as!(
+        NextcloudProfile,
+        r#"SELECT id as "id: Uuid", scope as "scope: Scope", name, instance_url, username
+        FROM nextcloud_profiles ORDER BY scope, name"#
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let roots = sqlx::query_as!(
+        VideoShareRoot,
+        r#"SELECT
+            id as "id: Uuid", scope as "scope: Scope", instance_url,
+            share_token as "share_token?",
+            password IS NOT NULL as "has_password!: bool",
+            profile_id as "profile_id: Uuid", folder_path
+        FROM video_share_roots ORDER BY scope, instance_url, share_token"#
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok((profiles, roots))
 }
 
 /// The video qualification settings of the competition to edit, with the
-/// Nextcloud profiles and share roots (their secrets are write-only). Admin.
+/// Nextcloud profiles and share roots of the event and, read-only, of the
+/// system (their secrets are write-only). Admin.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
@@ -86,99 +111,20 @@ pub async fn get_video_qualification_settings(
 ) -> Result<Json<VideoQualificationSettings>, HttpError> {
     let db = db.get().await.clone();
     let mut tx = db.begin().await?;
-    let row = sqlx::query!(
-        r#"SELECT
-            mode as "mode: Mode",
-            form_source as "form_source: FormSource",
-            form_url,
-            form_pdf IS NOT NULL as "uploaded!: bool",
-            instructions,
-            eligible_act_types,
-            deadline as "deadline: OffsetDateTime"
-        FROM video_qualification_settings WHERE id = 1"#
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let contacts = sqlx::query!("SELECT role, name, email, label FROM video_contacts ORDER BY id")
-        .fetch_all(&mut *tx)
-        .await?;
-    let event_contacts = contacts
-        .iter()
-        .filter(|c| c.role == "event")
-        .map(|c| VideoContact {
-            name: c.name.clone(),
-            email: c.email.clone(),
-        })
-        .collect();
-    let federation_representatives = contacts
-        .iter()
-        .filter(|c| c.role == "federation_representative")
-        .map(|c| Representative {
-            name: c.name.clone(),
-            email: c.email.clone(),
-            label: c.label.clone(),
-        })
-        .collect();
-    let federation_representative_groups = sqlx::query_scalar!(
-        r#"SELECT group_id as "group_id!: Uuid" FROM video_federation_representative_groups"#
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    let competition = sqlx::query!(
-        r#"SELECT name, contact_email, start_date as "start_date: time::Date" FROM competition"#
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let first_entry_start = sqlx::query_scalar!(
-        r#"SELECT earliest_start_time as "start: OffsetDateTime"
-        FROM timeplan ORDER BY position, id LIMIT 1"#
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .flatten();
-    let default_deadline = competition
-        .as_ref()
-        .map(|c| default_deadline(first_entry_start, c.start_date));
-    let default_event_contact = competition.and_then(|c| {
-        Some(VideoContact {
-            name: format!("Veranstalter: {}", c.name),
-            email: c.contact_email.filter(|e| !e.is_empty())?,
-        })
-    });
-    let nextcloud_profiles = sqlx::query_as!(
-        NextcloudProfile,
-        r#"SELECT id as "id: Uuid", name, instance_url, username
-        FROM nextcloud_profiles ORDER BY name"#
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    let share_roots = sqlx::query_as!(
-        VideoShareRoot,
-        r#"SELECT
-            id as "id: Uuid", instance_url, share_token,
-            password IS NOT NULL as "has_password!: bool",
-            profile_id as "profile_id: Uuid", folder_path
-        FROM video_share_roots ORDER BY instance_url, share_token"#
-    )
-    .fetch_all(&mut *tx)
-    .await?;
+    let loaded = load_settings(&mut tx).await?;
+    let (nextcloud_profiles, mut share_roots) = load_nextcloud(&mut tx).await?;
+    for root in &mut share_roots {
+        if root.scope == Scope::System {
+            root.share_token = None;
+        }
+    }
     let official_form_url = system_settings::get(&db).await?;
     let official_form_url = official_form_url.official_video_form_url();
     Ok(Json(VideoQualificationSettings {
-        settings: Settings {
-            mode: row.mode,
-            form_source: row.form_source,
-            form_url: row.form_url,
-            instructions: row.instructions,
-            event_contacts,
-            federation_representatives,
-            federation_representative_groups,
-            eligible_act_types: parse_list(&row.eligible_act_types)?,
-            deadline: row.deadline,
-        },
-        default_event_contact,
-        default_deadline,
-        uploaded_form_present: row.uploaded,
+        settings: loaded.settings,
+        default_event_contact: loaded.default_event_contact,
+        default_deadline: loaded.default_deadline,
+        uploaded_form_present: loaded.form_pdf.is_some(),
         official_form_url: official_form_url.to_string(),
         nextcloud_profiles,
         share_roots,

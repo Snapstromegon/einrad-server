@@ -5,7 +5,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError, extractor::auth::Granted,
+        routes::command::edit_video_qualification_settings::Scope,
+    },
     redacted::Redacted,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
@@ -14,6 +17,8 @@ use crate::{
 
 #[derive(Deserialize, ToSchema)]
 pub struct SaveNextcloudProfileBody {
+    /// The system's profiles (system admin) or the event's.
+    scope: Scope,
     /// The profile to change; without one a new profile is created.
     id: Option<Uuid>,
     name: String,
@@ -28,6 +33,7 @@ pub struct SaveNextcloudProfileBody {
 impl std::fmt::Debug for SaveNextcloudProfileBody {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SaveNextcloudProfileBody")
+            .field("scope", &self.scope)
             .field("id", &self.id)
             .field("name", &self.name)
             .field("instance_url", &self.instance_url)
@@ -44,7 +50,7 @@ pub struct SaveNextcloudProfileResponse {
 
 /// Creates or changes a named Nextcloud WebDAV profile (instance URL, a
 /// read-only account and its app password). The password is write-only: it is
-/// never returned. Admin.
+/// never returned. Event profiles: admin; system profiles: system admin.
 #[utoipa::path(
     post,
     tags=["command", "video-qualification"],
@@ -63,9 +69,10 @@ pub struct SaveNextcloudProfileResponse {
 #[axum::debug_handler]
 pub async fn save_nextcloud_profile(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::ManageCompetition>,
+    granted: Granted<permit::ManageCompetition>,
     Json(body): Json<SaveNextcloudProfileBody>,
 ) -> Result<Json<SaveNextcloudProfileResponse>, HttpError> {
+    body.scope.ensure_may_edit(&granted)?;
     let name = body.name.trim().to_string();
     let instance_url = body.instance_url.trim().trim_end_matches('/').to_string();
     let username = body.username.trim().to_string();
@@ -85,12 +92,13 @@ pub async fn save_nextcloud_profile(
     let id = if let Some(id) = body.id {
         let changed = sqlx::query!(
             "UPDATE nextcloud_profiles SET name = ?, instance_url = ?, username = ?,
-                app_password = COALESCE(?, app_password) WHERE id = ?",
+                app_password = COALESCE(?, app_password) WHERE id = ? AND scope = ?",
             name,
             instance_url,
             username,
             password,
-            id
+            id,
+            body.scope
         )
         .execute(&mut *tx)
         .await
@@ -105,9 +113,10 @@ pub async fn save_nextcloud_profile(
         })?;
         let id = Uuid::now_v7();
         sqlx::query!(
-            "INSERT INTO nextcloud_profiles (id, name, instance_url, username, app_password)
-            VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO nextcloud_profiles (id, scope, name, instance_url, username, app_password)
+            VALUES (?, ?, ?, ?, ?, ?)",
             id,
+            body.scope,
             name,
             instance_url,
             username,

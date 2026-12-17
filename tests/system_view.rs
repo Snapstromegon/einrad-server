@@ -78,3 +78,80 @@ async fn the_official_video_form_url_is_a_system_setting_with_a_default() {
         .await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 }
+
+async fn set_video_downloads(app: &TestApp, cookie: &str, enabled: bool) -> common::TestResponse {
+    app.post(
+        "/api/command/set_video_downloads",
+        serde_json::json!({ "enabled": enabled }),
+        Some(cookie),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn video_downloads_are_a_system_setting_off_by_default() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let get = || app.get("/api/query/get_system_settings", Some(&admin));
+    assert_eq!(get().await.body["video_downloads"], false);
+
+    assert_eq!(
+        set_video_downloads(&app, &admin, true).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(get().await.body["video_downloads"], true);
+    assert_eq!(
+        set_video_downloads(&app, &admin, false).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(get().await.body["video_downloads"], false);
+
+    let organizer = app.create_organizer().await;
+    assert_eq!(
+        set_video_downloads(&app, &organizer, true).await.status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn the_system_view_lists_the_system_profiles_and_share_roots_without_secrets() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    for (path, body) in [
+        (
+            "save_nextcloud_profile",
+            serde_json::json!({ "scope": "system", "name": "Verband",
+                "instance_url": "https://cloud.example.org", "username": "reader",
+                "app_password": "system-secret" }),
+        ),
+        (
+            "save_nextcloud_profile",
+            serde_json::json!({ "scope": "event", "name": "Event",
+                "instance_url": "https://cloud.example.org", "username": "reader",
+                "app_password": "event-secret" }),
+        ),
+        (
+            "save_video_share_root",
+            serde_json::json!({ "scope": "system", "instance_url": "https://cloud.example.org",
+                "share_token": "SysTok", "password": "share-secret" }),
+        ),
+    ] {
+        let response = app
+            .post(&format!("/api/command/{path}"), body, Some(&admin))
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+
+    let system = app
+        .get("/api/query/get_system_settings", Some(&admin))
+        .await
+        .body;
+    // Only the system level, and no secret.
+    assert_eq!(system["nextcloud_profiles"].as_array().unwrap().len(), 1);
+    assert_eq!(system["nextcloud_profiles"][0]["name"], "Verband");
+    assert_eq!(system["share_roots"][0]["has_password"], true);
+    let text = system.to_string();
+    for secret in ["system-secret", "event-secret", "share-secret"] {
+        assert!(!text.contains(secret), "{secret}");
+    }
+}

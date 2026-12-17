@@ -9,6 +9,8 @@ import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
 import { withRole } from "../../roles";
 import "../elements/cup-federation-representatives.js";
+import "../elements/cup-nextcloud-profiles.js";
+import "../elements/cup-video-share-roots.js";
 
 /** One row per setting; a new setting is one more line here. */
 const rows = (
@@ -21,8 +23,10 @@ const rows = (
 ];
 
 /**
- * System settings (Systemadmin, `manage_system`), read-only. Secrets never
- * leave the server; the API only says whether they are set.
+ * System settings (Systemadmin, `manage_system`): the official video form
+ * URL, whether the server downloads videos and the Nextcloud profiles and
+ * share roots of all events. Secrets never leave the server; the API only
+ * says whether they are set.
  */
 @customElement("cup-view-admin-system")
 export default class CupViewAdminSystem extends LitElement {
@@ -44,6 +48,7 @@ export default class CupViewAdminSystem extends LitElement {
   });
 
   private reloadRepresentatives = () => this.representatives.run();
+  private reloadSettings = () => this.settings.run();
 
   /** Users whose role update is in flight. */
   @state() updating = new Set<string>();
@@ -62,6 +67,21 @@ export default class CupViewAdminSystem extends LitElement {
       );
     } catch (e) {
       this.error = `Formular-URL konnte nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
+  /** Switches the server-side video downloads. */
+  async onToggleDownloads(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    this.error = null;
+    try {
+      await unwrap(
+        client.setVideoDownloads({ body: { enabled: input.checked } }),
+      );
+    } catch (e) {
+      input.checked = !input.checked;
+      this.error = `Video-Downloads konnten nicht geändert werden: ${errorMessage(e)}`;
     }
     await this.settings.run();
   }
@@ -96,6 +116,7 @@ export default class CupViewAdminSystem extends LitElement {
   override render() {
     return html`<div class="page-pad">
       <h1>System</h1>
+      ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
       ${renderLoadingTask(this.settings, {
         pending: () => html`<p>Lädt …</p>`,
         error: (e) => html`<p class="error">${errorMessage(e)}</p>`,
@@ -121,7 +142,26 @@ export default class CupViewAdminSystem extends LitElement {
             </label>
             <button type="submit">Speichern</button>
             <p class="muted">Leer lassen für den eingebauten Standard.</p>
-          </form>`,
+          </form>
+          <label
+            ><input
+              type="checkbox"
+              .checked=${s.video_downloads}
+              @change=${this.onToggleDownloads}
+            />
+            Videos der Videoqualifikation auf dem Server herunterladen</label
+          >
+          <cup-nextcloud-profiles
+            scope="system"
+            .profiles=${s.nextcloud_profiles}
+            @changed=${this.reloadSettings}
+          ></cup-nextcloud-profiles>
+          <cup-video-share-roots
+            scope="system"
+            .roots=${s.share_roots}
+            .profiles=${s.nextcloud_profiles}
+            @changed=${this.reloadSettings}
+          ></cup-video-share-roots>`,
       })}
       <h2>Verbandsvertreter für die Videoqualifikation</h2>
       ${renderLoadingTask(this.representatives, {
@@ -134,7 +174,6 @@ export default class CupViewAdminSystem extends LitElement {
           ></cup-federation-representatives>`,
       })}
       <h2>Nutzer</h2>
-      ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
       ${renderLoadingTask(this.users, {
         pending: () => html`<p>Lädt …</p>`,
         error: (e) => html`<p class="error">${errorMessage(e)}</p>`,

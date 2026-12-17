@@ -93,6 +93,23 @@ export const clubPortalStyles = css`
     background: var(--color-surface-2);
   }
 
+  /* The file picker's button looks like a small \`.btn\`. */
+  input[type="file"]::file-selector-button {
+    margin-right: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 100vh;
+    background: var(--color-surface);
+    color: var(--color-primary-strong);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  input[type="file"]::file-selector-button:hover {
+    background: var(--color-surface-2);
+  }
+
   .btn:focus-visible,
   .toggle-chip:focus-visible {
     outline: 2px solid var(--color-focus);
@@ -166,6 +183,9 @@ export const clubPortalStyles = css`
   input[type="date"],
   input[type="number"],
   input[type="search"],
+  input[type="email"],
+  input[type="url"],
+  input[type="password"],
   input:not([type]),
   select,
   textarea {

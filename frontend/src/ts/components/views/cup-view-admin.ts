@@ -23,6 +23,7 @@ import {
 } from "../../roles";
 import type { PickerOption } from "../elements/cup-rider-picker";
 import "../elements/cup-rider-picker.js";
+import "../elements/cup-video-applications.js";
 import { linkPartners } from "../elements/club/club-actions";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -729,6 +730,7 @@ export default class CupViewAdmin extends LitElement {
         </button>
       </div>
       ${this.renderClubTable(rows)}
+      <cup-video-applications></cup-video-applications>
       <details class="block" open>
         <summary>
           Nutzer

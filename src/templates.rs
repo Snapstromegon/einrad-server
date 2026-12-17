@@ -38,6 +38,49 @@ pub struct PasswordResetMail<'a> {
     pub reset_link: &'a str,
 }
 
+/// The application mail to the event contacts and representatives, or with
+/// `is_update` the marked update for a later share password (#416).
+#[derive(Template)]
+#[template(path = "emails/video-application-mail.j2", escape = "none")]
+pub struct VideoApplicationMail<'a> {
+    pub event_name: &'a str,
+    pub is_update: bool,
+    /// The first submission.
+    pub submitted_at: &'a str,
+    /// The decision before an update.
+    pub status: &'a str,
+    pub club: &'a str,
+    pub act: &'a str,
+    pub act_type: &'a str,
+    pub video_url: &'a str,
+    /// Only a password the club supplied.
+    pub share_password: Option<&'a str>,
+    pub has_pdf: bool,
+}
+
+/// The receipt for the user who submitted an application.
+#[derive(Template)]
+#[template(path = "emails/video-application-receipt.j2", escape = "none")]
+pub struct VideoApplicationReceipt<'a> {
+    pub event_name: &'a str,
+    pub name: &'a str,
+    pub club: &'a str,
+    pub act: &'a str,
+    pub video_url: &'a str,
+}
+
+/// The decision on an application, for the user who submitted it.
+#[derive(Template)]
+#[template(path = "emails/video-application-status.j2", escape = "none")]
+pub struct VideoApplicationStatus<'a> {
+    pub event_name: &'a str,
+    pub name: &'a str,
+    pub club: &'a str,
+    pub act: &'a str,
+    pub status: &'a str,
+    pub note: &'a str,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

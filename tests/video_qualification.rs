@@ -1,5 +1,5 @@
 //! Integration tests for the event's video qualification settings (#415,
-//! ADR 0030): mode, form source, contacts, deadline, Nextcloud profiles and
+//! ADR 0030): enabled, submission, tracking, form source, contacts, deadline, Nextcloud profiles and
 //! share roots with write-only secrets.
 
 mod common;
@@ -18,7 +18,9 @@ async fn settings(app: &TestApp, cookie: &str) -> Value {
 
 fn off() -> Value {
     json!({
-        "mode": "off",
+        "enabled": false,
+        "submission": "upload_auto_mail",
+        "club_tracking": false,
         "form_source": null,
         "form_url": null,
         "instructions": "",
@@ -44,7 +46,7 @@ async fn post(app: &TestApp, cookie: &str, path: &str, body: Value) -> TestRespo
 }
 
 #[tokio::test]
-async fn new_events_are_off_and_link_the_official_form() {
+async fn new_events_are_disabled_and_link_the_official_form() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let admin = app.create_admin().await;
     let body = settings(&app, &admin).await;
@@ -85,25 +87,26 @@ async fn only_admins_read_and_edit_the_settings() {
 }
 
 #[tokio::test]
-async fn every_mode_but_off_needs_a_form_source_and_never_falls_back() {
+async fn an_enabled_video_qualification_needs_a_form_source_and_never_falls_back() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let admin = app.create_admin().await;
-    for mode in ["link_to_form", "link_tracking", "on", "on_without_rep_mail"] {
+    for submission in ["club_mail", "upload_club_mail", "upload_auto_mail"] {
         let mut s = off();
-        s["mode"] = json!(mode);
+        s["enabled"] = json!(true);
+        s["submission"] = json!(submission);
         let response = edit(&app, &admin, s).await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{mode}");
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{submission}");
     }
     // A custom source needs a usable URL, an uploaded one a PDF.
     let mut custom = off();
-    custom["mode"] = json!("on");
+    custom["enabled"] = json!(true);
     custom["form_source"] = json!("custom");
     assert_eq!(
         edit(&app, &admin, custom.clone()).await.status,
         StatusCode::BAD_REQUEST
     );
     let mut uploaded = off();
-    uploaded["mode"] = json!("on");
+    uploaded["enabled"] = json!(true);
     uploaded["form_source"] = json!("uploaded");
     assert_eq!(
         edit(&app, &admin, uploaded).await.status,
@@ -116,7 +119,7 @@ async fn every_mode_but_off_needs_a_form_source_and_never_falls_back() {
 
     // The database enforces the rule too, whatever the handler does.
     let bare =
-        sqlx::query("UPDATE video_qualification_settings SET mode = 'on', form_source = NULL")
+        sqlx::query("UPDATE video_qualification_settings SET enabled = 1, form_source = NULL")
             .execute(&app.db)
             .await;
     assert!(bare.is_err());
@@ -127,7 +130,9 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let admin = app.create_admin().await;
     let full = json!({
-        "mode": "on",
+        "enabled": true,
+        "submission": "upload_club_mail",
+        "club_tracking": true,
         "form_source": "custom",
         "form_url": "https://example.org/antrag.pdf",
         "instructions": "Video bis zum Stichtag einreichen.",
@@ -145,7 +150,7 @@ async fn settings_round_trip_and_a_downgrade_keeps_them() {
     assert_eq!(settings(&app, &admin).await["settings"], full);
 
     let mut downgraded = full.clone();
-    downgraded["mode"] = json!("off");
+    downgraded["enabled"] = json!(false);
     assert_eq!(
         edit(&app, &admin, downgraded.clone()).await.status,
         StatusCode::OK
@@ -247,7 +252,7 @@ async fn an_uploaded_pdf_can_be_chosen_as_the_source() {
     assert_eq!(files.len(), 1);
 
     let mut chosen = off();
-    chosen["mode"] = json!("link_to_form");
+    chosen["enabled"] = json!(true);
     chosen["form_source"] = json!("uploaded");
     assert_eq!(edit(&app, &admin, chosen).await.status, StatusCode::OK);
 
@@ -560,7 +565,7 @@ async fn bundled_and_official_sources_need_nothing_else() {
     let admin = app.create_admin().await;
     for source in ["bundled", "official"] {
         let mut s = off();
-        s["mode"] = json!("link_tracking");
+        s["enabled"] = json!(true);
         s["form_source"] = json!(source);
         assert_eq!(
             edit(&app, &admin, s).await.status,
@@ -578,6 +583,7 @@ async fn bundled_and_official_sources_need_nothing_else() {
 
 fn profile(name: &str, password: Option<&str>) -> Value {
     json!({
+        "scope": "event",
         "name": name,
         "instance_url": "https://cloud.example.org/",
         "username": "reader",
@@ -654,7 +660,7 @@ async fn profile_passwords_are_write_only() {
         &app,
         &admin,
         "/api/command/save_nextcloud_profile",
-        json!({ "name": "A", "instance_url": "ftp://x", "username": "u", "app_password": "p" }),
+        json!({ "scope": "event", "name": "A", "instance_url": "ftp://x", "username": "u", "app_password": "p" }),
     )
     .await;
     assert_eq!(bad_url.status, StatusCode::BAD_REQUEST);
@@ -662,6 +668,7 @@ async fn profile_passwords_are_write_only() {
 
 fn share(profile_id: Option<&Value>, folder: Option<&str>) -> Value {
     json!({
+        "scope": "event",
         "instance_url": "https://cloud.example.org",
         "share_token": "AbC123",
         "password": "share-secret",
@@ -735,7 +742,7 @@ async fn share_roots_hide_their_password_and_map_to_a_profile_folder() {
         &app,
         &admin,
         "/api/command/delete_nextcloud_profile",
-        json!({ "id": profile_id }),
+        json!({ "scope": "event", "id": profile_id }),
     )
     .await;
     assert_eq!(in_use.status, StatusCode::CONFLICT);
@@ -767,7 +774,7 @@ async fn share_roots_hide_their_password_and_map_to_a_profile_folder() {
         &app,
         &admin,
         "/api/command/delete_video_share_root",
-        json!({ "id": root_id }),
+        json!({ "scope": "event", "id": root_id }),
     )
     .await;
     assert_eq!(deleted.status, StatusCode::OK);
@@ -775,7 +782,7 @@ async fn share_roots_hide_their_password_and_map_to_a_profile_folder() {
         &app,
         &admin,
         "/api/command/delete_nextcloud_profile",
-        json!({ "id": profile_id }),
+        json!({ "scope": "event", "id": profile_id }),
     )
     .await;
     assert_eq!(deleted.status, StatusCode::OK);
@@ -799,4 +806,185 @@ async fn secrets_stay_out_of_the_competition_export() {
     let export = app.get("/api/query/export_competition", Some(&admin)).await;
     assert_eq!(export.status, StatusCode::OK);
     assert!(!export.body.to_string().contains("geheim-123"));
+}
+
+fn with_scope(mut body: Value, scope: &str) -> Value {
+    body["scope"] = json!(scope);
+    body
+}
+
+#[tokio::test]
+async fn system_entries_need_the_system_admin_and_events_cannot_change_them() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let organizer = app.create_organizer().await;
+    let save_profile = "/api/command/save_nextcloud_profile";
+
+    // An organizer keeps event entries only.
+    let denied = post(
+        &app,
+        &organizer,
+        save_profile,
+        with_scope(profile("Verband", Some("pw")), "system"),
+    )
+    .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    let denied = post(
+        &app,
+        &organizer,
+        "/api/command/save_video_share_root",
+        with_scope(share(None, None), "system"),
+    )
+    .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+
+    let system = post(
+        &app,
+        &admin,
+        save_profile,
+        with_scope(profile("Verband", Some("system-secret")), "system"),
+    )
+    .await;
+    assert_eq!(system.status, StatusCode::OK, "{:?}", system.body);
+    let system_id = system.body["id"].clone();
+    // The same name is free at event level: names are unique per scope.
+    let event = post(
+        &app,
+        &organizer,
+        save_profile,
+        profile("Verband", Some("event-secret")),
+    )
+    .await;
+    assert_eq!(event.status, StatusCode::OK, "{:?}", event.body);
+    let clash = post(
+        &app,
+        &admin,
+        save_profile,
+        with_scope(profile("Verband", Some("x")), "system"),
+    )
+    .await;
+    assert_eq!(clash.status, StatusCode::CONFLICT);
+
+    // The event sees both, with the scope and never a secret.
+    let listed = settings(&app, &organizer).await;
+    assert!(!listed.to_string().contains("system-secret"));
+    assert!(!listed.to_string().contains("event-secret"));
+    let scopes: Vec<_> = listed["nextcloud_profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["scope"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(scopes, ["event", "system"]);
+
+    // The event can neither change nor delete a system entry, even by
+    // claiming it is its own.
+    let mut change = profile("Anders", None);
+    change["id"] = system_id.clone();
+    assert_eq!(
+        post(&app, &organizer, save_profile, change).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let delete = |scope: &str| json!({ "scope": scope, "id": system_id });
+    assert_eq!(
+        post(
+            &app,
+            &organizer,
+            "/api/command/delete_nextcloud_profile",
+            delete("event")
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post(
+            &app,
+            &organizer,
+            "/api/command/delete_nextcloud_profile",
+            delete("system")
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(
+            &app,
+            &admin,
+            "/api/command/delete_nextcloud_profile",
+            delete("system")
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn share_roots_may_use_a_system_profile_but_a_system_root_only_a_system_one() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let save_root = "/api/command/save_video_share_root";
+    let system_profile = post(
+        &app,
+        &admin,
+        "/api/command/save_nextcloud_profile",
+        with_scope(profile("System", Some("pw")), "system"),
+    )
+    .await
+    .body["id"]
+        .clone();
+    let event_profile = post(
+        &app,
+        &admin,
+        "/api/command/save_nextcloud_profile",
+        profile("Event", Some("pw")),
+    )
+    .await
+    .body["id"]
+        .clone();
+
+    let event_root = post(
+        &app,
+        &admin,
+        save_root,
+        share(Some(&system_profile), Some("Videos")),
+    )
+    .await;
+    assert_eq!(event_root.status, StatusCode::OK, "{:?}", event_root.body);
+    let mut system_root = with_scope(share(Some(&event_profile), Some("Videos")), "system");
+    system_root["share_token"] = json!("SysTok");
+    assert_eq!(
+        post(&app, &admin, save_root, system_root.clone())
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    system_root["profile_id"] = system_profile.clone();
+    assert_eq!(
+        post(&app, &admin, save_root, system_root).await.status,
+        StatusCode::OK
+    );
+
+    // A system profile an event root uses can't be deleted.
+    let in_use = post(
+        &app,
+        &admin,
+        "/api/command/delete_nextcloud_profile",
+        json!({ "scope": "system", "id": system_profile }),
+    )
+    .await;
+    assert_eq!(in_use.status, StatusCode::CONFLICT);
+    let roots = settings(&app, &admin).await["share_roots"].clone();
+    let scopes: Vec<_> = roots
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["scope"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(scopes, ["event", "system"]);
+    // The event sees that a system share exists, not its token.
+    assert_eq!(roots[0]["share_token"], json!("AbC123"));
+    assert_eq!(roots[1]["share_token"], Value::Null);
 }

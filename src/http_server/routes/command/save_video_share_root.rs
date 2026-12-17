@@ -5,7 +5,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{
+        ClientError, HttpError, extractor::auth::Granted,
+        routes::command::edit_video_qualification_settings::Scope,
+    },
     redacted::Redacted,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
@@ -14,6 +17,8 @@ use crate::{
 
 #[derive(Deserialize, ToSchema)]
 pub struct SaveVideoShareRootBody {
+    /// The system's share roots (system admin) or the event's.
+    scope: Scope,
     /// The entry to change; without one a new entry is created.
     id: Option<Uuid>,
     instance_url: String,
@@ -33,6 +38,7 @@ pub struct SaveVideoShareRootBody {
 impl std::fmt::Debug for SaveVideoShareRootBody {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SaveVideoShareRootBody")
+            .field("scope", &self.scope)
             .field("id", &self.id)
             .field("instance_url", &self.instance_url)
             .field("share_token", &Redacted(&self.share_token))
@@ -50,7 +56,8 @@ pub struct SaveVideoShareRootResponse {
 
 /// Creates or changes a public share root (instance URL, share token,
 /// password), optionally mapped to a profile's user folder for shares that
-/// disallow downloads. The password is write-only. Admin.
+/// disallow downloads. The password is write-only. Event entries: admin and
+/// either kind of profile; system entries: system admin and system profiles.
 #[utoipa::path(
     post,
     tags=["command", "video-qualification"],
@@ -69,9 +76,10 @@ pub struct SaveVideoShareRootResponse {
 #[axum::debug_handler]
 pub async fn save_video_share_root(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::ManageCompetition>,
+    granted: Granted<permit::ManageCompetition>,
     Json(body): Json<SaveVideoShareRootBody>,
 ) -> Result<Json<SaveVideoShareRootResponse>, HttpError> {
+    body.scope.ensure_may_edit(&granted)?;
     let instance_url = body.instance_url.trim().trim_end_matches('/').to_string();
     let token = body.share_token.trim().to_string();
     let folder = body
@@ -91,18 +99,33 @@ pub async fn save_video_share_root(
     }
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    // The foreign key needs the profile's scope next to its id.
+    let profile_scope = match body.profile_id {
+        Some(profile_id) => Some(
+            sqlx::query_scalar!(
+                r#"SELECT scope as "scope: Scope" FROM nextcloud_profiles WHERE id = ?"#,
+                profile_id
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| HttpError::BadRequestMessage("Das Profil gibt es nicht.".into()))?,
+        ),
+        None => None,
+    };
     let id = if let Some(id) = body.id {
         let changed = sqlx::query!(
             "UPDATE video_share_roots SET instance_url = ?, share_token = ?,
                 password = CASE WHEN ? THEN NULL ELSE COALESCE(?, password) END,
-                profile_id = ?, folder_path = ? WHERE id = ?",
+                profile_id = ?, profile_scope = ?, folder_path = ? WHERE id = ? AND scope = ?",
             instance_url,
             token,
             body.clear_password,
             password,
             body.profile_id,
+            profile_scope,
             folder,
-            id
+            id,
+            body.scope
         )
         .execute(&mut *tx)
         .await
@@ -115,13 +138,16 @@ pub async fn save_video_share_root(
         let id = Uuid::now_v7();
         sqlx::query!(
             "INSERT INTO video_share_roots
-                (id, instance_url, share_token, password, profile_id, folder_path)
-            VALUES (?, ?, ?, ?, ?, ?)",
+                (id, scope, instance_url, share_token, password, profile_id, profile_scope,
+                 folder_path)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             id,
+            body.scope,
             instance_url,
             token,
             password,
             body.profile_id,
+            profile_scope,
             folder
         )
         .execute(&mut *tx)
@@ -134,7 +160,7 @@ pub async fn save_video_share_root(
     Ok(Json(SaveVideoShareRootResponse { id }))
 }
 
-/// The UNIQUE and FOREIGN KEY constraints are the rules; this words them.
+/// The UNIQUE, FOREIGN KEY and CHECK constraints are the rules; this words them.
 fn constraint_error(error: sqlx::Error) -> HttpError {
     match &error {
         sqlx::Error::Database(db) if db.is_unique_violation() => {
@@ -143,6 +169,9 @@ fn constraint_error(error: sqlx::Error) -> HttpError {
         sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
             HttpError::BadRequestMessage("Das Profil gibt es nicht.".into())
         }
+        sqlx::Error::Database(db) if db.is_check_violation() => HttpError::BadRequestMessage(
+            "Eine Freigabe des Systems kann nur ein Profil des Systems verwenden.".into(),
+        ),
         _ => error.into(),
     }
 }

@@ -7,41 +7,34 @@ import { text } from "../../form-data";
 import { formatDateTime } from "../../utils";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
-import { videoModeUses } from "../../video-qualification";
 import "./cup-nextcloud-profiles.js";
 import "./cup-video-share-roots.js";
 
 type Loaded = schemas.VideoQualificationSettings;
 type Settings = Loaded["settings"];
-type Mode = Settings["mode"];
+type Submission = Settings["submission"];
 type Source = NonNullable<Settings["form_source"]>;
 type ActType = Settings["eligible_act_types"][number];
 type Representative = Settings["federation_representatives"][number];
 type ContactList = "eventContacts" | "federationRepresentatives";
 type Kept = schemas.FederationRepresentatives;
 
-/** Each mode with its label and what it does (#412); each adds to the one before. */
-const MODES: [Mode, string, string][] = [
-  ["off", "Aus", "Keine Videoqualifikation: Vereine sehen nichts davon."],
+/** Each way clubs submit, with its label and what it does (#416). */
+const SUBMISSIONS: [Submission, string, string][] = [
   [
-    "link_to_form",
-    "Link zum Formular",
-    "Vereine sehen Formular, Hinweise und Kontakte und tragen je Kür einen Video-Link ein. Kein Status, keine Mails.",
+    "club_mail",
+    "Manuell per Mail durch den Verein",
+    "Der Verein trägt die Video-URL ein und schickt den Antrag selbst per Mail an die Verbandsvertreter; die App bereitet die Mail vor. Kein PDF-Upload.",
   ],
   [
-    "link_tracking",
-    "Link + Verfolgung",
-    "Dazu Antrag als PDF, Status (offen, bestätigt, abgelehnt) und Mails an die Kontakte der Veranstaltung und die Vereine.",
+    "upload_club_mail",
+    "Formular-Upload, Mail durch den Verein",
+    "Der Verein trägt die Video-URL ein und lädt das ausgefüllte Formular hoch, schickt die Mail aber selbst; die App bereitet sie vor.",
   ],
   [
-    "on",
-    "Ein",
-    "Der volle Ablauf: dazu lädt der Server die Videos herunter, und die Verbandsvertreter bekommen Mails.",
-  ],
-  [
-    "on_without_rep_mail",
-    "Ein, ohne Mail an die Vertreter",
-    "Wie „Ein“, nur ohne Mails an die Verbandsvertreter.",
+    "upload_auto_mail",
+    "Formular-Upload mit automatischer Mail",
+    "Der Verein trägt die Video-URL ein und lädt das ausgefüllte Formular hoch; die App schickt den Antrag an die Verbandsvertreter und die Kontakte der Veranstaltung.",
   ],
 ];
 
@@ -68,12 +61,13 @@ function formLink(url: string) {
 }
 
 /**
- * The event's video qualification settings (Admin, #415, ADR 0030): mode,
- * form source, instructions, contacts, federation representatives (own ones
- * and groups the system admins keep), eligible act types and deadline. In
- * the modes that download videos it adds the Nextcloud profiles and share
- * roots they are fetched from; their edits reload only those lists, so
- * unsaved changes in the settings form stay.
+ * The event's video qualification settings (Admin, #415, ADR 0030): whether
+ * it is active, how clubs submit, whether clubs track their application, form
+ * source, instructions, contacts, federation representatives (own ones and
+ * groups the system admins keep), eligible act types and deadline. While
+ * active it adds the event's Nextcloud profiles and share roots, and the
+ * system's read-only; their edits reload only those lists, so unsaved changes
+ * in the settings form stay.
  */
 @customElement("cup-video-qualification-settings")
 export default class CupVideoQualificationSettings extends LitElement {
@@ -147,7 +141,9 @@ export default class CupVideoQualificationSettings extends LitElement {
   ];
 
   @state() private loaded: Loaded | null = null;
-  @state() private mode: Mode = "off";
+  @state() private enabled = false;
+  @state() private submission: Submission = "upload_auto_mail";
+  @state() private tracking = false;
   @state() private source: Source | "" = "";
   @state() private kept: Kept | null = null;
   @state() private formUrl = "";
@@ -174,7 +170,9 @@ export default class CupVideoQualificationSettings extends LitElement {
         unwrap(client.getVideoQualificationSettings()),
         unwrap(client.getFederationRepresentatives()),
       ]);
-      this.mode = loaded.settings.mode;
+      this.enabled = loaded.settings.enabled;
+      this.submission = loaded.settings.submission;
+      this.tracking = loaded.settings.club_tracking;
       this.source = loaded.settings.form_source ?? "";
       this.formUrl = loaded.settings.form_url ?? "";
       this.eventContacts = loaded.settings.event_contacts;
@@ -222,31 +220,46 @@ export default class CupVideoQualificationSettings extends LitElement {
       ${
         loaded
           ? html`${this.renderSettings(loaded)}
-            ${
-              videoModeUses(this.mode).downloads
-                ? html`<cup-nextcloud-profiles
-                      .profiles=${loaded.nextcloud_profiles}
-                      @changed=${this.reloadLists}
-                    ></cup-nextcloud-profiles>
-                    <cup-video-share-roots
-                      .roots=${loaded.share_roots}
-                      .profiles=${loaded.nextcloud_profiles}
-                      @changed=${this.reloadLists}
-                    ></cup-video-share-roots>`
-                : nothing
-            }`
+            ${this.enabled ? this.renderNextcloud(loaded) : nothing}`
           : nothing
       }
     </section>`;
   }
 
+  /** The event's own profiles and share roots, then the system's read-only. */
+  private renderNextcloud(loaded: Loaded) {
+    const own = <T extends { scope: string }>(list: T[]) =>
+      list.filter((item) => item.scope === "event");
+    const system = <T extends { scope: string }>(list: T[]) =>
+      list.filter((item) => item.scope === "system");
+    return html`<cup-nextcloud-profiles
+        .profiles=${own(loaded.nextcloud_profiles)}
+        @changed=${this.reloadLists}
+      ></cup-nextcloud-profiles>
+      <cup-video-share-roots
+        .roots=${own(loaded.share_roots)}
+        .profiles=${loaded.nextcloud_profiles}
+        @changed=${this.reloadLists}
+      ></cup-video-share-roots>
+      <cup-nextcloud-profiles
+        readonly
+        scope="system"
+        .profiles=${system(loaded.nextcloud_profiles)}
+      ></cup-nextcloud-profiles>
+      <cup-video-share-roots
+        readonly
+        scope="system"
+        .roots=${system(loaded.share_roots)}
+        .profiles=${system(loaded.nextcloud_profiles)}
+      ></cup-video-share-roots>`;
+  }
+
   private renderSettings(loaded: Loaded) {
     const s = loaded.settings;
-    const uses = videoModeUses(this.mode);
-    const needsSource = uses.form && !this.source;
-    const modeOptions = MODES.map(
+    const needsSource = this.enabled && !this.source;
+    const submissionOptions = SUBMISSIONS.map(
       ([value, label]) =>
-        html`<option value=${value} ?selected=${this.mode === value}>
+        html`<option value=${value} ?selected=${this.submission === value}>
           ${label}
         </option>`,
     );
@@ -270,23 +283,45 @@ export default class CupVideoQualificationSettings extends LitElement {
     );
     return html`<form @submit=${this.save}>
       <p class="muted">
-        Ein Moduswechsel löscht nichts: Anträge und Videos bleiben erhalten,
-        „Aus“ verhindert nur neue Anträge der Vereine.
+        Ausschalten löscht nichts: Anträge und Videos bleiben erhalten, es
+        verhindert nur neue Anträge der Vereine.
       </p>
       <label
-        >Modus
+        ><input
+          type="checkbox"
+          name="enabled"
+          .checked=${this.enabled}
+          @change=${this.chooseEnabled}
+        />
+        Videoqualifikation aktiv</label
+      >
+      <!-- Hidden, not left out: the save reads every value from the form. -->
+      <div ?hidden=${!this.enabled}>
+      <label
+        >Einreichung
         <select
           class="inline"
-          name="mode"
-          .value=${this.mode}
-          @change=${this.chooseMode}
+          name="submission"
+          .value=${this.submission}
+          @change=${this.chooseSubmission}
         >
-          ${modeOptions}
+          ${submissionOptions}
         </select></label
       >
-      <p class="muted">${MODES.find(([value]) => value === this.mode)?.[2]}</p>
-      <!-- Hidden, not left out: the save reads every value from the form. -->
-      <div ?hidden=${!uses.form}>
+      <p class="muted">${SUBMISSIONS.find(([value]) => value === this.submission)?.[2]}</p>
+      <label
+        ><input
+          type="checkbox"
+          name="club_tracking"
+          .checked=${this.tracking}
+          @change=${this.chooseTracking}
+        />
+        Verfolgung für Vereine (Status sichtbar, Mails bei Entscheidung)</label
+      >
+      <p class="muted">
+        Ohne Verfolgung tragen Admins Entscheidungen trotzdem ein, die Vereine
+        sehen aber keinen Status und bekommen keine Mails dazu.
+      </p>
       <label
         >Quelle des Antragsformulars
         <select
@@ -325,7 +360,7 @@ export default class CupVideoQualificationSettings extends LitElement {
                   type="url"
                   name="form_url"
                   size="60"
-                  ?required=${uses.form}
+                  ?required=${this.enabled}
                   .value=${this.formUrl}
                   @input=${this.editFormUrl}
               /></label>
@@ -595,8 +630,16 @@ export default class CupVideoQualificationSettings extends LitElement {
     );
   }
 
-  private chooseMode(event: Event) {
-    this.mode = (event.target as HTMLSelectElement).value as Mode;
+  private chooseEnabled(event: Event) {
+    this.enabled = (event.target as HTMLInputElement).checked;
+  }
+
+  private chooseSubmission(event: Event) {
+    this.submission = (event.target as HTMLSelectElement).value as Submission;
+  }
+
+  private chooseTracking(event: Event) {
+    this.tracking = (event.target as HTMLInputElement).checked;
   }
 
   private chooseSource(event: Event) {
@@ -608,7 +651,9 @@ export default class CupVideoQualificationSettings extends LitElement {
     const data = new FormData(event.target as HTMLFormElement);
     const deadline = text(data, "deadline");
     const settings: Settings = {
-      mode: this.mode,
+      enabled: this.enabled,
+      submission: this.submission,
+      club_tracking: this.tracking,
       form_source: this.source || null,
       form_url: text(data, "form_url") || null,
       instructions: text(data, "instructions"),

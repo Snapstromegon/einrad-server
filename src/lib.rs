@@ -44,3 +44,4 @@ pub mod system_status;
 pub mod templates;
 pub mod timeplan;
 pub mod utils;
+pub mod video_applications;
