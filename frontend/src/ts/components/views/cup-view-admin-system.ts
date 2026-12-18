@@ -86,6 +86,28 @@ export default class CupViewAdminSystem extends LitElement {
     await this.settings.run();
   }
 
+  /** Saves the size limits of the downloads; an empty field is "no value". */
+  async onSaveSizeLimits(e: SubmitEvent) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget as HTMLFormElement);
+    const gib = (name: string) =>
+      data.get(name) === "" ? null : Number(data.get(name));
+    this.error = null;
+    try {
+      await unwrap(
+        client.setVideoSizeLimits({
+          body: {
+            max_video_gib: gib("max_video_gib"),
+            storage_cap_gib: gib("storage_cap_gib"),
+          },
+        }),
+      );
+    } catch (e) {
+      this.error = `Größengrenzen konnten nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
   /** Sends the user's full role set, so only `system_admin` changes. */
   async onToggle(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -151,6 +173,35 @@ export default class CupViewAdminSystem extends LitElement {
             />
             Videos der Videoqualifikation auf dem Server herunterladen</label
           >
+          ${
+            s.video_downloads
+              ? html`<form @submit=${this.onSaveSizeLimits}>
+                  <label
+                    >Maximale Größe pro Video (GiB)
+                    <input
+                      type="number"
+                      name="max_video_gib"
+                      min="1"
+                      step="1"
+                      .value=${s.video_max_size_gib?.toString() ?? ""}
+                      placeholder="${s.video_max_size_gib_default} (Standard)"
+                    />
+                  </label>
+                  <label
+                    >Speicher insgesamt (GiB)
+                    <input
+                      type="number"
+                      name="storage_cap_gib"
+                      min="1"
+                      step="1"
+                      .value=${s.video_storage_cap_gib?.toString() ?? ""}
+                      placeholder="unbegrenzt"
+                    />
+                  </label>
+                  <button type="submit">Speichern</button>
+                </form>`
+              : nothing
+          }
           <cup-nextcloud-profiles
             scope="system"
             .profiles=${s.nextcloud_profiles}

@@ -15,6 +15,21 @@ const STATUS: [Status, string, string][] = [
   ["denied", "Abgelehnt", "bad"],
 ];
 
+const DOWNLOAD: Record<string, string> = {
+  queued: "Wartet auf den Download",
+  downloading: "Wird heruntergeladen",
+  ready: "Heruntergeladen",
+  failed: "Download fehlgeschlagen",
+  needs_password: "Passwort der Freigabe fehlt",
+  disabled: "Download auf diesem Server nicht aktiviert",
+  deleted: "Video gelöscht",
+};
+
+const size = (bytes: number) =>
+  bytes >= 1 << 20
+    ? `${(bytes / (1 << 20)).toFixed(1)} MB`
+    : `${Math.ceil(bytes / 1024)} kB`;
+
 const KIND: Record<string, string> = {
   submitted: "Eingereicht",
   resubmitted: "Erneut eingereicht",
@@ -110,6 +125,49 @@ export default class CupVideoApplications extends LitElement {
     }
   }
 
+  private retry = (event: Event) => {
+    const actId = (event.currentTarget as HTMLElement).dataset.actId ?? "";
+    return this.run("Download nicht neu gestartet", () =>
+      unwrap(client.retryVideoDownload({ body: { act_id: actId } })),
+    );
+  };
+
+  private deleteVideo = (event: Event) => {
+    const button = event.currentTarget as HTMLElement;
+    if (
+      !confirm(
+        `Die heruntergeladene Kopie des Videos von „${button.dataset.actName}“ vom Server löschen? Link, Passwort der Freigabe, PDF, Entscheidung und Verlauf bleiben erhalten. Die Kopie wird nur durch „Erneut versuchen“ wieder geladen.`,
+      )
+    ) {
+      return Promise.resolve();
+    }
+    return this.run("Video nicht gelöscht", () =>
+      unwrap(
+        client.deleteVideoDownload({
+          body: { act_id: button.dataset.actId ?? "" },
+        }),
+      ),
+    );
+  };
+
+  private deletePdf = (event: Event) => {
+    const button = event.currentTarget as HTMLElement;
+    if (
+      !confirm(
+        `Das hochgeladene PDF von „${button.dataset.actName}“ vom Server löschen? Video-Link, heruntergeladene Kopie, Entscheidung und Verlauf bleiben erhalten. Der Verein kann ein neues PDF hochladen.`,
+      )
+    ) {
+      return Promise.resolve();
+    }
+    return this.run("PDF nicht gelöscht", () =>
+      unwrap(
+        client.deleteVideoApplicationPdf({
+          body: { act_id: button.dataset.actId ?? "" },
+        }),
+      ),
+    );
+  };
+
   private decide = async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.target as HTMLFormElement;
@@ -177,6 +235,73 @@ export default class CupVideoApplications extends LitElement {
     );
   }
 
+  private renderDownload(a: Application) {
+    const download = a.download;
+    const canRetry = [
+      "queued",
+      "failed",
+      "needs_password",
+      "disabled",
+      "deleted",
+    ].includes(download.state);
+    return html`<p>
+      Download: <b>${DOWNLOAD[download.state] ?? download.state}</b>
+      ${download.size != null ? html`(${size(download.size)})` : nothing}
+      ${download.error ? html`– ${download.error}` : nothing}
+      ${
+        download.video_deleted_at
+          ? html`· Video gelöscht am ${time(download.video_deleted_at)}`
+          : nothing
+      }
+      ${
+        download.pdf_deleted_at
+          ? html`· PDF gelöscht am ${time(download.pdf_deleted_at)}`
+          : nothing
+      }
+      ${
+        canRetry
+          ? html`<button
+              class="btn"
+              type="button"
+              ?disabled=${this.busy}
+              data-act-id=${a.act_id}
+              @click=${this.retry}
+            >
+              Erneut versuchen
+            </button>`
+          : nothing
+      }
+      ${
+        download.state === "ready"
+          ? html`<button
+              class="btn"
+              type="button"
+              ?disabled=${this.busy}
+              data-act-id=${a.act_id}
+              data-act-name=${a.act_name}
+              @click=${this.deleteVideo}
+            >
+              Video löschen
+            </button>`
+          : nothing
+      }
+      ${
+        a.has_pdf
+          ? html`<button
+              class="btn"
+              type="button"
+              ?disabled=${this.busy}
+              data-act-id=${a.act_id}
+              data-act-name=${a.act_name}
+              @click=${this.deletePdf}
+            >
+              PDF löschen
+            </button>`
+          : nothing
+      }
+    </p>`;
+  }
+
   private renderApplication(a: Application) {
     const options = STATUS.map(
       ([value, label]) =>
@@ -223,6 +348,7 @@ export default class CupVideoApplications extends LitElement {
             : nothing
         }
       </p>
+      ${this.renderDownload(a)}
       <form data-act-id=${a.act_id} @submit=${this.decide}>
         <input
           class="inline"
