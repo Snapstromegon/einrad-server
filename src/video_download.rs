@@ -91,6 +91,9 @@ pub struct DownloadPlan {
     pub credentials: Option<Credentials>,
     /// The password is the club's: a 401 then means `needs_password`.
     pub club_password: bool,
+    /// A Nextcloud public share (`public.php`): Nextcloud answers it only
+    /// with `X-Requested-With: XMLHttpRequest`, password or not.
+    pub public_share: bool,
 }
 
 const ANONYMOUS: &str = "anonymous";
@@ -165,6 +168,7 @@ pub fn plan_download(
                 url: url.to_string(),
                 credentials: Some(profiles[profile].credentials()),
                 club_password: false,
+                public_share: false,
             });
         }
         UrlMatch::Other => {
@@ -172,6 +176,7 @@ pub fn plan_download(
                 url: url.to_string(),
                 credentials: None,
                 club_password: false,
+                public_share: false,
             });
         }
         UrlMatch::ShareRoot {
@@ -197,6 +202,7 @@ pub fn plan_download(
             url: join_segments(&base, &segments).ok_or(UNSUPPORTED)?,
             credentials: Some(profile.credentials()),
             club_password: false,
+            public_share: false,
         });
     }
     // Nextcloud 29+: a share's files are at /public.php/dav/files/<token>; the
@@ -214,6 +220,7 @@ pub fn plan_download(
             password,
         }),
         club_password: club,
+        public_share: true,
     })
 }
 
@@ -237,6 +244,7 @@ impl Profile {
             url: folder_url(join_segments(&base, &segments).ok_or(UNSUPPORTED)?),
             credentials: Some(self.credentials()),
             club_password: false,
+            public_share: false,
         })
     }
 
@@ -516,6 +524,9 @@ impl Fetcher {
                 (&plan.credentials, url.origin() == origin)
             {
                 request = request.basic_auth(username, Some(password));
+            }
+            if plan.public_share && url.origin() == origin {
+                request = request.header("X-Requested-With", "XMLHttpRequest");
             }
             let response = request
                 .send()
@@ -1016,6 +1027,7 @@ mod tests {
         assert_eq!(p.url, "https://example.org/v.mp4");
         assert_eq!(p.credentials, None);
         assert!(!p.club_password);
+        assert!(!p.public_share);
         assert!(plan("ftp://example.org/v.mp4", None).is_err());
         assert!(plan("nope", None).is_err());
     }
@@ -1040,6 +1052,7 @@ mod tests {
         );
         assert_eq!(p.credentials, creds("anonymous", "root-pw"));
         assert!(!p.club_password);
+        assert!(p.public_share);
     }
 
     #[test]

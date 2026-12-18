@@ -88,6 +88,16 @@ fn record(fake: &Fake, path: &str, headers: &HeaderMap) -> Option<String> {
     auth
 }
 
+/// Nextcloud answers public share requests (`public.php`) only with
+/// `X-Requested-With: XMLHttpRequest`, password or not: without it, 401.
+fn public_share(headers: &HeaderMap) -> Option<Response> {
+    (headers
+        .get("x-requested-with")
+        .and_then(|v| v.to_str().ok())
+        != Some("XMLHttpRequest"))
+    .then(|| StatusCode::UNAUTHORIZED.into_response())
+}
+
 fn needs(auth: Option<String>, expected: &str) -> Option<Response> {
     (auth.as_deref() != Some(expected)).then(|| StatusCode::UNAUTHORIZED.into_response())
 }
@@ -183,6 +193,9 @@ async fn serve_fake() -> (SocketAddr, Fake) {
             get(
                 |State(f): State<Fake>, Path(token): Path<String>, headers: HeaderMap| async move {
                     let auth = record(&f, &format!("/share/{token}"), &headers);
+                    if let Some(denied) = public_share(&headers) {
+                        return denied;
+                    }
                     let expected = match token.as_str() {
                         "tok" => Some("share-pw"),
                         "club" => Some("club-pw"),
@@ -205,6 +218,10 @@ async fn serve_fake() -> (SocketAddr, Fake) {
                  Path(token): Path<String>,
                  headers: HeaderMap| async move {
                     let label = format!("/list/share/{token}");
+                    if let Some(denied) = public_share(&headers) {
+                        record(&f, &label, &headers);
+                        return denied;
+                    }
                     match token.as_str() {
                         "tok" => list(
                             &f,
