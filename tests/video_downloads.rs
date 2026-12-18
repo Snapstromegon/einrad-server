@@ -1098,3 +1098,49 @@ async fn size_limits_must_be_positive_and_need_the_system_admin() {
         StatusCode::FORBIDDEN
     );
 }
+
+/// The stored copies the System view reports: count and bytes.
+async fn stored(app: &TestApp, admin: &str) -> (Value, Value) {
+    let body = app
+        .get("/api/query/get_system_settings", Some(admin))
+        .await
+        .body;
+    (
+        body["stored_videos"].clone(),
+        body["stored_video_bytes"].clone(),
+    )
+}
+
+async fn delete_all(app: &TestApp, cookie: &str) -> StatusCode {
+    app.post(
+        "/api/command/delete_all_video_downloads",
+        json!({}),
+        Some(cookie),
+    )
+    .await
+    .status
+}
+
+#[tokio::test]
+async fn a_system_admin_deletes_all_copies_once_downloads_are_off() {
+    let app = app().await;
+    let (admin, club, act, url) = confirmed_with_video_and_pdf(&app).await;
+    assert_eq!((files(&app), pdfs(&app)), (1, 1));
+    assert_eq!(stored(&app, &admin).await.0, 1);
+
+    // Only while downloads are off, and only for the system admin.
+    assert_eq!(delete_all(&app, &admin).await, StatusCode::CONFLICT);
+    set_system_downloads(&app, &admin, false).await;
+    assert_eq!(delete_all(&app, &club).await, StatusCode::FORBIDDEN);
+    assert_eq!(files(&app), 1);
+
+    assert_eq!(delete_all(&app, &admin).await, StatusCode::OK);
+    assert_eq!((files(&app), pdfs(&app)), (0, 1));
+    assert_eq!(stored(&app, &admin).await, (json!(0), json!(0)));
+    let entry = first_application(&app, &admin).await;
+    assert_eq!(entry["download"]["state"], "deleted");
+    assert_eq!(entry["video_url"], url);
+    assert_eq!(entry["status"], "confirmed");
+    assert_eq!(entry["has_pdf"], true);
+    assert_eq!(download_of(&app, &club, &act).await["state"], "deleted");
+}

@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "save_video_application",
     "decide_video_application",
     "retry_video_download",
+    "delete_all_video_downloads",
     "delete_video_download",
     "delete_video_application_pdf",
     "edit_club_act",

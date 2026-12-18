@@ -16,6 +16,7 @@ mod create_club_group;
 mod create_competition;
 mod create_db_backup;
 mod decide_video_application;
+mod delete_all_video_downloads;
 mod delete_booking;
 mod delete_category;
 mod delete_club_group;
@@ -231,6 +232,9 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(decide_video_application::decide_video_application))
         .routes(routes!(retry_video_download::retry_video_download))
         .routes(routes!(delete_video_download::delete_video_download))
+        .routes(routes!(
+            delete_all_video_downloads::delete_all_video_downloads
+        ))
         .routes(routes!(
             delete_video_application_pdf::delete_video_application_pdf
         ))

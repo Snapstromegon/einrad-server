@@ -4,6 +4,7 @@ import { describe, test } from "vite-plus/test";
 import { ApiError, errorMessage, failureText, unwrap } from "../src/ts/api.ts";
 import {
   breakImage,
+  formatSize,
   normalizationLabel,
   songProblem,
   sponsorImage,
@@ -1389,5 +1390,14 @@ describe("normalization status (#468)", () => {
       songProblem({ song_file: null, normalization_status: "invalid" }),
       null,
     );
+  });
+});
+
+describe("formatSize", () => {
+  test("binary units with a unit from bytes to GB", () => {
+    assert.equal(formatSize(512), "512 B");
+    assert.equal(formatSize(532 * 1024), "532 KB");
+    assert.equal(formatSize(1.4 * 1024 * 1024), "1,4 MB");
+    assert.equal(formatSize(2.5 * 1024 ** 3), "2,5 GB");
   });
 });

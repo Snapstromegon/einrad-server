@@ -8,6 +8,13 @@ import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
 import { withRole } from "../../roles";
+import { formatSize } from "../../utils";
+
+/** "1 heruntergeladenes Video", "3 heruntergeladene Videos". */
+const storedVideos = (count: number) =>
+  count === 1
+    ? "1 heruntergeladenes Video"
+    : `${count} heruntergeladene Videos`;
 import "../elements/cup-federation-representatives.js";
 import "../elements/cup-nextcloud-profiles.js";
 import "../elements/cup-video-share-roots.js";
@@ -108,6 +115,25 @@ export default class CupViewAdminSystem extends LitElement {
     await this.settings.run();
   }
 
+  /** Deletes every downloaded video copy; links, PDFs and decisions stay. */
+  async onDeleteAllVideos(e: Event) {
+    const stored = Number((e.currentTarget as HTMLButtonElement).dataset.count);
+    if (
+      !confirm(
+        `${stored === 1 ? "Das heruntergeladene Video" : `Alle ${stored} heruntergeladenen Videos`} vom Server löschen? Links, PDFs, Entscheidungen und Verlauf der Anträge bleiben erhalten.`,
+      )
+    ) {
+      return;
+    }
+    this.error = null;
+    try {
+      await unwrap(client.deleteAllVideoDownloads());
+    } catch (e) {
+      this.error = `Videos konnten nicht gelöscht werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
   /** Sends the user's full role set, so only `system_admin` changes. */
   async onToggle(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -200,7 +226,20 @@ export default class CupViewAdminSystem extends LitElement {
                   </label>
                   <button type="submit">Speichern</button>
                 </form>`
-              : nothing
+              : s.stored_videos > 0
+                ? html`<p>
+                    Noch ${storedVideos(s.stored_videos)}
+                    (${formatSize(s.stored_video_bytes)}) auf dem Server.
+                    <button
+                      class="btn danger"
+                      type="button"
+                      data-count=${s.stored_videos}
+                      @click=${this.onDeleteAllVideos}
+                    >
+                      Alle Videos löschen
+                    </button>
+                  </p>`
+                : nothing
           }
           <cup-nextcloud-profiles
             scope="system"
