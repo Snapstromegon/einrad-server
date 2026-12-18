@@ -16,9 +16,11 @@ use std::{
 };
 
 use reqwest::{
-    StatusCode,
+    Method, StatusCode,
     dns::{Addrs, Name, Resolve, Resolving},
-    header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION, USER_AGENT},
+    header::{
+        CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, USER_AGENT,
+    },
     redirect,
 };
 use time::OffsetDateTime;
@@ -42,6 +44,10 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// A whole download, however slow.
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const MAX_REDIRECTS: usize = 5;
+/// A folder listing for a connection test, however slow.
+const LIST_TIMEOUT: Duration = Duration::from_secs(20);
+/// The most of a listing's answer that is read.
+const LIST_MAX_BYTES: usize = 1 << 20;
 /// The worker also looks at the queue this often: a change made on another
 /// instance sharing the database wakes only that one.
 const POLL: Duration = Duration::from_secs(300);
@@ -88,6 +94,15 @@ pub struct DownloadPlan {
 }
 
 const ANONYMOUS: &str = "anonymous";
+const UNSUPPORTED: &str = "Die URL wird nicht unterstützt.";
+
+/// A folder's WebDAV URL ends with a slash.
+fn folder_url(mut url: String) -> String {
+    if !url.ends_with('/') {
+        url.push('/');
+    }
+    url
+}
 
 /// The URL below `base` (an instance URL) with `segments` appended, encoded.
 /// `None` if a segment is `..`: a path must stay inside its share or folder.
@@ -133,7 +148,6 @@ pub fn plan_download(
     roots: &[ShareRoot],
     club_password: Option<&str>,
 ) -> Result<DownloadPlan, &'static str> {
-    const UNSUPPORTED: &str = "Die URL wird nicht unterstützt.";
     let url = url::Url::parse(video_url.trim()).map_err(|_| UNSUPPORTED)?;
     if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
         return Err(UNSUPPORTED);
@@ -203,7 +217,29 @@ pub fn plan_download(
     })
 }
 
+impl ShareRoot {
+    /// The plan to list the share's top level (or the mapped folder), planned
+    /// as a download of the share's own link is.
+    pub fn listing_plan(&self) -> Result<DownloadPlan, &'static str> {
+        let link = format!("{}/s/{}", self.instance_url, self.token);
+        let mut plan = plan_download(&link, &[], std::slice::from_ref(self), None)?;
+        plan.url = folder_url(plan.url);
+        Ok(plan)
+    }
+}
+
 impl Profile {
+    /// The plan to list the top level of the profile's user folder.
+    pub fn listing_plan(&self) -> Result<DownloadPlan, &'static str> {
+        let base = instance_key(&self.instance_url).ok_or(UNSUPPORTED)?;
+        let segments = ["remote.php", "dav", "files", self.username.as_str()];
+        Ok(DownloadPlan {
+            url: folder_url(join_segments(&base, &segments).ok_or(UNSUPPORTED)?),
+            credentials: Some(self.credentials()),
+            club_password: false,
+        })
+    }
+
     fn credentials(&self) -> Credentials {
         Credentials {
             username: self.username.clone(),
@@ -423,21 +459,57 @@ impl Fetcher {
         result
     }
 
-    async fn transfer(
+    /// Counts the entries below a folder with a WebDAV `PROPFIND` of depth 1
+    /// (the answer lists the folder itself first), for the connection test.
+    pub async fn list(&self, plan: &DownloadPlan) -> Result<usize, FetchError> {
+        let method = Method::from_bytes(b"PROPFIND").map_err(|_| FetchError::Failed)?;
+        let headers = HeaderMap::from_iter([(
+            HeaderName::from_static("depth"),
+            HeaderValue::from_static("1"),
+        )]);
+        tokio::time::timeout(LIST_TIMEOUT, async {
+            let mut response = self.follow(method, plan, headers).await?;
+            match response.status() {
+                StatusCode::MULTI_STATUS => {}
+                StatusCode::UNAUTHORIZED => return Err(FetchError::Unauthorized),
+                status => return Err(FetchError::Status(status.as_u16())),
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|e| FetchError::from(e.without_url()))?
+            {
+                body.extend_from_slice(&chunk);
+                if body.len() > LIST_MAX_BYTES {
+                    return Err(FetchError::Failed);
+                }
+            }
+            let responses = String::from_utf8_lossy(&body)
+                .matches("<d:response>")
+                .count();
+            Ok(responses.saturating_sub(1))
+        })
+        .await
+        .unwrap_or(Err(FetchError::Timeout))
+    }
+
+    /// Sends the request, following redirects by hand: every hop is validated
+    /// and credentials go only to the origin of the plan's URL.
+    async fn follow(
         &self,
+        method: Method,
         plan: &DownloadPlan,
-        dest: &Path,
-        max_video: u64,
-        max_total: u64,
-    ) -> Result<Fetched, FetchError> {
+        headers: HeaderMap,
+    ) -> Result<reqwest::Response, FetchError> {
         let mut url = url::Url::parse(&plan.url).map_err(|_| FetchError::Blocked)?;
         let origin = url.origin();
-        let mut response = None;
         for _ in 0..=MAX_REDIRECTS {
             check_url(&url, self.policy)?;
             let mut request = self
                 .http
-                .get(url.clone())
+                .request(method.clone(), url.clone())
+                .headers(headers.clone())
                 .header(USER_AGENT, "einrad-server");
             // Credentials only to the origin they were configured for.
             if let (Some(Credentials { username, password }), true) =
@@ -445,24 +517,32 @@ impl Fetcher {
             {
                 request = request.basic_auth(username, Some(password));
             }
-            let current = request
+            let response = request
                 .send()
                 .await
                 .map_err(|e| FetchError::from(e.without_url()))?;
-            if current.status().is_redirection() {
-                let next = current
+            if response.status().is_redirection() {
+                url = response
                     .headers()
                     .get(LOCATION)
                     .and_then(|l| l.to_str().ok())
                     .and_then(|l| url.join(l).ok())
                     .ok_or(FetchError::Failed)?;
-                url = next;
                 continue;
             }
-            response = Some(current);
-            break;
+            return Ok(response);
         }
-        let mut response = response.ok_or(FetchError::TooManyRedirects)?;
+        Err(FetchError::TooManyRedirects)
+    }
+
+    async fn transfer(
+        &self,
+        plan: &DownloadPlan,
+        dest: &Path,
+        max_video: u64,
+        max_total: u64,
+    ) -> Result<Fetched, FetchError> {
+        let mut response = self.follow(Method::GET, plan, HeaderMap::new()).await?;
         match response.status() {
             StatusCode::OK => {}
             StatusCode::UNAUTHORIZED => return Err(FetchError::Unauthorized),

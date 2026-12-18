@@ -219,6 +219,12 @@ fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
     .map(|instance| (instance, token.to_string()))
 }
 
+/// Splits a pasted share link as [`nextcloud_share`] does; `None` if it is not
+/// an http(s) Nextcloud share link.
+pub fn parse_share_link(link: &str) -> Option<(String, String)> {
+    nextcloud_share(&url::Url::parse(link.trim()).ok()?)
+}
+
 /// What a video URL matches among the Nextcloud profiles and share roots,
 /// given by their position in the lists that were searched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -947,6 +953,28 @@ mod tests {
                 "abc".to_string(),
             )],
         )
+    }
+
+    #[test]
+    fn a_share_link_splits_into_instance_and_token() {
+        let split = |link| parse_share_link(link);
+        let expected = Some((
+            "https://cloud.example.org".to_string(),
+            "AbC123".to_string(),
+        ));
+        assert_eq!(split("https://cloud.example.org/s/AbC123"), expected);
+        assert_eq!(
+            split(" https://Cloud.example.org/index.php/s/AbC123/ "),
+            expected
+        );
+        assert_eq!(
+            split("https://example.org/nc/s/AbC123"),
+            Some(("https://example.org/nc".to_string(), "AbC123".to_string()))
+        );
+        assert_eq!(split("https://cloud.example.org"), None);
+        assert_eq!(split("https://cloud.example.org/s/"), None);
+        assert_eq!(split("ftp://cloud.example.org/s/AbC123"), None);
+        assert_eq!(split("AbC123"), None);
     }
 
     #[test]

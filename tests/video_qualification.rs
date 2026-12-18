@@ -669,12 +669,35 @@ async fn profile_passwords_are_write_only() {
 fn share(profile_id: Option<&Value>, folder: Option<&str>) -> Value {
     json!({
         "scope": "event",
-        "instance_url": "https://cloud.example.org",
-        "share_token": "AbC123",
+        "share_link": "https://cloud.example.org/s/AbC123",
         "password": "share-secret",
         "profile_id": profile_id,
         "folder_path": folder,
     })
+}
+
+#[tokio::test]
+async fn a_share_root_takes_one_link_the_server_splits() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let save = "/api/command/save_video_share_root";
+    let mut body = share(None, None);
+    body["share_link"] = json!(" https://cloud.example.org/index.php/s/AbC123/ ");
+    let created = post(&app, &admin, save, body.clone()).await;
+    assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+    let root = settings(&app, &admin).await["share_roots"][0].clone();
+    assert_eq!(root["instance_url"], "https://cloud.example.org");
+    assert_eq!(root["share_token"], "AbC123");
+
+    body["id"] = created.body["id"].clone();
+    body["share_link"] = json!("https://cloud.example.org/index.html");
+    let bad = post(&app, &admin, save, body).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert!(
+        bad.body["message"].as_str().unwrap().contains("Freigabe"),
+        "{:?}",
+        bad.body
+    );
 }
 
 #[tokio::test]
@@ -954,7 +977,7 @@ async fn share_roots_may_use_a_system_profile_but_a_system_root_only_a_system_on
     .await;
     assert_eq!(event_root.status, StatusCode::OK, "{:?}", event_root.body);
     let mut system_root = with_scope(share(Some(&event_profile), Some("Videos")), "system");
-    system_root["share_token"] = json!("SysTok");
+    system_root["share_link"] = json!("https://cloud.example.org/s/SysTok");
     assert_eq!(
         post(&app, &admin, save_root, system_root.clone())
             .await

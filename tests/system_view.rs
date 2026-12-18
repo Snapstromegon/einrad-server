@@ -132,8 +132,7 @@ async fn the_system_view_lists_the_system_profiles_and_share_roots_without_secre
         ),
         (
             "save_video_share_root",
-            serde_json::json!({ "scope": "system", "instance_url": "https://cloud.example.org",
-                "share_token": "SysTok", "password": "share-secret" }),
+            serde_json::json!({ "scope": "system", "share_link": "https://cloud.example.org/s/SysTok", "password": "share-secret" }),
         ),
     ] {
         let response = app

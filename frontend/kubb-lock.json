@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "793a41dfc43cb120092d42dba8b8317cb74205790aaecdb2d115166127ff0ef3",
+      "hash": "43df47d7230a6933378cd6cfc489ab380b1a245620137e8571a09a25835e6ce4",
       "sources": [
         "../openapi.json"
       ]
@@ -330,8 +330,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "7b9437acba4ce1a5a0573dae4302cbb61e5a2867f901a489e8da6387fbec0f41",
-      "output": "54a2ca9769276f5e73b103e385424fb812f78aab46ce3db41e7fd5c244fd691f"
+      "source": "8e5cc484e53c970c770b711cd08712f82a6fbbb05a59de4191d8f14fcdf0445f",
+      "output": "c5d1fa83a77178148a6d3a0b01053f922cdd47eaf61e575527b1efa0c74515b5"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -586,8 +586,8 @@
       "output": "124a0c2a8e5144d9d1cf30268fcdc2b00db3615438efe291c6c2eecb1ccd8c8e"
     },
     "src/ts/gen/clients/saveVideoShareRoot.ts": {
-      "source": "1d267f0c7b425a23c54e57e03d322bbb5ded8dccec306988ae19da4e5339793a",
-      "output": "872c61b4d6f574ea260ca857fd01ea31c009e75acafe0fa35d9cd2a10b76831b"
+      "source": "139f364b02e22c367accc2cf1f67c9b68a4bd1d0bfa84b647b6ea3c99df46e72",
+      "output": "312ce81972c27286f7500811f546038fe4117c900d0cccb25d604e3dcd75fb8b"
     },
     "src/ts/gen/clients/seatJudge.ts": {
       "source": "effc87dfc30358bffe5719130bbacbabf68623935ea49d722998ec012104a5d2",
@@ -717,6 +717,14 @@
       "source": "df9b65693f91d13fe8ac9235c4f8ef6fec81e27bf7600412901a73471b960e67",
       "output": "e14c50f3a238792e7cd2625de72a526bd11b87209c641d97739388441e8d5d23"
     },
+    "src/ts/gen/clients/testNextcloudProfile.ts": {
+      "source": "6d442bedf96a65189b9f87187f60524db538346d1665f38634b8dadda69b7a50",
+      "output": "19766fc6353813e70329678c8429f6c06af733fc0bf2ab925107a8b76f4aaa16"
+    },
+    "src/ts/gen/clients/testVideoShareRoot.ts": {
+      "source": "4ede769c40e4d854fc7b95e0e253a6df2c76dad2126af452a96f6b4d4888f6f9",
+      "output": "79ded12f8549de2e01170c11de5e2223a4a2b33d52c21d9d0fa18af9b04bf9ea"
+    },
     "src/ts/gen/clients/timeplanBackward.ts": {
       "source": "8acd5b4d7b13534fe3bf466f1d70f21851079db14d578215dc7ef3ca6fe36510",
       "output": "6c6902ba0fd2ac20b77f2ed1457e9d166d6426116a73e079662bf19d81cb6488"
@@ -746,12 +754,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "be72872ea1b73e0bf6ca3d438b032f942590995cb03b17413e02a871f0ccbda1",
-      "output": "e93a39a87196b92065aaf61496e335cffa25a612793592cd2166c5dff7d48c71"
+      "source": "103fedea640da852924db634d79ee33b4eb40f068c0d334f7de48a245a96cd59",
+      "output": "78ea8150fd3bf199ce87845dd5f6ca95e52d7efbae5ef2922708b9f96e4bd912"
     },
     "src/ts/gen/types.ts": {
-      "source": "5c63937951e8d9fe025868d7612a894fb510e20890f2c7c0ac3a3dc8d4d4f0f1",
-      "output": "c23c38145e976faf456241bc9c41a896e4d070fa582f23a2fe392d52bca5fdb3"
+      "source": "45c38960e20a34baf545dda9efebc71ccbb53478f998f79f64f120fe03b2db53",
+      "output": "84134a256a9224f2fae3161c42b096046b72d41a6c598d75adba0b81e16847e1"
     }
   }
 }

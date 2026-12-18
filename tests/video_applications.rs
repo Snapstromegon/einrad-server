@@ -269,8 +269,7 @@ async fn only_an_unmatched_nextcloud_share_keeps_a_password() {
             "/api/command/save_video_share_root",
             json!({
                 "scope": "event",
-                "instance_url": "https://cloud.example.org",
-                "share_token": "AbCdEf",
+                "share_link": "https://cloud.example.org/s/AbCdEf",
                 "password": "event-pw",
             }),
             Some(&admin),
@@ -286,8 +285,7 @@ async fn only_an_unmatched_nextcloud_share_keeps_a_password() {
             "/api/command/save_video_share_root",
             json!({
                 "scope": "system",
-                "instance_url": "https://cloud.example.org",
-                "share_token": "SysTok",
+                "share_link": "https://cloud.example.org/s/SysTok",
             }),
             Some(&admin),
         )

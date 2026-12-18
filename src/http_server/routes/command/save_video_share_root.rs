@@ -12,26 +12,26 @@ use crate::{
     redacted::Redacted,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    utils::is_http_url,
+    video_applications::parse_share_link,
 };
 
 #[derive(Deserialize, ToSchema)]
 pub struct SaveVideoShareRootBody {
     /// The system's share roots (system admin) or the event's.
-    scope: Scope,
+    pub(super) scope: Scope,
     /// The entry to change; without one a new entry is created.
-    id: Option<Uuid>,
-    instance_url: String,
-    /// The share's token (the last part of its public link).
-    share_token: String,
+    pub(super) id: Option<Uuid>,
+    /// The share's public link, e.g. `https://cloud.example.org/s/AbC123`;
+    /// the server splits it into instance and token.
+    share_link: String,
     /// The share's password; write-only. `None` keeps the stored one, with
     /// `clear_password` it is removed.
     password: Option<String>,
     #[serde(default)]
-    clear_password: bool,
+    pub(super) clear_password: bool,
     /// For a share that disallows downloads: the profile and its user folder
     /// the share maps to; both or neither.
-    profile_id: Option<Uuid>,
+    pub(super) profile_id: Option<Uuid>,
     folder_path: Option<String>,
 }
 
@@ -40,12 +40,47 @@ impl std::fmt::Debug for SaveVideoShareRootBody {
         f.debug_struct("SaveVideoShareRootBody")
             .field("scope", &self.scope)
             .field("id", &self.id)
-            .field("instance_url", &self.instance_url)
-            .field("share_token", &Redacted(&self.share_token))
+            .field("share_link", &Redacted(&self.share_link))
             .field("password", &Redacted(&self.password))
             .field("profile_id", &self.profile_id)
             .field("folder_path", &self.folder_path)
             .finish()
+    }
+}
+
+/// A share root's form values, checked.
+pub(super) struct ShareRootInput {
+    pub instance_url: String,
+    pub token: String,
+    pub folder: Option<String>,
+    pub password: Option<String>,
+}
+
+impl SaveVideoShareRootBody {
+    /// Splits the link and checks that a profile comes with its folder.
+    pub(super) fn validate(&self) -> Result<ShareRootInput, HttpError> {
+        let (instance_url, token) = parse_share_link(&self.share_link).ok_or_else(|| {
+            HttpError::BadRequestMessage(
+                "Gib den Link der Freigabe an, z. B. https://cloud.example.org/s/AbC123.".into(),
+            )
+        })?;
+        let folder = self
+            .folder_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .map(str::to_string);
+        if self.profile_id.is_some() != folder.is_some() {
+            return Err(HttpError::BadRequestMessage(
+                "Profil und Ordner gehören zusammen: gib beide an oder keins von beiden.".into(),
+            ));
+        }
+        Ok(ShareRootInput {
+            instance_url,
+            token,
+            folder,
+            password: self.password.clone().filter(|p| !p.is_empty()),
+        })
     }
 }
 
@@ -54,8 +89,7 @@ pub struct SaveVideoShareRootResponse {
     id: Uuid,
 }
 
-/// Creates or changes a public share root (instance URL, share token,
-/// password), optionally mapped to a profile's user folder for shares that
+/// Creates or changes a public share root (the share's link, password), optionally mapped to a profile's user folder for shares that
 /// disallow downloads. The password is write-only. Event entries: admin and
 /// either kind of profile; system entries: system admin and system profiles.
 #[utoipa::path(
@@ -80,23 +114,12 @@ pub async fn save_video_share_root(
     Json(body): Json<SaveVideoShareRootBody>,
 ) -> Result<Json<SaveVideoShareRootResponse>, HttpError> {
     body.scope.ensure_may_edit(&granted)?;
-    let instance_url = body.instance_url.trim().trim_end_matches('/').to_string();
-    let token = body.share_token.trim().to_string();
-    let folder = body
-        .folder_path
-        .map(|f| f.trim().to_string())
-        .filter(|f| !f.is_empty());
-    let password = body.password.filter(|p| !p.is_empty());
-    if !is_http_url(&instance_url) || token.is_empty() {
-        return Err(HttpError::BadRequestMessage(
-            "Gib die http(s)-URL der Nextcloud und das Token der Freigabe an.".into(),
-        ));
-    }
-    if body.profile_id.is_some() != folder.is_some() {
-        return Err(HttpError::BadRequestMessage(
-            "Profil und Ordner gehören zusammen: gib beide an oder keins von beiden.".into(),
-        ));
-    }
+    let ShareRootInput {
+        instance_url,
+        token,
+        folder,
+        password,
+    } = body.validate()?;
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
     // The foreign key needs the profile's scope next to its id.

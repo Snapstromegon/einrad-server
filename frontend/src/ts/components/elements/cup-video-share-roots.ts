@@ -5,6 +5,7 @@ import { client, type schemas } from "../../apiClient";
 import { text } from "../../form-data";
 import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
+import { type Connection, renderConnection } from "./connection-result";
 
 type Profile = schemas.NextcloudProfile;
 type ShareRoot = schemas.VideoShareRoot;
@@ -58,6 +59,7 @@ export default class CupVideoShareRoots extends LitElement {
   @state() private editing: ShareRoot | null = null;
   @state() private busy = false;
   @state() private error = "";
+  @state() private connection: Connection | null = null;
 
   override render() {
     const rows = this.roots.map((root) => {
@@ -119,10 +121,9 @@ export default class CupVideoShareRoots extends LitElement {
           ${profile.scope === "system" ? `${profile.name} (System)` : profile.name}
         </option>`,
     );
-    return html`<form @submit=${this.save}>
+    return html`<form @submit=${this.save} @input=${this.clearResult}>
         <h4>${editing ? "Freigabe bearbeiten" : "Freigabe hinzufügen"}</h4>
-        <input class="inline" name="instance_url" type="url" placeholder="https://cloud.example.org" aria-label="Nextcloud-URL" required .value=${editing?.instance_url ?? ""} />
-        <input class="inline" name="share_token" placeholder="Token der Freigabe" aria-label="Token der Freigabe" required .value=${editing?.share_token ?? ""} />
+        <input class="inline" name="share_link" type="url" placeholder="https://cloud.example.org/s/AbC123" aria-label="Link der Freigabe" required .value=${editing ? `${editing.instance_url}/s/${editing.share_token}` : ""} />
         <input class="inline" name="password" type="password" autocomplete="new-password" placeholder=${editing?.has_password ? "unverändert" : "Passwort (optional)"} aria-label="Passwort der Freigabe" />
         ${
           editing?.has_password
@@ -138,6 +139,10 @@ export default class CupVideoShareRoots extends LitElement {
         </select>
         <input class="inline" name="folder_path" placeholder="Ordner im Profil (mit Profil)" aria-label="Ordner im Benutzerordner" .value=${editing?.folder_path ?? ""} />
         <button class="btn" ?disabled=${this.busy}>Speichern</button>
+        <button type="button" class="btn" ?disabled=${this.busy} @click=${this.test}>
+          Verbindung testen
+        </button>
+        ${renderConnection(this.connection)}
         ${
           editing
             ? html`<button type="button" class="btn" @click=${this.cancel}>
@@ -164,29 +169,54 @@ export default class CupVideoShareRoots extends LitElement {
     }
   }
 
-  private save = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const form = event.target as HTMLFormElement;
+  /** The form's current values, as `saveVideoShareRoot` and the test take them. */
+  private body(form: HTMLFormElement) {
     const data = new FormData(form);
-    const body = {
+    return {
       scope: this.scope,
       id: this.editing?.id ?? null,
-      instance_url: text(data, "instance_url"),
-      share_token: text(data, "share_token"),
+      share_link: text(data, "share_link"),
       password: text(data, "password") || null,
       clear_password: data.has("clear_password"),
       profile_id: text(data, "profile_id") || null,
       folder_path: text(data, "folder_path") || null,
     };
+  }
+
+  private save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const body = this.body(form);
     if (
       await this.run("Freigabe nicht gespeichert", () =>
         unwrap(client.saveVideoShareRoot({ body })),
       )
     ) {
       this.editing = null;
+      this.connection = null;
       form.reset();
     }
   };
+
+  private test = async (event: Event) => {
+    const form = (event.currentTarget as HTMLElement).closest("form");
+    if (!form?.reportValidity()) return;
+    this.error = "";
+    this.busy = true;
+    try {
+      this.connection = await unwrap(
+        client.testVideoShareRoot({ body: this.body(form) }),
+      );
+    } catch (error) {
+      this.error = failureText("Verbindung nicht getestet", error);
+    } finally {
+      this.busy = false;
+    }
+  };
+
+  private clearResult() {
+    this.connection = null;
+  }
 
   private edit(event: Event) {
     const id = (event.currentTarget as HTMLElement).dataset.id;

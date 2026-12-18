@@ -14,9 +14,9 @@ use axum::{
     Router,
     body::Body,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{any, get},
 };
 use common::{TestApp, TestResponse};
 use einrad_server::video_download::{DownloadSettings, IpPolicy};
@@ -92,6 +92,40 @@ fn needs(auth: Option<String>, expected: &str) -> Option<Response> {
     (auth.as_deref() != Some(expected)).then(|| StatusCode::UNAUTHORIZED.into_response())
 }
 
+/// A WebDAV `PROPFIND` answer: the folder itself and two children.
+fn multistatus() -> Response {
+    (
+        StatusCode::MULTI_STATUS,
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
+        <d:response><d:href>/f/</d:href></d:response>
+        <d:response><d:href>/f/a.mp4</d:href></d:response>
+        <d:response><d:href>/f/b.mp4</d:href></d:response></d:multistatus>"#,
+    )
+        .into_response()
+}
+
+/// Answers a folder listing as Nextcloud does: `Depth: 1` is required.
+fn list(
+    f: &Fake,
+    label: &str,
+    method: &Method,
+    headers: &HeaderMap,
+    credentials: Option<(&str, &str)>,
+) -> Response {
+    let auth = record(f, label, headers);
+    if method.as_str() != "PROPFIND" {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    if headers.get("depth").and_then(|d| d.to_str().ok()) != Some("1") {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    match credentials {
+        Some((user, password)) => needs(auth, &basic(user, password)).unwrap_or_else(multistatus),
+        None => multistatus(),
+    }
+}
+
 async fn serve_fake() -> (SocketAddr, Fake) {
     let fake = Fake::default();
     let router = Router::new()
@@ -164,9 +198,58 @@ async fn serve_fake() -> (SocketAddr, Fake) {
             ),
         )
         .route(
+            "/public.php/dav/files/{token}/",
+            any(
+                |State(f): State<Fake>,
+                 method: Method,
+                 Path(token): Path<String>,
+                 headers: HeaderMap| async move {
+                    let label = format!("/list/share/{token}");
+                    match token.as_str() {
+                        "tok" => list(
+                            &f,
+                            &label,
+                            &method,
+                            &headers,
+                            Some(("anonymous", "share-pw")),
+                        ),
+                        "missing" => StatusCode::NOT_FOUND.into_response(),
+                        "broken" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                        _ => list(&f, &label, &method, &headers, None),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/remote.php/dav/files/reader/",
+            any(
+                |State(f): State<Fake>, method: Method, headers: HeaderMap| async move {
+                    list(
+                        &f,
+                        "/list/dav/",
+                        &method,
+                        &headers,
+                        Some(("reader", "app-pw")),
+                    )
+                },
+            ),
+        )
+        .route(
             "/remote.php/dav/files/reader/{*rest}",
-            get(
-                |State(f): State<Fake>, Path(rest): Path<String>, headers: HeaderMap| async move {
+            any(
+                |State(f): State<Fake>,
+                 method: Method,
+                 Path(rest): Path<String>,
+                 headers: HeaderMap| async move {
+                    if method.as_str() == "PROPFIND" {
+                        return list(
+                            &f,
+                            &format!("/list/dav/{rest}"),
+                            &method,
+                            &headers,
+                            Some(("reader", "app-pw")),
+                        );
+                    }
                     let auth = record(&f, &format!("/dav/{rest}"), &headers);
                     if let Some(denied) = needs(auth, &basic("reader", "app-pw")) {
                         return denied;
@@ -521,7 +604,7 @@ async fn shares_use_their_roots_password_or_the_clubs_for_that_act_only() {
     let root = app
         .post(
             "/api/command/save_video_share_root",
-            json!({ "scope": "event", "instance_url": format!("http://{addr}"), "share_token": "tok",
+            json!({ "scope": "event", "share_link": format!("http://{addr}/s/tok"),
                     "password": "share-pw", "clear_password": false }),
             Some(&admin),
         )
@@ -855,7 +938,7 @@ async fn a_mapped_share_is_downloaded_through_the_profiles_folder() {
     let root = app
         .post(
             "/api/command/save_video_share_root",
-            json!({ "scope": "event", "instance_url": format!("http://{addr}"), "share_token": "map",
+            json!({ "scope": "event", "share_link": format!("http://{addr}/s/map"),
                     "password": "ignored", "clear_password": false,
                     "profile_id": profile.body["id"], "folder_path": "Videos" }),
             Some(&admin),
@@ -899,8 +982,7 @@ async fn system_profiles_and_share_roots_are_used_like_the_events() {
     let root = app
         .post(
             "/api/command/save_video_share_root",
-            json!({ "scope": "system", "instance_url": format!("http://{addr}"),
-                    "share_token": "tok", "password": "share-pw", "clear_password": false }),
+            json!({ "scope": "system", "share_link": format!("http://{addr}/s/tok"), "password": "share-pw", "clear_password": false }),
             Some(&admin),
         )
         .await;
@@ -1143,4 +1225,226 @@ async fn a_system_admin_deletes_all_copies_once_downloads_are_off() {
     assert_eq!(entry["status"], "confirmed");
     assert_eq!(entry["has_pdf"], true);
     assert_eq!(download_of(&app, &club, &act).await["state"], "deleted");
+}
+
+const TEST_ROOT: &str = "/api/command/test_video_share_root";
+const TEST_PROFILE: &str = "/api/command/test_nextcloud_profile";
+
+fn root_body(link: &str, password: Option<&str>) -> Value {
+    json!({ "scope": "event", "share_link": link, "password": password,
+            "clear_password": false, "profile_id": null, "folder_path": null })
+}
+
+fn profile_body(addr: SocketAddr, password: Option<&str>) -> Value {
+    json!({ "scope": "event", "name": "Verband", "instance_url": format!("http://{addr}"),
+            "username": "reader", "app_password": password })
+}
+
+async fn tested(app: &TestApp, admin: &str, path: &str, body: Value) -> Value {
+    let response = app.post(path, body, Some(admin)).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.body
+}
+
+#[tokio::test]
+async fn testing_a_share_root_counts_the_entries_below_the_share() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let (addr, fake) = serve_fake().await;
+    let link = |token: &str| format!("http://{addr}/s/{token}");
+
+    let result = tested(
+        &app,
+        &admin,
+        TEST_ROOT,
+        root_body(&link("tok"), Some("share-pw")),
+    )
+    .await;
+    assert_eq!(result, json!({ "entries": 2, "error": null }));
+    assert_eq!(
+        fake.auth_of("/list/share/tok"),
+        [Some(basic("anonymous", "share-pw"))]
+    );
+    // A share without a password is listed without credentials.
+    let open = tested(&app, &admin, TEST_ROOT, root_body(&link("open"), None)).await;
+    assert_eq!(open["entries"], 2);
+    assert_eq!(fake.auth_of("/list/share/open"), [None]);
+    // Nothing was saved.
+    assert_eq!(
+        app.get("/api/query/get_video_qualification_settings", Some(&admin))
+            .await
+            .body["share_roots"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn a_mapped_share_root_is_listed_through_the_profiles_folder() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let (addr, fake) = serve_fake().await;
+    let profile = app
+        .post(
+            "/api/command/save_nextcloud_profile",
+            profile_body(addr, Some("app-pw")),
+            Some(&admin),
+        )
+        .await;
+    let mut body = root_body(&format!("http://{addr}/s/map"), None);
+    body["profile_id"] = profile.body["id"].clone();
+    body["folder_path"] = json!("Videos");
+    let result = tested(&app, &admin, TEST_ROOT, body).await;
+    assert_eq!(result["entries"], 2, "{result:?}");
+    assert_eq!(
+        fake.auth_of("/list/dav/Videos/"),
+        [Some(basic("reader", "app-pw"))]
+    );
+    assert!(fake.auth_of("/list/share/map").is_empty());
+}
+
+#[tokio::test]
+async fn an_empty_password_field_tests_with_the_stored_password() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let (addr, _) = serve_fake().await;
+    let link = format!("http://{addr}/s/tok");
+    let saved = app
+        .post(
+            "/api/command/save_video_share_root",
+            root_body(&link, Some("share-pw")),
+            Some(&admin),
+        )
+        .await;
+    let mut body = root_body(&link, None);
+    body["id"] = saved.body["id"].clone();
+    assert_eq!(
+        tested(&app, &admin, TEST_ROOT, body.clone()).await["entries"],
+        2
+    );
+    // A typed password wins; clearing means none.
+    body["password"] = json!("typed-wrong");
+    assert!(tested(&app, &admin, TEST_ROOT, body.clone()).await["error"].is_string());
+    body["password"] = Value::Null;
+    body["clear_password"] = json!(true);
+    assert!(tested(&app, &admin, TEST_ROOT, body).await["error"].is_string());
+
+    let mut profile = profile_body(addr, None);
+    let stored = app
+        .post(
+            "/api/command/save_nextcloud_profile",
+            profile_body(addr, Some("app-pw")),
+            Some(&admin),
+        )
+        .await;
+    profile["id"] = stored.body["id"].clone();
+    assert_eq!(
+        tested(&app, &admin, TEST_PROFILE, profile.clone()).await["entries"],
+        2
+    );
+    profile["app_password"] = json!("typed-wrong");
+    assert!(tested(&app, &admin, TEST_PROFILE, profile).await["error"].is_string());
+}
+
+#[tokio::test]
+async fn testing_a_profile_lists_the_users_top_level() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let (addr, fake) = serve_fake().await;
+    let result = tested(
+        &app,
+        &admin,
+        TEST_PROFILE,
+        profile_body(addr, Some("app-pw")),
+    )
+    .await;
+    assert_eq!(result, json!({ "entries": 2, "error": null }));
+    assert_eq!(
+        fake.auth_of("/list/dav/"),
+        [Some(basic("reader", "app-pw"))]
+    );
+    // A new profile has no stored password to fall back on.
+    let missing = app
+        .post(TEST_PROFILE, profile_body(addr, None), Some(&admin))
+        .await;
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_failed_connection_test_says_why_and_never_echoes_secrets() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let (addr, _) = serve_fake().await;
+    let closed = {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    };
+    let cases = [
+        (
+            root_body(&format!("http://{addr}/s/tok"), Some("wrong-pw")),
+            "Zugangsdaten",
+        ),
+        (
+            root_body(&format!("http://{addr}/s/missing"), None),
+            "Nicht gefunden",
+        ),
+        (
+            root_body(&format!("http://{addr}/s/broken"), None),
+            "Status 500",
+        ),
+        (
+            root_body("http://169.254.169.254/s/tok", None),
+            "nicht erlaubt",
+        ),
+        (
+            root_body(&format!("http://{closed}/s/tok"), None),
+            "nicht erreichbar",
+        ),
+    ];
+    for (body, reason) in cases {
+        let result = tested(&app, &admin, TEST_ROOT, body).await;
+        assert_eq!(result["entries"], Value::Null);
+        let error = result["error"].as_str().unwrap();
+        assert!(error.contains(reason), "{error}");
+        assert!(!result.to_string().contains("wrong-pw"));
+    }
+    let wrong = tested(
+        &app,
+        &admin,
+        TEST_PROFILE,
+        profile_body(addr, Some("wrong-pw")),
+    )
+    .await;
+    assert!(wrong["error"].as_str().unwrap().contains("Zugangsdaten"));
+    let not_a_share = app
+        .post(
+            TEST_ROOT,
+            root_body(&format!("http://{addr}/x"), None),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(not_a_share.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn connection_tests_follow_the_save_commands_permissions() {
+    let app = app().await;
+    let organizer = app.create_organizer().await;
+    let admin = app.create_admin().await;
+    let (addr, _) = serve_fake().await;
+    let system = |mut body: Value| {
+        body["scope"] = json!("system");
+        body
+    };
+    for (path, body) in [
+        (TEST_ROOT, root_body(&format!("http://{addr}/s/open"), None)),
+        (TEST_PROFILE, profile_body(addr, Some("app-pw"))),
+    ] {
+        let denied = app.post(path, system(body.clone()), Some(&organizer)).await;
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            tested(&app, &organizer, path, body.clone()).await["entries"],
+            2
+        );
+        assert_eq!(tested(&app, &admin, path, system(body)).await["entries"], 2);
+    }
 }
