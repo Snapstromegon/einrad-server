@@ -182,6 +182,11 @@ async fn serve_fake() -> (SocketAddr, Fake) {
                 )
             }),
         )
+        .route(
+            "/doc.pdf",
+            get(|| async { ([(header::CONTENT_TYPE, "application/pdf")], "%PDF-1.7") }),
+        )
+        .route("/untyped", get(|| async { Body::from("no type") }))
         .route("/to-video", get(|| async { redirect("/v.mp4") }))
         .route(
             "/to-private",
@@ -548,12 +553,14 @@ async fn a_public_link_is_downloaded_and_served_privately_with_ranges() {
 }
 
 #[tokio::test]
-async fn pages_loops_and_internal_redirects_fail_without_leaking_the_url() {
+async fn anything_but_a_video_fails_without_leaking_the_url() {
     let app = app().await;
     let (_, club, act) = setup(&app).await;
     let (addr, _) = serve_fake().await;
     for (path, message) in [
-        ("page", "Webseite"),
+        ("page", "kein Video"),
+        ("doc.pdf", "kein Video"),
+        ("untyped", "kein Video"),
         ("loop", "Weiterleitungen"),
         ("to-private", "nicht erlaubt"),
     ] {
@@ -565,6 +572,7 @@ async fn pages_loops_and_internal_redirects_fail_without_leaking_the_url() {
         let error = download["error"].as_str().unwrap();
         assert!(error.contains(message), "{path}: {error}");
         assert!(!error.contains("127.0.0.1"), "{error}");
+        assert_eq!(files(&app), 0, "{path}: nothing is kept");
     }
     // Addresses that are internal from the start are refused before any request.
     for url in [

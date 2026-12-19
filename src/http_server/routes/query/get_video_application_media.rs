@@ -32,9 +32,9 @@ pub struct GetVideoApplicationMediaQuery {
 
 /// The downloaded video of an act's application, for a `<video>` element.
 /// For users who control the music or manage the competition, and for a club
-/// with access to the act (ADR 0035). Supports range requests (seeking). The
-/// bytes come from a club, so they are served as a download type with
-/// `nosniff` and a sandbox policy.
+/// with access to the act (ADR 0035). Supports range requests (seeking). Only
+/// `video/*` copies are kept and served; the bytes come from a club, so they
+/// go out with `nosniff` and a sandbox policy.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
@@ -76,7 +76,7 @@ pub async fn get_video_application_media(
         .as_ref()
         .and_then(|r| r.1.as_deref())
         .filter(|t| t.starts_with("video/"))
-        .unwrap_or("application/octet-stream");
+        .ok_or(HttpError::NotFound)?;
     let mut response = match ServeFile::new(video_path(&options.data_path, name))
         .oneshot(request)
         .await
