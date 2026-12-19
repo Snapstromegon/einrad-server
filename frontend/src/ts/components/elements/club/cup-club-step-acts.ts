@@ -34,6 +34,7 @@ import {
   songProblem,
   countRiders,
   songUrl,
+  needsSong,
 } from "../../../utils";
 import {
   checkSong,
@@ -482,7 +483,7 @@ export default class CupClubStepActs extends LitElement {
     return (
       this.musicOpen &&
       ownsAct(this.data, act) &&
-      (!act.song_file || !act.name.trim())
+      (needsSong(act) || !act.name.trim())
     );
   }
 

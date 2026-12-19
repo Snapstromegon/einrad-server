@@ -22,13 +22,17 @@ import {
   formatAge,
   isGroupActType,
   MIN_GROUP_SIZE,
+  needsSong,
   normalizationLabel,
+  shuffledLiveFirst,
   songProblem,
   songFile,
   songDownloadUrl,
   songUrl,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
+import { DOWNLOAD, STATUS } from "../../video-qualification";
+import "../elements/cup-video-player.js";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 
@@ -36,6 +40,7 @@ type Act = schemas.Act;
 type Category = schemas.Category;
 type ClubOverview = schemas.ClubOverview;
 type TimeplanEntry = schemas.TimeplanListEntry;
+type ActVideo = schemas.ActVideo;
 
 type Filter = "noMusic" | "unchecked" | "notCheckedIn" | "noCategory";
 
@@ -73,8 +78,8 @@ interface ClubRow {
 const hasMusic = (act: Act) => !!act.song_file;
 const isChecked = (act: Act) => hasMusic(act) && act.song_checked;
 const hasName = (act: Act) => !!act.name.trim();
-/** Music and Kür name are there: everything a club has to provide. */
-const isReady = (act: Act) => hasMusic(act) && hasName(act);
+/** Music (not for a video act) and Kür name are there: everything a club has to provide. */
+const isReady = (act: Act) => !needsSong(act) && hasName(act);
 
 /** "1 Kür", "3 Küren" */
 const countActs = (n: number) => `${n} ${n === 1 ? "Kür" : "Küren"}`;
@@ -305,6 +310,28 @@ export default class CupViewAdminActsOverview extends LitElement {
       .reason {
         color: var(--color-warning-strong);
       }
+
+      .video-dialog {
+        position: fixed;
+        inset: 8vh 0 auto;
+        z-index: 20;
+        width: min(60rem, 92vw);
+        margin: 0 auto;
+        padding: 0.75rem;
+        border: 1px solid var(--color-border);
+        border-radius: 6px;
+        background: var(--color-surface);
+        color: inherit;
+        box-shadow: 0 8px 32px var(--color-shadow);
+      }
+
+      .video-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+      }
     `,
   ];
 
@@ -314,6 +341,10 @@ export default class CupViewAdminActsOverview extends LitElement {
   @state() private clubs: ClubOverview[] = [];
   @state() private acts: Act[] = [];
   @state() private categories: Category[] = [];
+  /** The video applications by act. */
+  @state() private videos = new Map<string, ActVideo>();
+  /** The act whose video is open in the dialog. */
+  @state() private videoActId: string | null = null;
   @state() private checkIns: CheckInMap = new Map();
   /** Categories whose timeplan block has started (or ended). */
   @state() private categoryStatus = new Map<string, "started" | "ended">();
@@ -447,20 +478,23 @@ export default class CupViewAdminActsOverview extends LitElement {
 
   private async load(signal?: AbortSignal) {
     try {
-      const [clubs, acts, categories, checkIns, timeplan] = await Promise.all([
-        can(this.user, "view_clubs")
-          ? unwrap(client.listClubs({ signal }))
-          : [],
-        unwrap(client.listActs({ signal })),
-        unwrap(client.listCategories({ signal })),
-        this.loadCheckIns(signal),
-        unwrap(client.listTimeplan({ signal })),
-      ]);
+      const [clubs, acts, categories, checkIns, timeplan, videos] =
+        await Promise.all([
+          can(this.user, "view_clubs")
+            ? unwrap(client.listClubs({ signal }))
+            : [],
+          unwrap(client.listActs({ signal })),
+          unwrap(client.listCategories({ signal })),
+          this.loadCheckIns(signal),
+          unwrap(client.listTimeplan({ signal })),
+          unwrap(client.listActVideos({ signal })),
+        ]);
       this.clubs = clubs;
       this.setActs(acts);
       this.categories = categories;
       this.checkIns = checkInMap(checkIns);
       this.setTimeplan(timeplan);
+      this.setVideos(videos);
       this.loaded = true;
       this.error = null;
       this.pollError = null;
@@ -479,21 +513,27 @@ export default class CupViewAdminActsOverview extends LitElement {
     }
     const version = this.version;
     try {
-      const [acts, checkIns, timeplan] = await Promise.all([
+      const [acts, checkIns, timeplan, videos] = await Promise.all([
         unwrap(client.listActs({ signal })),
         this.loadCheckIns(signal),
         unwrap(client.listTimeplan({ signal })),
+        unwrap(client.listActVideos({ signal })),
       ]);
       if (version === this.version) {
         this.setActs(acts);
       }
       this.checkIns = checkInMap(checkIns);
       this.setTimeplan(timeplan);
+      this.setVideos(videos);
       this.pollError = null;
     } catch (error) {
       // Shown apart from command errors: the next poll may succeed again.
       this.pollError = errorMessage(error);
     }
+  }
+
+  private setVideos(videos: ActVideo[]) {
+    this.videos = new Map(videos.map((video) => [video.act_id, video]));
   }
 
   /** The check-ins, or none without the permission to see them. */
@@ -610,7 +650,7 @@ export default class CupViewAdminActsOverview extends LitElement {
   private matchesFilter(act: Act, filter: Filter) {
     switch (filter) {
       case "noMusic":
-        return !hasMusic(act);
+        return needsSong(act);
       case "unchecked":
         return hasMusic(act) && !act.song_checked;
       case "notCheckedIn":
@@ -720,7 +760,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       }
       ${this.renderToolbar()}
       </header>
-      ${this.renderClubs()}
+      ${this.renderClubs()}${this.renderVideoDialog()}
       ${this.filters.has("noCategory") ? nothing : this.renderCategories(used)}
       ${
         emptyNames && !this.isFiltering
@@ -1224,8 +1264,10 @@ export default class CupViewAdminActsOverview extends LitElement {
                 >`
                 : nothing
             }${this.renderSongProblem(act)}${songDurationChip(act, this.categories)}`
-            : html`<span class="chip bad">fehlt</span>`
-        }
+            : act.act_format === "video"
+              ? html`<span class="muted">Video</span>`
+              : html`<span class="chip bad">fehlt</span>`
+        }${this.renderVideo(act)}
       </td>
       <td class="c">
         ${
@@ -1284,6 +1326,86 @@ export default class CupViewAdminActsOverview extends LitElement {
       </button> `;
   }
 
+  /**
+   * The video application's status chip (its tooltip names the download
+   * when downloads are on), a play button for who can play it, and for
+   * organizers the switch between live and video.
+   */
+  private renderVideo(act: Act) {
+    const video = this.videos.get(act.id);
+    const status = STATUS.find(([value]) => value === video?.status);
+    const playable =
+      video && (video.download.state === "ready" || video.video_url);
+    return html`${
+      video && status
+        ? html`<span
+            class="chip ${status[2]}"
+            title="Videoantrag: ${status[1]}${
+              video.download.state === "disabled"
+                ? ""
+                : ` · ${DOWNLOAD[video.download.state]}`
+            }"
+            >Video</span
+          >`
+        : nothing
+    }${
+      playable
+        ? html`<button
+            class="icon-btn"
+            title="Video ansehen"
+            aria-label="Video ansehen"
+            data-id=${act.id}
+            @click=${this.onVideoClick}
+          >
+            smart_display
+          </button>`
+        : nothing
+    }${
+      can(this.user, "manage_competition")
+        ? html`<button
+            class="icon-btn ${act.act_format === "video" ? "active" : ""}"
+            title=${
+              act.act_format === "video"
+                ? "Video-Kür: als Live-Kür führen"
+                : "Als Video-Kür führen"
+            }
+            aria-label="Video-Kür"
+            aria-pressed=${act.act_format === "video" ? "true" : "false"}
+            data-id=${act.id}
+            @click=${this.onFormatClick}
+          >
+            videocam
+          </button>`
+        : nothing
+    }`;
+  }
+
+  /** The dialog with the video of one act. */
+  private renderVideoDialog() {
+    const act = this.acts.find((a) => a.id === this.videoActId);
+    const video = act && this.videos.get(act.id);
+    return act && video
+      ? html`<dialog open class="video-dialog">
+          <div class="video-head">
+            <b>${this.actLabel(act)}</b>
+            <button
+              class="icon-btn"
+              title="Schließen"
+              aria-label="Schließen"
+              @click=${this.onVideoClose}
+            >
+              close
+            </button>
+          </div>
+          <cup-video-player
+            act-id=${act.id}
+            ?has-copy=${video.download.state === "ready"}
+            url=${video.video_url ?? ""}
+          ></cup-video-player>
+        </dialog>`
+      : nothing;
+  }
+
   private renderSongProblem(act: Act) {
     const problem = songProblem(act);
     return problem
@@ -1298,7 +1420,9 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (act.withdrawn) {
       return false;
     }
-    return !hasName(act) || !hasMusic(act) || !act.song_checked;
+    return (
+      !hasName(act) || needsSong(act) || (hasMusic(act) && !act.song_checked)
+    );
   }
 
   private actLabel(act: Act) {
@@ -1472,18 +1596,12 @@ export default class CupViewAdminActsOverview extends LitElement {
       this.categories.find((c) => c.name === category)?.description || category;
     if (
       !confirm(
-        `Startreihenfolge von „${name}“ (${acts.length} Küren) zufällig neu mischen? Die bisherige Reihenfolge geht verloren.`,
+        `Startreihenfolge von „${name}“ (${acts.length} Küren) zufällig neu mischen? Video-Küren starten zuletzt. Die bisherige Reihenfolge geht verloren.`,
       )
     ) {
       return;
     }
-    // Fisher–Yates
-    const shuffled = [...acts];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    await this.saveOrder(category, this.numbered(shuffled));
+    await this.saveOrder(category, this.numbered(shuffledLiveFirst(acts)));
   }
 
   /** Start numbers 1…n for acts in this order, skipping unchanged ones. */
@@ -1521,6 +1639,36 @@ export default class CupViewAdminActsOverview extends LitElement {
       this.busyCategories = busy;
       this.version++;
       await this.refresh();
+    }
+  }
+
+  private onVideoClick(e: Event) {
+    this.videoActId = (e.currentTarget as HTMLElement).dataset.id!;
+  }
+
+  private onVideoClose() {
+    this.videoActId = null;
+  }
+
+  private async onFormatClick(e: Event) {
+    const act = this.acts.find(
+      (a) => a.id === (e.currentTarget as HTMLElement).dataset.id,
+    );
+    if (!act) {
+      return;
+    }
+    try {
+      await unwrap(
+        client.setActFormat({
+          body: {
+            act_id: act.id,
+            act_format: act.act_format === "video" ? "live" : "video",
+          },
+        }),
+      );
+      await this.load();
+    } catch (error) {
+      this.error = `Das Kürformat konnte nicht gespeichert werden: ${errorMessage(error)}`;
     }
   }
 

@@ -45,6 +45,7 @@ import {
   isSongChecked,
   SONG_PROBLEMS,
   songProblem,
+  needsSong,
 } from "../../utils";
 import { type Starts, withStarts } from "../../starts";
 
@@ -310,7 +311,7 @@ const buildIssues = (
       : "Küren ohne Musik",
     href: "/admin-acts-overview",
     view: "Küren",
-    items: data.acts.filter((act) => !act.song_file).map(actLabel),
+    items: data.acts.filter(needsSong).map(actLabel),
   });
 
   for (const [status, { tone, issue }] of Object.entries(SONG_PROBLEMS)) {

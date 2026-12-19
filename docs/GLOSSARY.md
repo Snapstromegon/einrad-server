@@ -181,6 +181,10 @@ _Avoid_: Starter, StarterIn, TeilnehmerIn, athlete
 One performance with music: a single, a pair, a small group or a large group.
 _Avoid_: Routine, performance, Start
 
+**Act format** (Kürformat):
+How an act is performed: `live` (rides on the floor to its uploaded song, the default) or `video` (a video is played back instead; no song is missing). Not the act type (single, pair, group). A confirmed **Video qualification application** sets the format to `video` and moves the act behind the other acts of its category; a rejection sets it back to `live` and keeps the position. Organizers can switch it by hand. Shuffling keeps video acts behind the live acts. (#590)
+_Avoid_: Act type (for this meaning)
+
 **Music length** (Musiklänge):
 How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.
 
