@@ -55,6 +55,9 @@ import {
   timeplanStatus,
   songFile,
   songUrl,
+  needsSong,
+  shuffledLiveFirst,
+  directVideoType,
 } from "../src/ts/utils.ts";
 
 // Pin the time zone, so date assertions don't depend on the machine. Nothing
@@ -1399,5 +1402,45 @@ describe("formatSize", () => {
     assert.equal(formatSize(532 * 1024), "532 KB");
     assert.equal(formatSize(1.4 * 1024 * 1024), "1,4 MB");
     assert.equal(formatSize(2.5 * 1024 ** 3), "2,5 GB");
+  });
+});
+
+describe("act format (#590)", () => {
+  test("only live acts need a song", () => {
+    assert.equal(needsSong({ act_format: "live", song_file: null }), true);
+    assert.equal(needsSong({ act_format: "live", song_file: "a.mp3" }), false);
+    assert.equal(needsSong({ act_format: "video", song_file: null }), false);
+  });
+
+  test("shuffling keeps video acts after the live acts", () => {
+    const acts = [
+      ...[1, 2, 3, 4].map((n) => ({ id: `l${n}`, act_format: "live" })),
+      ...[1, 2, 3].map((n) => ({ id: `v${n}`, act_format: "video" })),
+    ].reverse();
+    for (const random of [() => 0, () => 0.5, () => 0.99]) {
+      const formats = shuffledLiveFirst(acts, random).map((a) => a.act_format);
+      assert.deepEqual(formats, [
+        "live",
+        "live",
+        "live",
+        "live",
+        "video",
+        "video",
+        "video",
+      ]);
+    }
+    const ids = shuffledLiveFirst(acts, Math.random).map((a) => a.id);
+    const byId = (a, b) => a.localeCompare(b);
+    assert.deepEqual([...ids].sort(byId), acts.map((a) => a.id).sort(byId));
+  });
+
+  test("a URL plays inline when it names a video type", () => {
+    assert.equal(
+      directVideoType("https://x.example/a/clip.MP4?dl=1"),
+      "video/mp4",
+    );
+    assert.equal(directVideoType("https://x.example/clip.webm"), "video/webm");
+    assert.equal(directVideoType("https://youtu.be/abc"), null);
+    assert.equal(directVideoType("https://cloud.example.org/s/AbCdEf"), null);
   });
 });

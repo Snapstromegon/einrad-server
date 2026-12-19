@@ -1,10 +1,30 @@
 import type { schemas } from "./apiClient";
 import { actTypeLabels } from "./utils";
 
+type ApplicationStatus = schemas.VideoApplicationSummary["status"];
+
 type View = Pick<
   schemas.VideoApplicationView,
   "event_contacts" | "federation_representatives" | "act"
 >;
+
+/** Review status: value, German label, chip tone. */
+export const STATUS: [ApplicationStatus, string, string][] = [
+  ["pending", "In Prüfung", "warn"],
+  ["confirmed", "Bestätigt", "ok"],
+  ["denied", "Abgelehnt", "bad"],
+];
+
+/** Where an application's video download stands, for reviewers. */
+export const DOWNLOAD: Record<string, string> = {
+  queued: "Wartet auf den Download",
+  downloading: "Wird heruntergeladen",
+  ready: "Heruntergeladen",
+  failed: "Download fehlgeschlagen",
+  needs_password: "Passwort der Freigabe fehlt",
+  disabled: "Download auf diesem Server nicht aktiviert",
+  deleted: "Video gelöscht",
+};
 
 /**
  * The mail link for submissions the club sends itself: to the

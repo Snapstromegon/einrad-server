@@ -523,6 +523,10 @@ export const songFile = (
 export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;
 
+/** The downloaded copy of an act's video application (`get_video_application_media`). */
+export const videoMediaUrl = (actId: string) =>
+  `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}`;
+
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>
   `/api/query/get_act_song_download?act_id=${encodeURIComponent(actId)}`;
@@ -599,6 +603,56 @@ export const isSongChecked = (act: {
   song_checked?: boolean | null;
   normalization_status?: NormalizationStatus | null;
 }) => !!act.song_file && !!act.song_checked && !songProblem(act);
+
+/** Whether an act still needs a song: only live acts do, video acts play a video. */
+export const needsSong = (act: {
+  act_format: schemas.ActFormat;
+  song_file?: string | null;
+}) => act.act_format === "live" && !act.song_file;
+
+/**
+ * `acts` in random order, but video acts (which start last in their
+ * category) after all live acts: both groups are shuffled apart.
+ */
+export const shuffledLiveFirst = <T extends { act_format: schemas.ActFormat }>(
+  acts: T[],
+  random: () => number = Math.random,
+): T[] => {
+  const shuffle = (list: T[]) => {
+    const out = [...list];
+    // Fisher–Yates
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+  return [
+    ...shuffle(acts.filter((a) => a.act_format === "live")),
+    ...shuffle(acts.filter((a) => a.act_format === "video")),
+  ];
+};
+
+const VIDEO_TYPES: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+  ogv: "video/ogg",
+  mov: "video/quicktime",
+};
+
+/**
+ * The video type a URL names by its file extension, `null` for a web page
+ * (a YouTube or Nextcloud share link), which a `<video>` can't play.
+ */
+export const directVideoType = (url: string): string | null => {
+  try {
+    const extension = new URL(url).pathname.split(".").pop()?.toLowerCase();
+    return (extension && VIDEO_TYPES[extension]) || null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * The competition's logo, or the one built into the server without its own

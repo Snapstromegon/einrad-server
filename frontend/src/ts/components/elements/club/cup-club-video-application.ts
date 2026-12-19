@@ -5,6 +5,7 @@ import { client, type schemas } from "../../../apiClient";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
 import { clubMailto } from "../../../video-qualification";
+import "../cup-video-player.js";
 
 type View = schemas.VideoApplicationView;
 
@@ -332,11 +333,17 @@ export default class CupClubVideoApplication extends LitElement {
   }
 
   private renderDownload(view: View) {
-    const download = view.application?.download;
-    if (!download) {
+    const application = view.application;
+    const download = application?.download;
+    if (!application || !download) {
       return nothing;
     }
-    return html`<p class="hint">
+    return html`<cup-video-player
+        act-id=${this.actId}
+        ?has-copy=${download.state === "ready"}
+        url=${application.video_url}
+      ></cup-video-player>
+      <p class="hint">
       Video: ${DOWNLOAD[download.state] ?? download.state}
       ${download.error ? html`– ${download.error}` : nothing}
       ${

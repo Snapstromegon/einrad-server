@@ -4,26 +4,11 @@ import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import { DOWNLOAD, STATUS } from "../../video-qualification";
 
 type Application = schemas.VideoApplicationSummary;
 
 type Status = Application["status"];
-
-const STATUS: [Status, string, string][] = [
-  ["pending", "In Prüfung", "warn"],
-  ["confirmed", "Bestätigt", "ok"],
-  ["denied", "Abgelehnt", "bad"],
-];
-
-const DOWNLOAD: Record<string, string> = {
-  queued: "Wartet auf den Download",
-  downloading: "Wird heruntergeladen",
-  ready: "Heruntergeladen",
-  failed: "Download fehlgeschlagen",
-  needs_password: "Passwort der Freigabe fehlt",
-  disabled: "Download auf diesem Server nicht aktiviert",
-  deleted: "Video gelöscht",
-};
 
 const size = (bytes: number) =>
   bytes >= 1 << 20

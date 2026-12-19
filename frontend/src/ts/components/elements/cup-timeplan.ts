@@ -26,6 +26,7 @@ import {
   INTERNAL_ENTRY_TITLE,
   isSongChecked,
   songProblem,
+  needsSong,
 } from "../../utils";
 
 type Act = schemas.Act;
@@ -909,9 +910,12 @@ export default class CupTimeplan extends LitElement {
 
   /** Checked songs of the shown acts of a block. */
   private renderCategorySongs(shown: TimeplanAct[]) {
-    const acts = shown.map((a) => this.actsById.get(a.id));
+    // A video act without a song has none to check.
+    const acts = shown
+      .map((a) => this.actsById.get(a.id))
+      .filter((a) => !a || a.act_format === "live" || a.song_file);
     const checked = acts.filter((a) => a && isSongChecked(a)).length;
-    const missing = acts.filter((a) => !a?.song_file).length;
+    const missing = acts.filter((a) => a && needsSong(a)).length;
     const problems = acts.flatMap((a) => (a ? [songProblem(a)] : []));
     const invalid = problems.filter((p) => p?.status === "invalid").length;
     const failed = problems.filter((p) => p?.status === "failed").length;
@@ -933,17 +937,19 @@ export default class CupTimeplan extends LitElement {
 
   private renderSong(act: Act) {
     const problem = songProblem(act);
-    const [tone, icon, label] = !act.song_file
+    const [tone, icon, label] = needsSong(act)
       ? ["bad", "music_off", "Keine Musik hochgeladen"]
-      : problem
-        ? [
-            problem.tone,
-            problem.tone === "bad" ? "music_off" : "music_note",
-            problem.label,
-          ]
-        : act.song_checked
-          ? ["ok", "music_note", "Musik geprüft"]
-          : ["warn", "music_note", "Musik nicht geprüft"];
+      : !act.song_file
+        ? ["muted", "videocam", "Video-Kür"]
+        : problem
+          ? [
+              problem.tone,
+              problem.tone === "bad" ? "music_off" : "music_note",
+              problem.label,
+            ]
+          : act.song_checked
+            ? ["ok", "music_note", "Musik geprüft"]
+            : ["warn", "music_note", "Musik nicht geprüft"];
     return html`<span
       class="material-icon song ${tone}"
       role="img"

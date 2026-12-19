@@ -51,6 +51,7 @@ const participant = (id, fields = {}) => ({
 const act = (id, act_type, participants, fields = {}) => ({
   id,
   act_type,
+  act_format: "live",
   name: "Titel",
   created_at: "2026-01-01T00:00:00Z",
   fee_waived: false,
