@@ -3,6 +3,7 @@ use axum::{Extension, Json, extract::Query};
 use tracing::instrument;
 
 use crate::{
+    act_format::ActFormat,
     act_type::ActType,
     http_server::{
         ClientError, HttpError,
@@ -59,6 +60,7 @@ pub async fn get_act(
             view_act.normalization_status as "normalization_status: NormalizationStatus",
             view_act.song_duration_ms,
             view_act.act_type as "act_type!: ActType",
+            view_act.act_format as "act_format: ActFormat",
             view_act.max_age as "max_age: f64",
             view_act.participants as "participants!: sqlx::types::Json<Vec<ActParticipant>>",
             -- Withdrawn acts show no category: they don't start.

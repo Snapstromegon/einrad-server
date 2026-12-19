@@ -12,6 +12,7 @@ import {
   MIN_GROUP_SIZE,
   SONG_PROBLEMS,
   songProblem,
+  needsSong,
 } from "./utils";
 
 /** A rider of the club with their starts (see `withStarts`). */
@@ -281,7 +282,7 @@ export const clubIssues = (
   const ownActs = data.acts.filter(
     (act) => !act.withdrawn && ownsAct(data, act),
   );
-  const withoutMusic = ownActs.filter((act) => !act.song_file);
+  const withoutMusic = ownActs.filter(needsSong);
   if (musicOpen && withoutMusic.length) {
     issues.push({
       level: "warn",

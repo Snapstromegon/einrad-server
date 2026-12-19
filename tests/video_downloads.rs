@@ -182,6 +182,11 @@ async fn serve_fake() -> (SocketAddr, Fake) {
                 )
             }),
         )
+        .route(
+            "/doc.pdf",
+            get(|| async { ([(header::CONTENT_TYPE, "application/pdf")], "%PDF-1.7") }),
+        )
+        .route("/untyped", get(|| async { Body::from("no type") }))
         .route("/to-video", get(|| async { redirect("/v.mp4") }))
         .route(
             "/to-private",
@@ -509,6 +514,12 @@ async fn a_public_link_is_downloaded_and_served_privately_with_ranges() {
     assert_eq!(full.bytes.len(), VIDEO_LEN);
     assert_eq!(full.headers[header::CONTENT_TYPE], "video/mp4");
     assert_eq!(full.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    // Opened in a tab of its own, the browser's player must still reach the
+    // bytes with the login: no scripts, but the server's own origin.
+    assert_eq!(
+        full.headers[header::CONTENT_SECURITY_POLICY],
+        "sandbox allow-same-origin"
+    );
     let part = media(&app, &admin, &act, Some("bytes=10-19")).await;
     assert_eq!(part.status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(part.bytes, full.bytes[10..20]);
@@ -517,14 +528,25 @@ async fn a_public_link_is_downloaded_and_served_privately_with_ranges() {
         format!("bytes 10-19/{VIDEO_LEN}")
     );
 
-    // Music control may play it; the club and anonymous users may not.
+    // Music control and the act's own club may play it; another club, the
+    // music check and anonymous users may not.
     let music = app.cookie_for(
         app.create_user_with_roles("Erika Musterfrau", &["music_control"])
             .await,
     );
     assert_eq!(media(&app, &music, &act, None).await.status, StatusCode::OK);
+    assert_eq!(media(&app, &club, &act, None).await.status, StatusCode::OK);
+    let (other_club, _) = app.create_club_owner("Max Schmidt", "TV Andere").await;
     assert_eq!(
-        media(&app, &club, &act, None).await.status,
+        media(&app, &other_club, &act, None).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let checker = app.cookie_for(
+        app.create_user_with_roles("Mia Beispiel", &["music_check"])
+            .await,
+    );
+    assert_eq!(
+        media(&app, &checker, &act, None).await.status,
         StatusCode::FORBIDDEN
     );
     let anonymous = app
@@ -537,12 +559,14 @@ async fn a_public_link_is_downloaded_and_served_privately_with_ranges() {
 }
 
 #[tokio::test]
-async fn pages_loops_and_internal_redirects_fail_without_leaking_the_url() {
+async fn anything_but_a_video_fails_without_leaking_the_url() {
     let app = app().await;
     let (_, club, act) = setup(&app).await;
     let (addr, _) = serve_fake().await;
     for (path, message) in [
-        ("page", "Webseite"),
+        ("page", "kein Video"),
+        ("doc.pdf", "kein Video"),
+        ("untyped", "kein Video"),
         ("loop", "Weiterleitungen"),
         ("to-private", "nicht erlaubt"),
     ] {
@@ -554,6 +578,7 @@ async fn pages_loops_and_internal_redirects_fail_without_leaking_the_url() {
         let error = download["error"].as_str().unwrap();
         assert!(error.contains(message), "{path}: {error}");
         assert!(!error.contains("127.0.0.1"), "{error}");
+        assert_eq!(files(&app), 0, "{path}: nothing is kept");
     }
     // Addresses that are internal from the start are refused before any request.
     for url in [

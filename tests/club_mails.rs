@@ -292,6 +292,16 @@ async fn missing_music_lists_the_clubs_acts_without_music() {
         .await;
     assert_eq!(upload.status, StatusCode::OK, "{:?}", upload.body);
     app.create_group(&owner, rsv, "Wirbelwind").await;
+    // A video act has no song to upload.
+    let video = app.add_single_act(&owner, rsv, "Zoe").await;
+    let switched = app
+        .post(
+            "/api/command/set_act_format",
+            json!({ "act_id": video, "act_format": "video" }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(switched.status, StatusCode::OK);
 
     let response = send(
         &app,
