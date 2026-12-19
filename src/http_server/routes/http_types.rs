@@ -1,6 +1,7 @@
 use crate::email_verification::EmailVerification;
 use crate::ids::{ActId, CategoryId, ClubId, RiderId, UserId};
 use crate::{
+    act_format::ActFormat,
     act_type::ActType,
     normalize::NormalizationStatus,
     roles::{Permission, Role},
@@ -59,6 +60,7 @@ pub struct Act {
     pub song_duration_ms: Option<i64>,
     pub song_checked: bool,
     pub act_type: ActType,
+    pub act_format: ActFormat,
     /// Age of the oldest rider (replacements included) on the determining
     /// day. Only for who may see birthdates, `null` for everyone else: it
     /// would give away the rider's birthdate.
@@ -123,6 +125,7 @@ pub struct DBAct {
     pub normalization_status: Option<NormalizationStatus>,
     pub song_duration_ms: Option<i64>,
     pub act_type: ActType,
+    pub act_format: ActFormat,
     pub max_age: Option<f64>,
     pub participants: sqlx::types::Json<Vec<ActParticipant>>,
     pub category_id: Option<CategoryId>,
@@ -152,6 +155,7 @@ impl From<DBAct> for Act {
             normalization_status: db_act.normalization_status,
             song_duration_ms: db_act.song_duration_ms,
             act_type: db_act.act_type,
+            act_format: db_act.act_format,
             max_age: db_act.max_age,
             participants: db_act.participants.0,
             category_id: db_act.category_id,
