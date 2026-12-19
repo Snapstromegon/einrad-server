@@ -320,7 +320,7 @@ pub enum FetchError {
     Unauthorized,
     #[error("Der Server antwortet mit dem Status {0}.")]
     Status(u16),
-    #[error("Der Link führt auf eine Webseite, nicht auf ein Video.")]
+    #[error("Der Link führt auf kein Video.")]
     NotAVideo,
     #[error("Das Video ist größer als erlaubt.")]
     TooLarge,
@@ -404,8 +404,8 @@ impl Resolve for GuardedResolver {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fetched {
     pub size: u64,
-    /// Only a `video/*` type; anything else is served as a download.
-    pub content_type: Option<String>,
+    /// Always a `video/*` type; anything else is refused.
+    pub content_type: String,
 }
 
 /// Fetches single files under the rules above.
@@ -550,12 +550,10 @@ impl Fetcher {
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(|v| v.split(';').next().unwrap_or("").trim().to_lowercase());
-        if content_type
-            .as_deref()
-            .is_some_and(|t| t == "text/html" || t == "application/xhtml+xml")
-        {
-            return Err(FetchError::NotAVideo);
-        }
+        // Only videos: a club's URL must not read other files of an account back.
+        let content_type = content_type
+            .filter(|t| t.starts_with("video/"))
+            .ok_or(FetchError::NotAVideo)?;
         let too_big = |size: u64| {
             if size > max_video {
                 Some(FetchError::TooLarge)
@@ -594,7 +592,7 @@ impl Fetcher {
         file.flush().await.map_err(|_| FetchError::Failed)?;
         Ok(Fetched {
             size,
-            content_type: content_type.filter(|t| t.starts_with("video/")),
+            content_type,
         })
     }
 }

@@ -4,6 +4,7 @@ import { failureText, unwrap } from "../../../api";
 import { client, type schemas } from "../../../apiClient";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import { videoViewUrl } from "../../../utils";
 import { clubMailto } from "../../../video-qualification";
 
 type View = schemas.VideoApplicationView;
@@ -332,11 +333,30 @@ export default class CupClubVideoApplication extends LitElement {
   }
 
   private renderDownload(view: View) {
-    const download = view.application?.download;
-    if (!download) {
+    const application = view.application;
+    const download = application?.download;
+    if (!application || !download) {
       return nothing;
     }
-    return html`<p class="hint">
+    const href = videoViewUrl(
+      this.actId,
+      download.state,
+      application.video_url,
+    );
+    return html`${
+      href
+        ? html`<p>
+            <a
+              class="btn small"
+              href=${href}
+              target="_blank"
+              rel="noopener noreferrer"
+              >Video ansehen ↗</a
+            >
+          </p>`
+        : nothing
+    }
+      <p class="hint">
       Video: ${DOWNLOAD[download.state] ?? download.state}
       ${download.error ? html`– ${download.error}` : nothing}
       ${

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 use tracing::{info, instrument};
 use utoipa::ToSchema;
@@ -110,6 +111,20 @@ pub async fn decide_video_application(
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    // A confirmed application makes a video act, which starts last in its
+    // category; a rejection makes it live again and keeps its place.
+    if status != body.status {
+        match body.status {
+            ApplicationStatus::Confirmed => move_to_end_as_video(&mut tx, body.act_id).await?,
+            ApplicationStatus::Denied => {
+                sqlx::query("UPDATE acts SET act_format = 'live' WHERE id = ?")
+                    .bind(body.act_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            ApplicationStatus::Pending => {}
+        }
+    }
     for kind in [(corrected, "url_corrected"), (decided, "decided")]
         .into_iter()
         .filter_map(|(happened, kind)| happened.then_some(kind))
@@ -157,4 +172,21 @@ pub async fn decide_video_application(
         send_status(mailer, &email, &name, &event_name, &act, body.status, &note).await;
     }
     Ok(Json(DecideVideoApplicationResponse {}))
+}
+
+/// Sets the act to `video` and behind every other act of its category. An act
+/// without a category, or alone in it, keeps its order.
+async fn move_to_end_as_video(tx: &mut SqliteConnection, act_id: ActId) -> Result<(), HttpError> {
+    sqlx::query(
+        r#"UPDATE acts SET act_format = 'video', "order" = COALESCE((
+            SELECT MAX(other."order") + 1 FROM view_act other
+            JOIN view_act this ON this.id = acts.id
+                AND other.category_id = this.category_id AND other.id != this.id
+        ), "order")
+        WHERE id = ?"#,
+    )
+    .bind(act_id)
+    .execute(tx)
+    .await?;
+    Ok(())
 }

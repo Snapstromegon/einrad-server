@@ -23,6 +23,7 @@ mod get_video_application_pdf;
 pub mod get_video_qualification_settings;
 mod get_video_url_hint;
 mod juryplan;
+mod list_act_videos;
 mod list_acts;
 mod list_booking_log;
 mod list_bookings;
@@ -76,6 +77,7 @@ pub fn get_query_router() -> OpenApiRouter {
             get_video_application_media::get_video_application_media
         ))
         .routes(routes!(get_video_url_hint::get_video_url_hint))
+        .routes(routes!(list_act_videos::list_act_videos))
         .routes(routes!(list_video_applications::list_video_applications))
         .routes(routes!(list_sponsors::list_sponsors))
         .routes(routes!(export_competition::export_competition))
