@@ -6,8 +6,14 @@ import { type ActType, isGroupActType } from "./utils";
 
 /** Stickers on one A4 sheet: 5 columns × 13 rows. */
 export const STICKERS_PER_SHEET = 65;
-/** Medals and trophies are for the first three places. */
+/** Medals are for the first three places. */
 export const PODIUM = 3;
+
+/** The competition's settings for which places get a trophy. */
+export type AwardSettings = Pick<
+  schemas.Competition,
+  "trophy_places" | "trophy_winners_get_medal"
+>;
 
 export interface MedalCategory {
   name: string;
@@ -17,20 +23,27 @@ export interface MedalCategory {
   /** Fewest and most regular riders of one start. */
   minPerStart: number;
   maxPerStart: number;
-  /** Stickers to print: the riders of the three largest starts. */
-  medals: number;
+  /**
+   * Medals per place (gold, silver, bronze). Any start may win, so each
+   * color counts the riders of the largest start.
+   */
+  medals: number[];
   /** Replacement riders in the category; they get no sticker. */
   replacements: number;
   /**
-   * Group categories have no separate final, they are the final: each start
-   * on the podium also gets a trophy. Singles and pairs get theirs in the
-   * finals (see `finalTrophies`).
+   * Trophies per place. A group category counts its group final's
+   * trophies: each start on a trophy place gets one, besides the riders'
+   * medals. Singles and pairs get theirs in the finals (see `finalAwards`).
    */
-  trophies: number;
-  /** Sheets (1-based) the category's stickers are printed on. */
-  firstSheet: number;
-  lastSheet: number;
+  trophies: number[];
 }
+
+export const sum = (counts: number[]) =>
+  counts.reduce((total, n) => total + n, 0);
+
+/** `count` for each of the first `places` podium places, 0 for the rest. */
+const perPlace = (places: number, count: number) =>
+  Array.from({ length: PODIUM }, (_, place) => (place < places ? count : 0));
 
 /** What medals and trophies show: the description, or the name without one. */
 const labelOf = (item: { name: string; description?: string | null }) =>
@@ -39,6 +52,7 @@ const labelOf = (item: { name: string; description?: string | null }) =>
 export const summarizeMedals = (
   categories: Pick<schemas.Category, "name" | "description" | "act_type">[],
   acts: Pick<schemas.StartlistAct, "category" | "participants">[],
+  settings: AwardSettings,
 ) => {
   const actsByCategory = new Map<string, typeof acts>();
   for (const act of acts) {
@@ -61,31 +75,57 @@ export const summarizeMedals = (
     categories.filter((c) => isGroupActType(c.act_type)).map((c) => c.name),
   );
 
-  let printed = 0;
   return names.map((name): MedalCategory => {
     const categoryActs = actsByCategory.get(name) ?? [];
     // Only regular riders get a medal; replacements are listed separately.
     const regular = categoryActs
       .map((act) => act.participants.filter((p) => !p.is_replacement).length)
       .sort((a, b) => b - a);
-    const medals = regular.slice(0, PODIUM).reduce((sum, n) => sum + n, 0);
-    const first = printed;
-    printed += medals;
     return {
       name,
       label: labels.get(name) ?? name,
       starts: categoryActs.length,
       minPerStart: regular.at(-1) ?? 0,
       maxPerStart: regular[0] ?? 0,
-      medals,
+      medals: perPlace(categoryActs.length, regular[0] ?? 0),
       replacements: categoryActs.reduce(
-        (sum, act) =>
-          sum + act.participants.filter((p) => p.is_replacement).length,
+        (total, act) =>
+          total + act.participants.filter((p) => p.is_replacement).length,
         0,
       ),
-      trophies: groupCategories.has(name)
-        ? Math.min(PODIUM, categoryActs.length)
-        : 0,
+      trophies: perPlace(
+        groupCategories.has(name)
+          ? Math.min(settings.trophy_places, categoryActs.length)
+          : 0,
+        1,
+      ),
+    };
+  });
+};
+
+/** A row of the medals view whose medals get a sticker each. */
+interface Stickered {
+  label: string;
+  medals: number[];
+}
+
+/** Sheets (1-based) a row's stickers are printed on. */
+export interface SheetRange {
+  firstSheet: number;
+  lastSheet: number;
+}
+
+/**
+ * Adds the sheets (1-based) each row's stickers are printed on, after
+ * `before` stickers of earlier rows.
+ */
+export const withSheets = <T extends Stickered>(rows: T[], before = 0) => {
+  let printed = before;
+  return rows.map((row): T & SheetRange => {
+    const first = printed;
+    printed += sum(row.medals);
+    return {
+      ...row,
       firstSheet: Math.floor(first / STICKERS_PER_SHEET) + 1,
       lastSheet: Math.floor((printed - 1) / STICKERS_PER_SHEET) + 1,
     };
@@ -93,9 +133,9 @@ export const summarizeMedals = (
 };
 
 /** All stickers in print order, split into sheets of 65. */
-export const sheetsOf = (categories: MedalCategory[]) => {
-  const stickers = categories.flatMap((c) =>
-    Array.from({ length: c.medals }, () => c.label),
+export const sheetsOf = (rows: Stickered[]) => {
+  const stickers = rows.flatMap((row) =>
+    Array.from({ length: sum(row.medals) }, () => row.label),
   );
   const sheets: string[][] = [];
   for (let i = 0; i < stickers.length; i += STICKERS_PER_SHEET) {
@@ -104,40 +144,58 @@ export const sheetsOf = (categories: MedalCategory[]) => {
   return sheets;
 };
 
-/**
- * Trophies per start of a final: one per rider. Finals are for singles and
- * pairs; groups get theirs in their category (see `MedalCategory.trophies`).
- */
-const trophiesPerStart = (actType: ActType) => (actType === "pair" ? 2 : 1);
+/** Every trophy to order, e.g. "1. Platz Einzel Männlich Junior Expert". */
+export const trophyList = (rows: { label: string; trophies: number[] }[]) =>
+  rows.flatMap((row) =>
+    row.trophies.flatMap((count, place) =>
+      count ? [{ title: `${place + 1}. Platz ${row.label}`, count }] : [],
+    ),
+  );
 
-export interface FinalTrophies {
+/**
+ * Trophies and medals per start of a final: one per rider. Group finals
+ * are left out of `finalAwards`, their category counts them.
+ */
+const ridersPerStart = (actType: ActType) => (actType === "pair" ? 2 : 1);
+
+export interface FinalAwards {
   name: string;
   /** The description, or the name without one. */
   label: string;
-  /** Places with a trophy: the podium, or fewer with fewer slots. */
-  places: number;
-  trophies: number;
+  /** Trophies per place. */
+  trophies: number[];
+  /** Medals per place (gold, silver, bronze). */
+  medals: number[];
 }
 
 /**
- * Finals get trophies instead of medal stickers: one for every rider of the
- * first three places. A final with several slot groups (e.g.
- * U17–U21 and U23+) is one ranking. The slots are reserved before the event, so this is
- * known in advance.
+ * Every rider of the trophy places gets a trophy; the other podium places,
+ * and with `trophy_winners_get_medal` the trophy places too, get medals. A
+ * final with several slot groups (e.g. U17–U21 and U23+) is one ranking.
+ * The slots are reserved before the event, so this is known in advance.
  */
-export const finalTrophies = (
+export const finalAwards = (
   finals: Pick<
     schemas.Final,
     "name" | "description" | "act_type" | "slot_groups"
   >[],
+  settings: AwardSettings,
 ) =>
-  finals.map((final): FinalTrophies => {
-    const slots = final.slot_groups.reduce((sum, g) => sum + g.count, 0);
-    const places = Math.min(PODIUM, slots);
-    return {
-      name: final.name,
-      label: labelOf(final),
-      places,
-      trophies: places * trophiesPerStart(final.act_type),
-    };
-  });
+  // A group final has one placeholder slot and its groups start directly
+  // in it (ADR 0015); the group category knows how many there are.
+  finals
+    .filter((final) => !isGroupActType(final.act_type))
+    .map((final): FinalAwards => {
+      const slots = final.slot_groups.reduce((total, g) => total + g.count, 0);
+      const riders = ridersPerStart(final.act_type);
+      const trophyPlaces = Math.min(settings.trophy_places, slots);
+      const medalled = perPlace(slots, riders);
+      return {
+        name: final.name,
+        label: labelOf(final),
+        trophies: perPlace(trophyPlaces, riders),
+        medals: settings.trophy_winners_get_medal
+          ? medalled
+          : medalled.map((n, place) => (place < trophyPlaces ? 0 : n)),
+      };
+    });

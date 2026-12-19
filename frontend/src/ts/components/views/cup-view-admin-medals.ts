@@ -1,4 +1,5 @@
-import { Task } from "@lit/task";
+import { consume } from "@lit/context";
+import { initialState, Task } from "@lit/task";
 import { renderLoadingTask } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
@@ -6,17 +7,38 @@ import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, unwrap } from "../../api";
 import { client } from "../../apiClient";
 import {
-  type FinalTrophies,
-  finalTrophies,
+  type SystemStatus,
+  systemStatusContext,
+} from "../../contexts/systemStatus";
+import {
+  type AwardSettings,
+  type FinalAwards,
+  finalAwards,
   type MedalCategory,
   PODIUM,
+  type SheetRange,
   STICKERS_PER_SHEET,
   sheetsOf,
+  sum,
   summarizeMedals,
+  trophyList,
+  withSheets,
 } from "../../medals";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { lightColors } from "../../styles/theme";
+
+const COLORS = ["Gold", "Silber", "Bronze"];
+
+const sheetText = (row: SheetRange & { medals: number[] }) =>
+  sum(row.medals) === 0
+    ? ""
+    : row.firstSheet === row.lastSheet
+      ? row.firstSheet
+      : `${row.firstSheet}–${row.lastSheet}`;
+
+const trophyPlacesText = (settings: AwardSettings) =>
+  settings.trophy_places === 1 ? "Platz 1" : `den Plätzen 1–${PODIUM}`;
 
 @customElement("cup-view-admin-medals")
 export default class CupViewAdminMedals extends LitElement {
@@ -97,26 +119,50 @@ export default class CupViewAdminMedals extends LitElement {
     `,
   ];
 
+  @consume({ context: systemStatusContext, subscribe: true })
+  systemStatus: SystemStatus | null = null;
+
   private data = new Task(this, {
-    args: () => [],
-    task: async () => {
+    // Primitives, so a status refresh with the same settings doesn't reload.
+    args: () =>
+      [
+        this.systemStatus?.competition?.trophy_places,
+        this.systemStatus?.competition?.trophy_winners_get_medal,
+      ] as const,
+    task: async ([trophy_places, trophy_winners_get_medal]) => {
+      if (
+        trophy_places === undefined ||
+        trophy_winners_get_medal === undefined
+      ) {
+        return initialState;
+      }
+      const settings = { trophy_places, trophy_winners_get_medal };
       const [categories, startlist, finals] = await Promise.all([
         unwrap(client.listCategories()),
         unwrap(client.startlist()),
         unwrap(client.listFinals()),
       ]);
-      const summary = summarizeMedals(categories, startlist);
+      const summary = withSheets(
+        summarizeMedals(categories, startlist, settings),
+      );
+      const finalRows = withSheets(
+        finalAwards(finals, settings),
+        sum(summary.map((c) => sum(c.medals))),
+      );
       return {
+        settings,
         summary,
-        sheets: sheetsOf(summary),
-        trophies: finalTrophies(finals),
+        finals: finalRows,
+        sheets: sheetsOf([...summary, ...finalRows]),
       };
     },
   });
 
   override render() {
+    const pending = () => html`<p class="page-pad empty">Lade Startliste …</p>`;
     return renderLoadingTask(this.data, {
-      pending: () => html`<p class="page-pad empty">Lade Startliste …</p>`,
+      initial: pending,
+      pending,
       error: (error) =>
         html`<div class="page-pad">
           <div class="error-banner" role="alert">
@@ -129,14 +175,14 @@ export default class CupViewAdminMedals extends LitElement {
             </button>
           </div>
         </div>`,
-      complete: ({ summary, sheets, trophies }) =>
-        html`${this.renderSummary(summary, sheets.length, trophies)}
+      complete: (data) =>
+        html`${this.renderSummary(data)}
           <div class="sheets">
             ${repeat(
-              sheets,
+              data.sheets,
               (sheet, index) =>
                 html`<div class="sheet-label no-print">
-                    Bogen ${index + 1} von ${sheets.length} ·
+                    Bogen ${index + 1} von ${data.sheets.length} ·
                     ${sheet.length} Aufkleber
                   </div>
                   <div class="sheet">
@@ -150,28 +196,44 @@ export default class CupViewAdminMedals extends LitElement {
     });
   }
 
-  private renderSummary(
-    summary: MedalCategory[],
-    sheetCount: number,
-    trophies: FinalTrophies[],
-  ) {
-    const total = (key: "starts" | "medals" | "replacements" | "trophies") =>
-      summary.reduce((sum, c) => sum + c[key], 0);
-    const medals = total("medals");
-    const finalTrophyCount = trophies.reduce((sum, f) => sum + f.trophies, 0);
-    const trophyCount = total("trophies") + finalTrophyCount;
+  private renderSummary({
+    settings,
+    summary,
+    finals,
+    sheets,
+  }: {
+    settings: AwardSettings;
+    summary: (MedalCategory & SheetRange)[];
+    finals: (FinalAwards & SheetRange)[];
+    sheets: string[][];
+  }) {
+    const rows = [...summary, ...finals];
+    // Per place (gold, silver, bronze) over all categories and finals.
+    const byPlace = (key: "medals" | "trophies") =>
+      Array.from({ length: PODIUM }, (_, place) =>
+        sum(rows.map((row) => row[key][place] ?? 0)),
+      );
+    const medals = byPlace("medals");
+    const trophies = byPlace("trophies");
+    const total = (key: "starts" | "replacements") =>
+      sum(summary.map((c) => c[key]));
+    const sheetCount = sheets.length;
     return html`<div class="page-pad no-print">
       <div class="toolbar">
         <h1>Medaillen</h1>
         <div class="kpis">
-          <span class="kpi"><b>${medals}</b> Medaillen</span>
-          ${
-            trophyCount
-              ? html`<span class="kpi" title="Für die Plätze 1–${PODIUM} der Finals und der Gruppenkategorien"
-                  ><b>${trophyCount}</b> Pokale</span
+          ${repeat(
+            COLORS,
+            (color, place) =>
+              html`<span class="kpi"><b>${medals[place]}</b> ${color}</span>`,
+          )}
+          ${repeat(trophies, (count, place) =>
+            count
+              ? html`<span class="kpi"
+                  ><b>${count}</b> Pokale ${place + 1}. Platz</span
                 >`
-              : nothing
-          }
+              : nothing,
+          )}
           <span class="kpi"
             ><b>${sheetCount}</b> ${sheetCount === 1 ? "Bogen" : "Bögen"} à
             ${STICKERS_PER_SHEET}</span
@@ -184,18 +246,22 @@ export default class CupViewAdminMedals extends LitElement {
         <span class="spacer"></span>
         <button
           class="btn primary small"
-          ?disabled=${medals === 0}
+          ?disabled=${sheetCount === 0}
           @click=${this.print}
         >
           <span class="material-icon">print</span> Drucken
         </button>
       </div>
       <p class="muted small">
-        Je Kategorie ein Aufkleber für jede Fahrerin und jeden Fahrer der
-        ${PODIUM} Starts mit den meisten FahrerInnen (Podest), ohne Ersatzfahrer.
-        Gruppenkategorien sind zugleich das Finale: Jeder Gruppenstart auf dem
-        Podest bekommt zusätzlich einen Pokal.
-        Gedruckt wird auf A4-Bögen mit 5 × 13 Aufklebern, ohne Seitenränder.
+        Je Kategorie bekommen die ${PODIUM} Podestplätze Medaillen für jede
+        Fahrerin und jeden Fahrer, ohne Ersatzfahrer. Jeder Start kann
+        gewinnen, daher zählt jede Farbe die FahrerInnen des größten Starts.
+        Gruppen starten direkt im Finale, daher zählt die Gruppenkategorie ihr
+        Finale mit: Jeder Gruppenstart auf ${trophyPlacesText(settings)}
+        bekommt zusätzlich einen Pokal. Jede
+        Medaille bekommt einen Aufkleber; gedruckt wird auf A4-Bögen mit 5 × 13
+        Aufklebern, ohne Seitenränder. Pokalplätze und Medaillen der Finals
+        stellt ihr in den Wettkampfeinstellungen ein.
       </p>
       <table class="dense fit">
         <thead>
@@ -207,11 +273,11 @@ export default class CupViewAdminMedals extends LitElement {
               class="num"
               title="FahrerInnen je Start (ohne Ersatzfahrer); bei Gruppen kleinster bis größter Start"
             >
-              Medaillen/Start
+              FahrerInnen/Start
             </th>
-            <th class="num" title="FahrerInnen der 3 größten Starts">Summe</th>
+            ${repeat(COLORS, (color) => html`<th class="num">${color}</th>`)}
             <th class="num" title="Ersatzfahrer, ohne Aufkleber">Ersatz</th>
-            <th class="num" title="Ein Pokal je Gruppenstart auf dem Podest">
+            <th class="num" title="Ein Pokal je Gruppenstart auf einem Pokalplatz">
               Pokale
             </th>
             <th class="num">Bogen</th>
@@ -233,18 +299,10 @@ export default class CupViewAdminMedals extends LitElement {
                       : `${c.minPerStart}–${c.maxPerStart}`
                   }
                 </td>
-                <td class="num">${c.medals}</td>
+                ${repeat(c.medals, (n) => html`<td class="num">${n || ""}</td>`)}
                 <td class="num">${c.replacements || ""}</td>
-                <td class="num">${c.trophies || ""}</td>
-                <td class="num">
-                  ${
-                    c.medals === 0
-                      ? ""
-                      : c.firstSheet === c.lastSheet
-                        ? c.firstSheet
-                        : `${c.firstSheet}–${c.lastSheet}`
-                  }
-                </td>
+                <td class="num">${sum(c.trophies) || ""}</td>
+                <td class="num">${sheetText(c)}</td>
               </tr>`,
           )}
         </tbody>
@@ -253,10 +311,16 @@ export default class CupViewAdminMedals extends LitElement {
             <td colspan="2">Summe</td>
             <td class="num">${total("starts")}</td>
             <td></td>
-            <td class="num">${medals}</td>
+            ${Array.from(
+              { length: PODIUM },
+              (_, place) =>
+                html`<td class="num">
+                  ${sum(summary.map((c) => c.medals[place] ?? 0))}
+                </td>`,
+            )}
             <td class="num">${total("replacements")}</td>
-            <td class="num">${total("trophies")}</td>
-            <td class="num">${sheetCount}</td>
+            <td class="num">${sum(summary.map((c) => sum(c.trophies)))}</td>
+            <td></td>
           </tr>
         </tfoot>
       </table>
@@ -272,48 +336,90 @@ export default class CupViewAdminMedals extends LitElement {
           : nothing
       }
       ${
-        medals === 0
+        summary.every((c) => c.starts === 0)
           ? html`<p class="empty">Noch keine Starts mit Kategorie.</p>`
           : nothing
       }
-      ${trophies.length ? this.renderTrophies(trophies, finalTrophyCount) : nothing}
+      ${finals.length ? this.renderFinals(settings, finals) : nothing}
+      ${this.renderTrophyList(rows)}
     </div>`;
   }
 
-  private renderTrophies(trophies: FinalTrophies[], trophyCount: number) {
-    // Per final; the group categories' trophies are in the table above.
-    return html`<h2>Pokale der Finals</h2>
+  private renderFinals(
+    settings: AwardSettings,
+    finals: (FinalAwards & SheetRange)[],
+  ) {
+    return html`<h2>Finals</h2>
       <p class="muted small">
-        Die Einzel- und Paarfinals bekommen statt Medaillen Pokale: einen für
-        jede Fahrerin und jeden Fahrer der Plätze 1–${PODIUM}, im Paarfinale
-        also zwei je Platz.
+        Die Einzel- und Paarfinals bekommen Pokale für jede Fahrerin und jeden
+        Fahrer auf ${trophyPlacesText(settings)}, im Paarfinale also zwei je
+        Platz. Gruppenfinals stehen oben bei ihrer Kategorie.
+        ${
+          settings.trophy_winners_get_medal
+            ? "Pokalgewinner bekommen zusätzlich eine Medaille."
+            : ""
+        }
+        ${
+          settings.trophy_places < PODIUM
+            ? `Die Plätze ${settings.trophy_places + 1}–${PODIUM} bekommen Medaillen.`
+            : ""
+        }
       </p>
       <table class="dense fit">
         <thead>
           <tr>
             <th>Finale</th>
             <th>Aufschrift</th>
-            <th class="num">Plätze</th>
+            ${repeat(COLORS, (color) => html`<th class="num">${color}</th>`)}
             <th class="num">Pokale</th>
+            <th class="num">Bogen</th>
           </tr>
         </thead>
         <tbody>
           ${repeat(
-            trophies,
+            finals,
             (f) => f.name,
             (f) =>
               html`<tr>
                 <td><b>${f.name}</b></td>
                 <td>${f.label === f.name ? "" : f.label}</td>
-                <td class="num">${f.places}</td>
-                <td class="num">${f.trophies}</td>
+                ${repeat(f.medals, (n) => html`<td class="num">${n || ""}</td>`)}
+                <td class="num">${sum(f.trophies) || ""}</td>
+                <td class="num">${sheetText(f)}</td>
+              </tr>`,
+          )}
+        </tbody>
+      </table>`;
+  }
+
+  /** Every trophy to order, in the order of the tables above. */
+  private renderTrophyList(rows: { label: string; trophies: number[] }[]) {
+    const list = trophyList(rows);
+    if (list.length === 0) {
+      return nothing;
+    }
+    return html`<h2>Pokalliste</h2>
+      <table class="dense fit">
+        <thead>
+          <tr>
+            <th>Pokal</th>
+            <th class="num">Anzahl</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${repeat(
+            list,
+            (trophy) =>
+              html`<tr>
+                <td>${trophy.title}</td>
+                <td class="num">${trophy.count}</td>
               </tr>`,
           )}
         </tbody>
         <tfoot>
           <tr>
-            <td colspan="3">Summe</td>
-            <td class="num">${trophyCount}</td>
+            <td>Summe</td>
+            <td class="num">${sum(list.map((trophy) => trophy.count))}</td>
           </tr>
         </tfoot>
       </table>`;
