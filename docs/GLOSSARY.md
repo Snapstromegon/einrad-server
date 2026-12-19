@@ -421,10 +421,10 @@ _Avoid_: Protest
 The ceremony honouring a category's or final's riders, with their acts' music.
 
 **Medal** (Medaille):
-An award with a sticker for each regular rider of the first three acts of a category.
+An award with a sticker for each regular rider of the first three places of a category, gold, silver and bronze. In a final, the podium places without a trophy get one, and with the competition's "trophy winners get a medal" the trophy places too.
 
 **Trophy** (Pokal):
-An award for each rider of the first three places of a final, and for each group act on the podium.
+An award for each rider of a final's trophy places, and for each group act on a trophy place of its category (whose final it counts). The competition sets the trophy places: the podium (1–3) or only the winner.
 
 **Kürfoto** (Kürfoto):
 A photo linked to one act, shown on the info board during the award ceremonies.

@@ -1148,7 +1148,8 @@ impl Snapshot {
                     payment_deadline, payment_account_holder, payment_iban, payment_bic,
                     payment_reference, jury_min_age, jury_deployments_per_two_acts,
                     jury_missing_deployment_fee, jury_registration_end,
-                    feature_jury_registration, photos_source, photos_user, photos_password)
+                    feature_jury_registration, photos_source, photos_user, photos_password,
+                    trophy_places, trophy_winners_get_medal)
                 FROM competition"#,
             )
             .await?,

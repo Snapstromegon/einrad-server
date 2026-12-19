@@ -629,6 +629,16 @@ pub struct CompetitionConfig {
     /// The secondary color, like the primary color.
     #[serde(default, skip_serializing_if = "Branding::is_keep")]
     pub secondary_color: Branding<HexColor>,
+    /// Places of a final or group category that get a trophy: 1 (only the
+    /// winner) or 3 (the podium).
+    #[serde(
+        default = "default_trophy_places",
+        skip_serializing_if = "is_default_trophy_places"
+    )]
+    pub trophy_places: i64,
+    /// Whether the riders of a final's trophy places also get a medal.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub trophy_winners_get_medal: bool,
 }
 
 /// A sponsor of the competition file (#291). The image is an inline `svg` or
@@ -729,6 +739,14 @@ pub struct JuryConfig {
     pub registration_end: Option<OffsetDateTime>,
 }
 
+fn default_trophy_places() -> i64 {
+    3
+}
+
+fn is_default_trophy_places(places: &i64) -> bool {
+    *places == default_trophy_places()
+}
+
 fn default_jury_min_age() -> i64 {
     15
 }
@@ -797,6 +815,9 @@ impl CompetitionConfig {
         }
         if self.fee_per_start < 0.0 || self.max_fee_per_rider.is_some_and(|fee| fee < 0.0) {
             errors.push("fees must not be negative");
+        }
+        if ![1, 3].contains(&self.trophy_places) {
+            errors.push("trophy_places must be 1 or 3");
         }
         if self.jury.as_ref().is_some_and(|jury| {
             jury.min_age < 0
@@ -1770,6 +1791,25 @@ music_upload_end = 2027-01-20T23:59:59+01:00";
     fn photos_in_the_system_config_are_rejected_with_where_they_went() {
         let err = ConfigFile::parse(&format!("{SMTP}\n[photos]\nsource = \"/fotos\"")).unwrap_err();
         assert!(err.contains("[competition.photos]"), "{err}");
+    }
+
+    #[test]
+    fn trophy_places_default_to_the_podium_and_are_one_or_three() {
+        let unset = competition(VALID_DATES);
+        assert_eq!(unset.trophy_places, 3);
+        assert!(!unset.trophy_winners_get_medal);
+
+        let winner = competition(&format!(
+            "{VALID_DATES}\ntrophy_places = 1\ntrophy_winners_get_medal = true"
+        ));
+        assert_eq!(winner.trophy_places, 1);
+        assert!(winner.trophy_winners_get_medal);
+        winner.validate().unwrap();
+
+        let err = competition(&format!("{VALID_DATES}\ntrophy_places = 2"))
+            .validate()
+            .unwrap_err();
+        assert!(err.contains("trophy_places"), "{err}");
     }
 
     #[test]

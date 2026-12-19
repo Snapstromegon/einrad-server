@@ -506,6 +506,36 @@ export default class CupCompetitionForm extends LitElement {
         </fieldset>
 
         <fieldset>
+          <legend>Siegerehrung</legend>
+          <div class="fields">
+            <label
+              >Pokale für
+              <select
+                class="inline"
+                name="trophy_places"
+                .value=${String(c.trophy_places)}
+              >
+                <option value="3">Plätze 1–3</option>
+                <option value="1">nur Platz 1</option>
+              </select>
+              <small>In den Finals und Gruppenkategorien; die übrigen
+                Podestplätze bekommen Medaillen.</small></label
+            >
+          </div>
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="trophy_winners_get_medal"
+              .checked=${c.trophy_winners_get_medal}
+            />
+            Pokalgewinner der Finals bekommen zusätzlich eine Medaille</label
+          >
+          <p class="muted small">
+            Gruppen bekommen immer einen Pokal je Gruppe und Medaillen für alle.
+          </p>
+        </fieldset>
+
+        <fieldset>
           <legend>Fotos</legend>
           <div class="fields">
             <label
@@ -802,6 +832,8 @@ export default class CupCompetitionForm extends LitElement {
       },
       primary_color: this.colors.primary,
       secondary_color: this.colors.secondary,
+      trophy_places: number("trophy_places"),
+      trophy_winners_get_medal: form.has("trophy_winners_get_medal"),
     };
     const source = text("photos_source");
     const photos = source

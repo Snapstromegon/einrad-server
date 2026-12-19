@@ -38,6 +38,12 @@ music_upload_end = 2027-05-15T23:59:59+02:00
 fee_per_start = 15
 # Maximum fee per rider in €, so only the first three starts are charged.
 max_fee_per_rider = 45
+# Optional: places of a final or group category that get a trophy, 1 (only
+# the winner) or 3 (the podium, the default). The other podium places get
+# medals. Groups always get a trophy per start plus a medal per rider.
+# trophy_places = 3
+# Optional: whether final riders with a trophy also get a medal.
+# trophy_winners_get_medal = false
 # Optional, shown to clubs on their page.
 venue = "Sporthalle Musterstadt, Musterstraße 1, 12345 Musterstadt"
 contact_email = "info@example.org"
