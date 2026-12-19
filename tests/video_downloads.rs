@@ -517,14 +517,25 @@ async fn a_public_link_is_downloaded_and_served_privately_with_ranges() {
         format!("bytes 10-19/{VIDEO_LEN}")
     );
 
-    // Music control may play it; the club and anonymous users may not.
+    // Music control and the act's own club may play it; another club, the
+    // music check and anonymous users may not.
     let music = app.cookie_for(
         app.create_user_with_roles("Erika Musterfrau", &["music_control"])
             .await,
     );
     assert_eq!(media(&app, &music, &act, None).await.status, StatusCode::OK);
+    assert_eq!(media(&app, &club, &act, None).await.status, StatusCode::OK);
+    let (other_club, _) = app.create_club_owner("Max Schmidt", "TV Andere").await;
     assert_eq!(
-        media(&app, &club, &act, None).await.status,
+        media(&app, &other_club, &act, None).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let checker = app.cookie_for(
+        app.create_user_with_roles("Mia Beispiel", &["music_check"])
+            .await,
+    );
+    assert_eq!(
+        media(&app, &checker, &act, None).await.status,
         StatusCode::FORBIDDEN
     );
     let anonymous = app

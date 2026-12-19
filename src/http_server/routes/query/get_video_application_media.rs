@@ -14,13 +14,14 @@ use tracing::instrument;
 use utoipa::IntoParams;
 
 use crate::{
+    groups::ensure_act_access,
     http_server::{
-        ClientError, HttpError, HttpServerOptions, extractor::auth::Granted,
+        ClientError, HttpError, HttpServerOptions, extractor::auth::Auth,
         routes::query::get_song::SongBytes,
     },
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
-    roles::permit,
+    roles::Permission,
     video_download::{is_video_name, video_path},
 };
 
@@ -30,10 +31,10 @@ pub struct GetVideoApplicationMediaQuery {
 }
 
 /// The downloaded video of an act's application, for a `<video>` element.
-/// Only for users who control the music (admins included): never for clubs,
-/// whose video URL could otherwise be used to read back files of a Nextcloud
-/// account. Supports range requests (seeking). The bytes come from a club, so
-/// they are served as a download type with `nosniff` and a sandbox policy.
+/// For users who control the music or manage the competition, and for a club
+/// with access to the act (ADR 0035). Supports range requests (seeking). The
+/// bytes come from a club, so they are served as a download type with
+/// `nosniff` and a sandbox policy.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
@@ -52,11 +53,14 @@ pub struct GetVideoApplicationMediaQuery {
 pub async fn get_video_application_media(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
-    _: Granted<permit::ControlMusic>,
+    auth: Auth,
     Query(query): Query<GetVideoApplicationMediaQuery>,
     request: Request,
 ) -> Result<Response, HttpError> {
     let db = db.get().await.clone();
+    if !auth.can(Permission::ControlMusic) && !auth.can(Permission::ManageCompetition) {
+        ensure_act_access(&mut *db.acquire().await?, &auth, query.act_id).await?;
+    }
     let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT video_file, video_content_type FROM video_applications WHERE act_id = ?",
     )
