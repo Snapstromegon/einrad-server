@@ -21,8 +21,8 @@ pub struct SetActFormatBody {
 }
 
 /// Sets an act's format, live or video, by hand. Deciding a video application
-/// sets it too (`decide_video_application`); the act keeps its place in the
-/// order.
+/// sets it too (`decide_video_application`), and moves the act to the end of
+/// its category. This command leaves the order alone.
 #[utoipa::path(
     post,
     tags=["command", "admin"],
