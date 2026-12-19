@@ -16,6 +16,7 @@ mod create_club_group;
 mod create_competition;
 mod create_db_backup;
 mod decide_video_application;
+mod delete_all_video_downloads;
 mod delete_booking;
 mod delete_category;
 mod delete_club_group;
@@ -28,6 +29,8 @@ mod delete_heat;
 mod delete_nextcloud_profile;
 mod delete_rider;
 mod delete_timeplan_entry;
+mod delete_video_application_pdf;
+mod delete_video_download;
 mod delete_video_share_root;
 mod dissolve_pair;
 mod edit_booking;
@@ -73,6 +76,7 @@ mod reset_block_order;
 mod reset_password;
 mod resolve_unmapped_registration;
 mod restore_db_backup;
+mod retry_video_download;
 mod save_act_song;
 mod save_federation_representative;
 mod save_federation_representative_group;
@@ -108,7 +112,10 @@ mod set_startlist_published;
 mod set_user_roles;
 mod set_video_downloads;
 pub mod set_video_form_pdf;
+mod set_video_size_limits;
 mod substitute_reserve;
+mod test_nextcloud_profile;
+mod test_video_share_root;
 mod timeplan_backward;
 mod timeplan_forward;
 mod unassign_judge;
@@ -177,6 +184,7 @@ pub fn get_command_router() -> OpenApiRouter {
             set_official_video_form_url::set_official_video_form_url
         ))
         .routes(routes!(set_video_downloads::set_video_downloads))
+        .routes(routes!(set_video_size_limits::set_video_size_limits))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_order::set_act_order))
@@ -206,6 +214,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(delete_nextcloud_profile::delete_nextcloud_profile))
         .routes(routes!(save_video_share_root::save_video_share_root))
         .routes(routes!(delete_video_share_root::delete_video_share_root))
+        .routes(routes!(test_nextcloud_profile::test_nextcloud_profile))
+        .routes(routes!(test_video_share_root::test_video_share_root))
         .routes(routes!(set_video_form_pdf::set_video_form_pdf))
         .routes(routes!(
             delete_federation_representative::delete_federation_representative
@@ -224,6 +234,14 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(save_video_application::save_video_application))
         .routes(routes!(decide_video_application::decide_video_application))
+        .routes(routes!(retry_video_download::retry_video_download))
+        .routes(routes!(delete_video_download::delete_video_download))
+        .routes(routes!(
+            delete_all_video_downloads::delete_all_video_downloads
+        ))
+        .routes(routes!(
+            delete_video_application_pdf::delete_video_application_pdf
+        ))
         .routes(routes!(remove_competition_logo::remove_competition_logo))
         .routes(routes!(remove_break_image::remove_break_image))
         .routes(routes!(set_image_source::set_image_source))

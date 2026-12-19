@@ -19,6 +19,7 @@ use crate::{
         VideoApplicationView, build_view, classify_change, classify_url, is_pdf_name, load_act,
         load_settings, send_application_mails, send_receipt, verified_contact,
     },
+    video_download::{change_video_url, remove_video_file},
 };
 
 /// The multipart body of `save_video_application`.
@@ -39,6 +40,7 @@ pub struct SaveVideoApplicationBody {
     pub file: Option<Vec<u8>>,
 }
 
+/// id, video URL, share password, status, first submission and PDF file.
 type Existing = (
     Uuid,
     String,
@@ -168,6 +170,7 @@ pub async fn save_video_application(
         pdf.is_some(),
         password_changed,
     );
+    let url_changed = existing.as_ref().is_some_and(|e| e.1 != video_url);
     let event_name = Competition::event_name(&mut *tx).await?;
     if change == Change::Unchanged {
         drop(tx);
@@ -190,6 +193,8 @@ pub async fn save_video_application(
     }
 
     let reset = change != Change::PasswordOnly;
+    // The downloaded copy of a video that is replaced.
+    let mut old_copy = None;
     // The application after the change: its id, the original submission, the
     // status before, the stored password and PDF, and the PDF that is replaced.
     let (id, submitted_at, previous_status, stored_password, file, replaced) = match &existing {
@@ -226,16 +231,20 @@ pub async fn save_video_application(
                 .clone()
                 .or_else(|| (*url == video_url).then(|| password.clone()).flatten());
             let file = new_file.clone().or_else(|| pdf_file.clone());
+            if url_changed {
+                old_copy = change_video_url(&mut tx, *id, &video_url).await?;
+            }
             sqlx::query(
-                "UPDATE video_applications SET video_url = ?, share_password = ?, pdf_file = ?,
+                "UPDATE video_applications SET share_password = ?, pdf_file = ?,
+                    pdf_deleted_at = CASE WHEN ? THEN NULL ELSE pdf_deleted_at END,
                     status = CASE WHEN ? THEN 'pending' ELSE status END,
                     public_note = CASE WHEN ? THEN '' ELSE public_note END,
                     updated_at = ?
                 WHERE id = ?",
             )
-            .bind(&video_url)
             .bind(&password)
             .bind(&file)
+            .bind(new_file.is_some())
             .bind(reset)
             .bind(reset)
             .bind(now)
@@ -246,6 +255,17 @@ pub async fn save_video_application(
             (*id, *submitted_at, *status, password, file, replaced)
         }
     };
+    // A new password gives a download that wants or lacked one another try.
+    if password_changed && !url_changed && existing.is_some() {
+        sqlx::query(
+            "UPDATE video_applications SET download_state = 'queued', download_error = NULL,
+                download_generation = download_generation + 1
+            WHERE act_id = ? AND download_state NOT IN ('ready', 'deleted')",
+        )
+        .bind(act_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let kind = match change {
         Change::New => "submitted",
         Change::Resubmit => "resubmitted",
@@ -271,6 +291,10 @@ pub async fn save_video_application(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if let Some(old) = old_copy {
+        remove_video_file(&options.data_path, &old).await;
+    }
+    options.video_downloads.trigger();
     if let Some(replaced) = replaced.filter(|name| is_pdf_name(name)) {
         // A failure only leaves an unused file.
         let _ =

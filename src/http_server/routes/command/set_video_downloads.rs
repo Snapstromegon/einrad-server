@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
 use utoipa::ToSchema;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -18,7 +20,8 @@ pub struct SetVideoDownloadsBody {
 pub struct SetVideoDownloadsResponse {}
 
 /// Switches whether the server downloads the videos of video qualification
-/// applications, for all events. Systemadmin only.
+/// applications, for all events; the worker notices without a restart.
+/// Systemadmin only.
 #[utoipa::path(
     post,
     tags=["command", "admin"],
@@ -30,9 +33,10 @@ pub struct SetVideoDownloadsResponse {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn set_video_downloads(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     _: Granted<permit::ManageSystem>,
     Json(body): Json<SetVideoDownloadsBody>,
 ) -> Result<Json<SetVideoDownloadsResponse>, HttpError> {
@@ -43,6 +47,8 @@ pub async fn set_video_downloads(
     )
     .execute(&db)
     .await?;
+    // Switched on, there may be queued applications waiting.
+    options.video_downloads.trigger();
     info!("Video downloads are now {}", body.enabled);
     Ok(Json(SetVideoDownloadsResponse {}))
 }

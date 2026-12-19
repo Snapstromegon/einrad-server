@@ -18,9 +18,9 @@ use crate::{
 #[derive(Deserialize, ToSchema)]
 pub struct SaveNextcloudProfileBody {
     /// The system's profiles (system admin) or the event's.
-    scope: Scope,
+    pub(super) scope: Scope,
     /// The profile to change; without one a new profile is created.
-    id: Option<Uuid>,
+    pub(super) id: Option<Uuid>,
     name: String,
     instance_url: String,
     /// The dedicated read-only WebDAV account.
@@ -40,6 +40,38 @@ impl std::fmt::Debug for SaveNextcloudProfileBody {
             .field("username", &self.username)
             .field("app_password", &Redacted(&self.app_password))
             .finish()
+    }
+}
+
+/// A profile's form values, checked and trimmed.
+pub(super) struct ProfileInput {
+    pub name: String,
+    pub instance_url: String,
+    pub username: String,
+    pub password: Option<String>,
+}
+
+impl SaveNextcloudProfileBody {
+    pub(super) fn validate(&self) -> Result<ProfileInput, HttpError> {
+        let name = self.name.trim().to_string();
+        let instance_url = self.instance_url.trim().trim_end_matches('/').to_string();
+        let username = self.username.trim().to_string();
+        if name.is_empty() || username.is_empty() {
+            return Err(HttpError::BadRequestMessage(
+                "Name und Benutzername dürfen nicht leer sein.".into(),
+            ));
+        }
+        if !is_http_url(&instance_url) {
+            return Err(HttpError::BadRequestMessage(
+                "Die Nextcloud-URL muss eine http(s)-URL sein.".into(),
+            ));
+        }
+        Ok(ProfileInput {
+            name,
+            instance_url,
+            username,
+            password: self.app_password.clone().filter(|p| !p.is_empty()),
+        })
     }
 }
 
@@ -73,20 +105,12 @@ pub async fn save_nextcloud_profile(
     Json(body): Json<SaveNextcloudProfileBody>,
 ) -> Result<Json<SaveNextcloudProfileResponse>, HttpError> {
     body.scope.ensure_may_edit(&granted)?;
-    let name = body.name.trim().to_string();
-    let instance_url = body.instance_url.trim().trim_end_matches('/').to_string();
-    let username = body.username.trim().to_string();
-    let password = body.app_password.filter(|p| !p.is_empty());
-    if name.is_empty() || username.is_empty() {
-        return Err(HttpError::BadRequestMessage(
-            "Name und Benutzername dürfen nicht leer sein.".into(),
-        ));
-    }
-    if !is_http_url(&instance_url) {
-        return Err(HttpError::BadRequestMessage(
-            "Die Nextcloud-URL muss eine http(s)-URL sein.".into(),
-        ));
-    }
+    let ProfileInput {
+        name,
+        instance_url,
+        username,
+        password,
+    } = body.validate()?;
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
     let id = if let Some(id) = body.id {

@@ -20,6 +20,18 @@ const STATUS_CHIP: Record<string, string> = {
   denied: "error",
 };
 
+const DOWNLOAD: Record<string, string> = {
+  queued: "Wartet auf den Download",
+  downloading: "Wird heruntergeladen",
+  ready: "Auf dem Server gespeichert",
+  failed: "Download fehlgeschlagen",
+  needs_password: "Für den Download wird das Passwort der Freigabe benötigt",
+  disabled:
+    "Der Download ist auf diesem Server nicht aktiviert; der Link bleibt gespeichert",
+  deleted:
+    "Die Kopie auf dem Server wurde gelöscht; der Link bleibt gespeichert",
+};
+
 const KIND: Record<string, string> = {
   submitted: "Eingereicht",
   resubmitted: "Erneut eingereicht",
@@ -212,6 +224,7 @@ export default class CupClubVideoApplication extends LitElement {
           : nothing
       }
       ${this.renderInfo(view)} ${this.renderStatus(view)}
+      ${this.renderDownload(view)}
       ${view.can_edit ? this.renderForm(view) : this.renderClosed(view)}
     </div>`;
   }
@@ -316,6 +329,22 @@ export default class CupClubVideoApplication extends LitElement {
         ${application.public_note ? html`– ${application.public_note}` : nothing}
       </p>
       ${history.length ? html`<ul class="hint">${history}</ul>` : nothing}`;
+  }
+
+  private renderDownload(view: View) {
+    const download = view.application?.download;
+    if (!download) {
+      return nothing;
+    }
+    return html`<p class="hint">
+      Video: ${DOWNLOAD[download.state] ?? download.state}
+      ${download.error ? html`– ${download.error}` : nothing}
+      ${
+        download.pdf_deleted_at
+          ? html`<br />PDF: Wurde gelöscht (${time(download.pdf_deleted_at)})`
+          : nothing
+      }
+    </p>`;
   }
 
   private renderClosed(view: View) {

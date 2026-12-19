@@ -164,6 +164,10 @@ _Avoid_: Vertreterliste
 A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in the upload submissions an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Federation representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
 _Avoid_: Video qualification (for one act's application)
 
+**Video download** (Video-Download):
+The server's private copy of an application's video, made by a background worker while the system setting `video_downloads` is on (off by default) and the event's **Video qualification** is enabled, whatever its **Submission**. Its state is `queued`, `downloading`, `ready`, `failed`, `needs_password`, `deleted` or `disabled` (downloads off; the URL is kept). Changing the URL, whether by the club or corrected by an admin, drops the copy and downloads again. Limited to a size per video (default 10 GiB) and optionally a total storage cap, both system settings; never transcoded; served only to the Musiksteuerung and admins. An admin can retry it, and can delete the downloaded video and the uploaded PDF independently: the file goes, the link, the decision and the history stay, and a deleted video is fetched again only by a retry. (ADR 0035)
+_Avoid_: Upload (the club doesn't upload the video), Cache (it is not rebuilt automatically)
+
 **Share password**:
 The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share without a **Share root** (system or event). Stored in clear text for now, write-only, mailed only to the event contacts and the **Federation representatives**, and only where the app sends the application mail (**Submission** `upload_auto_mail`). (ADR 0031)
 

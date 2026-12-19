@@ -8,6 +8,13 @@ import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
 import { withRole } from "../../roles";
+import { formatSize } from "../../utils";
+
+/** "1 heruntergeladenes Video", "3 heruntergeladene Videos". */
+const storedVideos = (count: number) =>
+  count === 1
+    ? "1 heruntergeladenes Video"
+    : `${count} heruntergeladene Videos`;
 import "../elements/cup-federation-representatives.js";
 import "../elements/cup-nextcloud-profiles.js";
 import "../elements/cup-video-share-roots.js";
@@ -86,6 +93,47 @@ export default class CupViewAdminSystem extends LitElement {
     await this.settings.run();
   }
 
+  /** Saves the size limits of the downloads; an empty field is "no value". */
+  async onSaveSizeLimits(e: SubmitEvent) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget as HTMLFormElement);
+    const gib = (name: string) =>
+      data.get(name) === "" ? null : Number(data.get(name));
+    this.error = null;
+    try {
+      await unwrap(
+        client.setVideoSizeLimits({
+          body: {
+            max_video_gib: gib("max_video_gib"),
+            storage_cap_gib: gib("storage_cap_gib"),
+          },
+        }),
+      );
+    } catch (e) {
+      this.error = `Größengrenzen konnten nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
+  /** Deletes every downloaded video copy; links, PDFs and decisions stay. */
+  async onDeleteAllVideos(e: Event) {
+    const stored = Number((e.currentTarget as HTMLButtonElement).dataset.count);
+    if (
+      !confirm(
+        `${stored === 1 ? "Das heruntergeladene Video" : `Alle ${stored} heruntergeladenen Videos`} vom Server löschen? Links, PDFs, Entscheidungen und Verlauf der Anträge bleiben erhalten.`,
+      )
+    ) {
+      return;
+    }
+    this.error = null;
+    try {
+      await unwrap(client.deleteAllVideoDownloads());
+    } catch (e) {
+      this.error = `Videos konnten nicht gelöscht werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
   /** Sends the user's full role set, so only `system_admin` changes. */
   async onToggle(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -151,6 +199,48 @@ export default class CupViewAdminSystem extends LitElement {
             />
             Videos der Videoqualifikation auf dem Server herunterladen</label
           >
+          ${
+            s.video_downloads
+              ? html`<form @submit=${this.onSaveSizeLimits}>
+                  <label
+                    >Maximale Größe pro Video (GiB)
+                    <input
+                      type="number"
+                      name="max_video_gib"
+                      min="1"
+                      step="1"
+                      .value=${s.video_max_size_gib?.toString() ?? ""}
+                      placeholder="${s.video_max_size_gib_default} (Standard)"
+                    />
+                  </label>
+                  <label
+                    >Speicher insgesamt (GiB)
+                    <input
+                      type="number"
+                      name="storage_cap_gib"
+                      min="1"
+                      step="1"
+                      .value=${s.video_storage_cap_gib?.toString() ?? ""}
+                      placeholder="unbegrenzt"
+                    />
+                  </label>
+                  <button type="submit">Speichern</button>
+                </form>`
+              : s.stored_videos > 0
+                ? html`<p>
+                    Noch ${storedVideos(s.stored_videos)}
+                    (${formatSize(s.stored_video_bytes)}) auf dem Server.
+                    <button
+                      class="btn danger"
+                      type="button"
+                      data-count=${s.stored_videos}
+                      @click=${this.onDeleteAllVideos}
+                    >
+                      Alle Videos löschen
+                    </button>
+                  </p>`
+                : nothing
+          }
           <cup-nextcloud-profiles
             scope="system"
             .profiles=${s.nextcloud_profiles}

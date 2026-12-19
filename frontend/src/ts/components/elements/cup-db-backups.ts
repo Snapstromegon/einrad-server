@@ -7,6 +7,7 @@ import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import "./cup-missing-songs";
+import { formatSize } from "../../utils";
 
 type DbBackup = schemas.DbBackup;
 type MissingSong = schemas.MissingSong;
@@ -20,18 +21,6 @@ interface Restoring {
   check: schemas.CheckDbBackupResponse;
   typed: string;
 }
-
-/** "1,4 MB", "532 KB": binary units, one decimal from MB on. */
-export const formatSize = (bytes: number) => {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
-  const mb = bytes / (1024 * 1024);
-  return `${mb.toLocaleString("de-DE", { maximumFractionDigits: 1 })} ${mb >= 1024 ? "" : "MB"}`.trim();
-};
 
 /** "14.11.2026, 09:30:00" from the server's local time without offset. */
 const formatCreated = (createdAt: string) =>

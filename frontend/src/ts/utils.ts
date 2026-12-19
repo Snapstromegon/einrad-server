@@ -891,3 +891,16 @@ export const checkInStats = <P extends ParticipantLike>(
  */
 export const dateInputValue = (date: string) =>
   new Date(date).toISOString().slice(0, 10);
+
+/** "2,5 GB", "1,4 MB", "532 KB": binary units, one decimal from MB on. */
+export const formatSize = (bytes: number) => {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 ** 2) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  const [value, unit] =
+    bytes < 1024 ** 3 ? [bytes / 1024 ** 2, "MB"] : [bytes / 1024 ** 3, "GB"];
+  return `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} ${unit}`;
+};

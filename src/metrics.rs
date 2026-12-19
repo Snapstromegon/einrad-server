@@ -630,6 +630,7 @@ mod tests {
             reload_db_token: None,
             metrics_token: None,
             competition_file_id: None,
+            video_downloads: crate::video_download::VideoDownloads::new(Default::default()),
         };
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, "Bearer x".parse().unwrap());

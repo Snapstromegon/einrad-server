@@ -46,6 +46,7 @@ use einrad_server::{
     seed,
     system_settings::{self, SmtpSettings},
     system_status::StatusOptions,
+    video_download::{DownloadSettings, VideoDownloads},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Validation};
 use password_auth::generate_hash;
@@ -70,6 +71,7 @@ pub struct TestApp {
     router: Router,
     pub player_hub: Arc<PlayerHub>,
     pub photos: Arc<Photos>,
+    pub video_downloads: Arc<VideoDownloads>,
 }
 
 /// Directory removed again when dropped.
@@ -296,7 +298,16 @@ impl TestApp {
     pub async fn without_reload_token(db: SqlitePool) -> Self {
         seed_db(&db, &open_registration()).await;
         let smtp = smtp("smtp://127.0.0.1:1");
-        Self::build_with(db, smtp, None, None, None, "").await
+        Self::build_with(
+            db,
+            smtp,
+            None,
+            None,
+            None,
+            "",
+            VideoDownloads::new(DownloadSettings::default()),
+        )
+        .await
     }
 
     /// App whose database file (as far as the server knows) is `db.sqlite`
@@ -305,7 +316,16 @@ impl TestApp {
         seed_db(&db, &open_registration()).await;
         let smtp = smtp("smtp://127.0.0.1:1");
         let url = format!("sqlite://{}", dir.join("db.sqlite").display());
-        Self::build_with(db, smtp, None, None, Some(RELOAD_DB_TOKEN), &url).await
+        Self::build_with(
+            db,
+            smtp,
+            None,
+            None,
+            Some(RELOAD_DB_TOKEN),
+            &url,
+            VideoDownloads::new(DownloadSettings::default()),
+        )
+        .await
     }
 
     async fn build(
@@ -321,6 +341,7 @@ impl TestApp {
             competition_file_id,
             Some(RELOAD_DB_TOKEN),
             "",
+            VideoDownloads::new(DownloadSettings::default()),
         )
         .await
     }
@@ -334,6 +355,7 @@ impl TestApp {
         competition_file_id: Option<&str>,
         reload_db_token: Option<&str>,
         db_url: &str,
+        video_downloads: Arc<VideoDownloads>,
     ) -> Self {
         let mut validation = Validation::new(Algorithm::HS512);
         validation.validate_aud = false;
@@ -352,6 +374,7 @@ impl TestApp {
             reload_db_token: reload_db_token.map(Into::into),
             metrics_token: Some(METRICS_TOKEN.into()),
             competition_file_id: competition_file_id.map(Into::into),
+            video_downloads: video_downloads.clone(),
         };
         // What a start does with SMTP from the CLI, environment or file.
         system_settings::apply_configured_smtp(&db, smtp.as_ref())
@@ -375,7 +398,34 @@ impl TestApp {
             router,
             player_hub,
             photos,
+            video_downloads,
         }
+    }
+
+    /// App whose video downloads are on with `settings`; the test runs the
+    /// worker itself with [`TestApp::download_videos`].
+    pub async fn with_video_downloads(db: SqlitePool, settings: DownloadSettings) -> Self {
+        seed_db(&db, &open_registration()).await;
+        let smtp = smtp("smtp://127.0.0.1:1");
+        Self::build_with(
+            db,
+            smtp,
+            None,
+            None,
+            Some(RELOAD_DB_TOKEN),
+            "",
+            VideoDownloads::new(settings),
+        )
+        .await
+    }
+
+    /// Runs the download worker over the queue once, as its loop would.
+    pub async fn download_videos(&self) {
+        let reloadable = ReloadableSqlite::new(self.db.clone(), String::new());
+        self.video_downloads
+            .process_queue(&reloadable, self.data_path())
+            .await
+            .unwrap();
     }
 
     /// Takes the competition's photo settings and lists the source once,

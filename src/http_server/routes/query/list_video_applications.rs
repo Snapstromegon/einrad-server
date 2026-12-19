@@ -10,7 +10,11 @@ use crate::{
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    video_applications::{ApplicationStatus, HistoryEntry, load_history},
+    system_settings,
+    video_applications::{
+        ApplicationStatus, DownloadInfo, DownloadState, HistoryEntry, download_info, load_history,
+        load_settings,
+    },
 };
 
 /// id, act, act name, clubs, URL, has password, status, note, has PDF, submitted.
@@ -25,6 +29,12 @@ type Row = (
     String,
     bool,
     OffsetDateTime,
+    DownloadState,
+    Option<String>,
+    Option<i64>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
 );
 
 /// One application for the review. The share password is never returned.
@@ -42,6 +52,7 @@ pub struct VideoApplicationSummary {
     #[schema(value_type = String, format = DateTime)]
     pub submitted_at: OffsetDateTime,
     pub history: Vec<HistoryEntry>,
+    pub download: DownloadInfo,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -68,7 +79,9 @@ pub async fn list_video_applications(
     _: Granted<permit::ManageCompetition>,
 ) -> Result<Json<VideoApplicationList>, HttpError> {
     let db = db.get().await.clone();
+    let active = system_settings::get(&db).await?.video_downloads;
     let mut conn = db.acquire().await?;
+    let active = active && load_settings(&mut conn).await?.settings.enabled;
     let rows: Vec<Row> = sqlx::query_as(
         r#"SELECT a.id, a.act_id, acts.name, (
             SELECT group_concat(name, ', ') FROM (
@@ -79,7 +92,9 @@ pub async fn list_video_applications(
                     WHERE act_participants.act_id = acts.id)
                 ORDER BY clubs.name)
             ), a.video_url, a.share_password IS NOT NULL, a.status, a.public_note,
-            a.pdf_file IS NOT NULL, a.submitted_at
+            a.pdf_file IS NOT NULL, a.submitted_at,
+            a.download_state, a.download_error, a.video_size, a.downloaded_at,
+            a.video_deleted_at, a.pdf_deleted_at
         FROM video_applications a JOIN acts ON acts.id = a.act_id
         ORDER BY a.submitted_at, a.id"#,
     )
@@ -97,6 +112,12 @@ pub async fn list_video_applications(
         public_note,
         has_pdf,
         submitted_at,
+        state,
+        error,
+        size,
+        downloaded_at,
+        video_deleted_at,
+        pdf_deleted_at,
     ) in rows
     {
         applications.push(VideoApplicationSummary {
@@ -110,6 +131,17 @@ pub async fn list_video_applications(
             has_pdf,
             submitted_at,
             history: load_history(&mut conn, id).await?,
+            download: download_info(
+                (
+                    state,
+                    error,
+                    size,
+                    downloaded_at,
+                    video_deleted_at,
+                    pdf_deleted_at,
+                ),
+                active,
+            ),
         });
     }
     Ok(Json(VideoApplicationList { applications }))

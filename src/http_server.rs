@@ -158,6 +158,9 @@ pub struct HttpServerOptions {
     pub metrics_token: Option<String>,
     /// The competition id in the competition file the server started with.
     pub competition_file_id: Option<String>,
+    /// The video download worker (#414); the system setting `video_downloads`
+    /// switches it.
+    pub video_downloads: Arc<crate::video_download::VideoDownloads>,
 }
 
 impl std::fmt::Debug for HttpServerOptions {
@@ -175,6 +178,7 @@ impl std::fmt::Debug for HttpServerOptions {
                 &crate::redacted::Redacted(&self.metrics_token),
             )
             .field("competition_file_id", &self.competition_file_id)
+            .field("video_downloads", &self.video_downloads.settings)
             .finish()
     }
 }

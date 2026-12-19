@@ -54,6 +54,88 @@ impl ApplicationStatus {
     }
 }
 
+/// Where an application's video download stands. `Disabled` is never stored:
+/// it is what a download that has not happened is shown as while downloads
+/// are off (ADR 0035).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+pub enum DownloadState {
+    #[default]
+    Queued,
+    Downloading,
+    Ready,
+    Failed,
+    NeedsPassword,
+    /// An admin deleted the downloaded copy; the link stays.
+    Deleted,
+    Disabled,
+}
+
+/// The state shown for a stored one: an existing copy or a deletion always
+/// shows, anything else is `disabled` while downloads are not `active` (the
+/// system setting is on and the event's video qualification is enabled).
+pub fn shown_download_state(stored: DownloadState, active: bool) -> DownloadState {
+    match stored {
+        DownloadState::Ready | DownloadState::Deleted => stored,
+        _ if !active => DownloadState::Disabled,
+        _ => stored,
+    }
+}
+
+/// Where an application's video download stands (#414). The error never
+/// holds a URL or a secret.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DownloadInfo {
+    pub state: DownloadState,
+    /// Why the last attempt failed.
+    pub error: Option<String>,
+    /// Bytes of the downloaded copy.
+    pub size: Option<i64>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub downloaded_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub video_deleted_at: Option<OffsetDateTime>,
+    /// When an admin deleted the uploaded PDF; cleared by a new PDF.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub pdf_deleted_at: Option<OffsetDateTime>,
+}
+
+/// The download columns of a row: state, error, size, download time, video
+/// and PDF deletion time.
+pub type DownloadRow = (
+    DownloadState,
+    Option<String>,
+    Option<i64>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+);
+
+/// What the club and the review show of the download; `active` as in
+/// [`shown_download_state`].
+pub fn download_info(row: DownloadRow, active: bool) -> DownloadInfo {
+    let (stored, error, size, downloaded_at, video_deleted_at, pdf_deleted_at) = row;
+    let state = shown_download_state(stored, active);
+    DownloadInfo {
+        state,
+        error: if state == DownloadState::Failed {
+            error
+        } else {
+            None
+        },
+        size,
+        downloaded_at,
+        video_deleted_at,
+        pdf_deleted_at,
+    }
+}
+
 /// What a club's save does to its application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -107,7 +189,7 @@ impl VideoUrlKind {
 
 /// Instance root without trailing slash and with a lower-case host; `None`
 /// if it isn't an http(s) URL.
-fn instance_key(value: &str) -> Option<String> {
+pub fn instance_key(value: &str) -> Option<String> {
     let url = url::Url::parse(value.trim()).ok()?;
     if !matches!(url.scheme(), "http" | "https") {
         return None;
@@ -121,13 +203,28 @@ fn instance_key(value: &str) -> Option<String> {
     ))
 }
 
-/// Splits a Nextcloud public share link `<instance>/s/<token>` (also
-/// `<instance>/index.php/s/<token>`) into instance key and token.
-fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
+/// Where a Nextcloud share's token sits in a link: the web link
+/// `<instance>/s/<token>` (also `/index.php/s/<token>`) and the direct
+/// WebDAV link `<instance>/public.php/dav/files/<token>/<file>`.
+const SHARE_PREFIXES: [&str; 2] = ["/public.php/dav/files/", "/s/"];
+
+/// The share in `url`: where its token starts and the instance's path.
+fn share_parts(url: &url::Url) -> Option<(&str, &str)> {
     let path = url.path();
-    let at = path.find("/s/")?;
-    let token = path[at + 3..].split('/').next().filter(|t| !t.is_empty())?;
-    let base = path[..at].trim_end_matches("/index.php");
+    SHARE_PREFIXES.iter().find_map(|prefix| {
+        let at = path.find(prefix)?;
+        Some((
+            path[..at].trim_end_matches("/index.php"),
+            &path[at + prefix.len()..],
+        ))
+    })
+}
+
+/// Splits a Nextcloud share link (see [`SHARE_PREFIXES`]) into instance key
+/// and token.
+fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
+    let (base, rest) = share_parts(url)?;
+    let token = rest.split('/').next().filter(|t| !t.is_empty())?;
     let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
     instance_key(&format!(
         "{}://{}{port}{base}",
@@ -137,6 +234,108 @@ fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
     .map(|instance| (instance, token.to_string()))
 }
 
+/// The file inside a folder share, as decoded path parts: the path after the
+/// token of a direct WebDAV link, or the `path` and `files` parameters of a
+/// web link.
+pub fn share_file_path(url: &url::Url) -> Vec<String> {
+    if let Some((_, rest)) = share_parts(url).filter(|_| url.path().contains(SHARE_PREFIXES[0])) {
+        return rest
+            .split('/')
+            .skip(1)
+            .map(|part| {
+                percent_encoding::percent_decode_str(part)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
+            .collect();
+    }
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    [param("path"), param("files")]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Splits a pasted share link as [`nextcloud_share`] does; `None` if it is not
+/// an http(s) Nextcloud share link.
+pub fn parse_share_link(link: &str) -> Option<(String, String)> {
+    nextcloud_share(&url::Url::parse(link.trim()).ok()?)
+}
+
+/// What a video URL matches among the Nextcloud profiles and share roots,
+/// given by their position in the lists that were searched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UrlMatch {
+    /// An authenticated WebDAV URL of the profile at this position.
+    Profile(usize),
+    /// A public share of the share root at this position.
+    ShareRoot {
+        root: usize,
+        instance: String,
+        token: String,
+    },
+    /// A Nextcloud public share without a share root.
+    UnmatchedShare { instance: String, token: String },
+    /// Any other link.
+    Other,
+}
+
+impl UrlMatch {
+    pub fn kind(&self) -> VideoUrlKind {
+        match self {
+            Self::Profile(_) => VideoUrlKind::MatchedProfile,
+            Self::ShareRoot { .. } => VideoUrlKind::MatchedShareRoot,
+            Self::UnmatchedShare { .. } => VideoUrlKind::UnmatchedNextcloudShare,
+            Self::Other => VideoUrlKind::Other,
+        }
+    }
+}
+
+/// Matches a video URL against the Nextcloud profiles (instance URLs) and
+/// share roots (instance URL, token); the first match wins.
+pub fn match_video_url<'a>(
+    video_url: &str,
+    profile_instances: impl IntoIterator<Item = &'a str>,
+    share_roots: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> UrlMatch {
+    let Ok(url) = url::Url::parse(video_url.trim()) else {
+        return UrlMatch::Other;
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return UrlMatch::Other;
+    }
+    if let Some(key) = instance_key(video_url) {
+        let dav = profile_instances.into_iter().position(|i| {
+            instance_key(i).is_some_and(|instance| {
+                ["/remote.php/dav/", "/remote.php/webdav/"]
+                    .iter()
+                    .any(|dir| format!("{key}/").starts_with(&format!("{instance}{dir}")))
+            })
+        });
+        if let Some(profile) = dav {
+            return UrlMatch::Profile(profile);
+        }
+    }
+    let Some((instance, token)) = nextcloud_share(&url) else {
+        return UrlMatch::Other;
+    };
+    match share_roots
+        .into_iter()
+        .position(|(i, t)| instance_key(i).as_deref() == Some(&instance) && t == token)
+    {
+        Some(root) => UrlMatch::ShareRoot {
+            root,
+            instance,
+            token,
+        },
+        None => UrlMatch::UnmatchedShare { instance, token },
+    }
+}
+
 /// Classifies a video URL against the Nextcloud profiles (instance
 /// URLs) and share roots (instance URL, token).
 pub fn classify_video_url(
@@ -144,36 +343,12 @@ pub fn classify_video_url(
     profile_instances: &[String],
     share_roots: &[(String, String)],
 ) -> VideoUrlKind {
-    let Ok(url) = url::Url::parse(video_url.trim()) else {
-        return VideoUrlKind::Other;
-    };
-    if !matches!(url.scheme(), "http" | "https") {
-        return VideoUrlKind::Other;
-    }
-    if let Some(key) = instance_key(video_url) {
-        let dav = profile_instances
-            .iter()
-            .filter_map(|i| instance_key(i))
-            .any(|instance| {
-                ["/remote.php/dav/", "/remote.php/webdav/"]
-                    .iter()
-                    .any(|dir| format!("{key}/").starts_with(&format!("{instance}{dir}")))
-            });
-        if dav {
-            return VideoUrlKind::MatchedProfile;
-        }
-    }
-    let Some((instance, token)) = nextcloud_share(&url) else {
-        return VideoUrlKind::Other;
-    };
-    let matched = share_roots
-        .iter()
-        .any(|(i, t)| instance_key(i).as_deref() == Some(&instance) && *t == token);
-    if matched {
-        VideoUrlKind::MatchedShareRoot
-    } else {
-        VideoUrlKind::UnmatchedNextcloudShare
-    }
+    match_video_url(
+        video_url,
+        profile_instances.iter().map(String::as_str),
+        share_roots.iter().map(|(i, t)| (i.as_str(), t.as_str())),
+    )
+    .kind()
 }
 
 /// The addresses that get the application mail of a submission, each in a
@@ -476,6 +651,8 @@ pub struct ApplicationView {
     pub submitted_at: OffsetDateTime,
     /// Only with club tracking.
     pub history: Vec<HistoryEntry>,
+    /// The video download.
+    pub download: DownloadInfo,
 }
 
 /// How the club gets the selected form: a file from this server or a link.
@@ -536,13 +713,13 @@ pub async fn build_view(
     act_id: ActId,
     now: OffsetDateTime,
 ) -> Result<VideoApplicationView, HttpError> {
-    let official_form_url = system_settings::get(db).await?;
+    let system = system_settings::get(db).await?;
     let conn = &mut *db.acquire().await?;
     let loaded = load_settings(conn).await?;
     let settings = &loaded.settings;
     let act = load_act(conn, act_id).await?;
     let eligible = settings.eligible_act_types.contains(&act.act_type);
-    let row: Option<(
+    type Row = (
         Uuid,
         String,
         bool,
@@ -550,9 +727,18 @@ pub async fn build_view(
         String,
         bool,
         OffsetDateTime,
-    )> = sqlx::query_as(
+        DownloadState,
+        Option<String>,
+        Option<i64>,
+        Option<OffsetDateTime>,
+        Option<OffsetDateTime>,
+        Option<OffsetDateTime>,
+    );
+    let row: Option<Row> = sqlx::query_as(
         "SELECT id, video_url, share_password IS NOT NULL, status, public_note,
-                pdf_file IS NOT NULL, submitted_at
+                pdf_file IS NOT NULL, submitted_at,
+                download_state, download_error, video_size, downloaded_at, video_deleted_at,
+                pdf_deleted_at
             FROM video_applications WHERE act_id = ?",
     )
     .bind(act_id)
@@ -560,10 +746,35 @@ pub async fn build_view(
     .await?;
     let application = match row {
         None => None,
-        Some((id, video_url, has_password, status, public_note, has_pdf, submitted_at)) => {
+        Some((
+            id,
+            video_url,
+            has_password,
+            status,
+            public_note,
+            has_pdf,
+            submitted_at,
+            state,
+            error,
+            size,
+            downloaded_at,
+            video_deleted_at,
+            pdf_deleted_at,
+        )) => {
             let tracks = settings.club_tracking;
             Some(ApplicationView {
                 asks_for_password: classify_url(conn, &video_url).await?.asks_for_password(),
+                download: download_info(
+                    (
+                        state,
+                        error,
+                        size,
+                        downloaded_at,
+                        video_deleted_at,
+                        pdf_deleted_at,
+                    ),
+                    system.video_downloads && settings.enabled,
+                ),
                 video_url,
                 has_password,
                 status: tracks.then_some(status),
@@ -588,7 +799,7 @@ pub async fn build_view(
         instructions: settings.instructions.clone(),
         event_contacts: loaded.event_contacts(),
         federation_representatives: loaded.representatives(),
-        form: form_link(&loaded, official_form_url.official_video_form_url()),
+        form: form_link(&loaded, system.official_video_form_url()),
         act,
         application,
     })
@@ -786,6 +997,37 @@ mod tests {
     }
 
     #[test]
+    fn a_share_link_splits_into_instance_and_token() {
+        let split = |link| parse_share_link(link);
+        let expected = Some((
+            "https://cloud.example.org".to_string(),
+            "AbC123".to_string(),
+        ));
+        assert_eq!(split("https://cloud.example.org/s/AbC123"), expected);
+        assert_eq!(
+            split(" https://Cloud.example.org/index.php/s/AbC123/ "),
+            expected
+        );
+        assert_eq!(
+            split("https://example.org/nc/s/AbC123"),
+            Some(("https://example.org/nc".to_string(), "AbC123".to_string()))
+        );
+        // A direct file link of the share names the same share.
+        assert_eq!(
+            split("https://cloud.example.org/public.php/dav/files/AbC123/Kuer/v.mp4"),
+            expected
+        );
+        assert_eq!(
+            split("https://cloud.example.org/public.php/dav/files/"),
+            None
+        );
+        assert_eq!(split("https://cloud.example.org"), None);
+        assert_eq!(split("https://cloud.example.org/s/"), None);
+        assert_eq!(split("ftp://cloud.example.org/s/AbC123"), None);
+        assert_eq!(split("AbC123"), None);
+    }
+
+    #[test]
     fn only_an_unmatched_nextcloud_share_asks_for_a_password() {
         use VideoUrlKind::*;
         assert_eq!(
@@ -797,6 +1039,14 @@ mod tests {
             UnmatchedNextcloudShare
         );
         assert_eq!(kind("https://share.example.org/nc/s/abc"), MatchedShareRoot);
+        assert_eq!(
+            kind("https://share.example.org/nc/public.php/dav/files/abc/Kuer/v.mp4"),
+            MatchedShareRoot
+        );
+        assert_eq!(
+            kind("https://other.example.org/public.php/dav/files/xyz/v.mp4"),
+            UnmatchedNextcloudShare
+        );
         assert_eq!(
             kind("https://SHARE.example.org/nc/index.php/s/abc"),
             MatchedShareRoot
@@ -828,6 +1078,44 @@ mod tests {
         assert_eq!(kind("nope"), Other);
         assert!(UnmatchedNextcloudShare.asks_for_password());
         assert!(!MatchedShareRoot.asks_for_password());
+    }
+
+    #[test]
+    fn a_match_names_the_profile_or_share_root_it_found() {
+        let profiles = ["https://a.example.org", "https://cloud.example.org/"];
+        let roots = [("https://share.example.org/nc", "abc")];
+        let found = |url: &str| match_video_url(url, profiles, roots);
+        assert_eq!(
+            found("https://cloud.example.org/remote.php/dav/files/me/v.mp4"),
+            UrlMatch::Profile(1)
+        );
+        assert_eq!(
+            found("https://share.example.org/nc/s/abc"),
+            UrlMatch::ShareRoot {
+                root: 0,
+                instance: "https://share.example.org/nc".into(),
+                token: "abc".into()
+            }
+        );
+        assert_eq!(
+            found("https://other.example.org/s/xyz"),
+            UrlMatch::UnmatchedShare {
+                instance: "https://other.example.org".into(),
+                token: "xyz".into()
+            }
+        );
+        assert_eq!(found("https://example.org/v.mp4"), UrlMatch::Other);
+    }
+
+    #[test]
+    fn a_stored_download_is_shown_as_disabled_unless_downloads_are_active() {
+        use DownloadState::*;
+        assert_eq!(shown_download_state(Queued, true), Queued);
+        assert_eq!(shown_download_state(Failed, false), Disabled);
+        assert_eq!(shown_download_state(Queued, false), Disabled);
+        // A copy and a deletion stay visible while downloads are off.
+        assert_eq!(shown_download_state(Ready, false), Ready);
+        assert_eq!(shown_download_state(Deleted, false), Deleted);
     }
 
     #[test]
