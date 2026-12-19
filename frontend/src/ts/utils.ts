@@ -527,6 +527,16 @@ export const songUrl = (file: string) =>
 export const videoMediaUrl = (actId: string) =>
   `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}`;
 
+/**
+ * Where an act's video is watched, in a new tab: the downloaded copy when the
+ * server has one, else the submitted URL (`null` if the caller may not see it).
+ */
+export const videoViewUrl = (
+  actId: string,
+  downloadState: string,
+  url: string | null | undefined,
+) => (downloadState === "ready" ? videoMediaUrl(actId) : (url ?? null));
+
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>
   `/api/query/get_act_song_download?act_id=${encodeURIComponent(actId)}`;
@@ -631,27 +641,6 @@ export const shuffledLiveFirst = <T extends { act_format: schemas.ActFormat }>(
     ...shuffle(acts.filter((a) => a.act_format === "live")),
     ...shuffle(acts.filter((a) => a.act_format === "video")),
   ];
-};
-
-const VIDEO_TYPES: Record<string, string> = {
-  mp4: "video/mp4",
-  m4v: "video/mp4",
-  webm: "video/webm",
-  ogv: "video/ogg",
-  mov: "video/quicktime",
-};
-
-/**
- * The video type a URL names by its file extension, `null` for a web page
- * (a YouTube or Nextcloud share link), which a `<video>` can't play.
- */
-export const directVideoType = (url: string): string | null => {
-  try {
-    const extension = new URL(url).pathname.split(".").pop()?.toLowerCase();
-    return (extension && VIDEO_TYPES[extension]) || null;
-  } catch {
-    return null;
-  }
 };
 
 /**
