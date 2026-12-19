@@ -203,13 +203,28 @@ pub fn instance_key(value: &str) -> Option<String> {
     ))
 }
 
-/// Splits a Nextcloud public share link `<instance>/s/<token>` (also
-/// `<instance>/index.php/s/<token>`) into instance key and token.
-fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
+/// Where a Nextcloud share's token sits in a link: the web link
+/// `<instance>/s/<token>` (also `/index.php/s/<token>`) and the direct
+/// WebDAV link `<instance>/public.php/dav/files/<token>/<file>`.
+const SHARE_PREFIXES: [&str; 2] = ["/public.php/dav/files/", "/s/"];
+
+/// The share in `url`: where its token starts and the instance's path.
+fn share_parts(url: &url::Url) -> Option<(&str, &str)> {
     let path = url.path();
-    let at = path.find("/s/")?;
-    let token = path[at + 3..].split('/').next().filter(|t| !t.is_empty())?;
-    let base = path[..at].trim_end_matches("/index.php");
+    SHARE_PREFIXES.iter().find_map(|prefix| {
+        let at = path.find(prefix)?;
+        Some((
+            path[..at].trim_end_matches("/index.php"),
+            &path[at + prefix.len()..],
+        ))
+    })
+}
+
+/// Splits a Nextcloud share link (see [`SHARE_PREFIXES`]) into instance key
+/// and token.
+fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
+    let (base, rest) = share_parts(url)?;
+    let token = rest.split('/').next().filter(|t| !t.is_empty())?;
     let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
     instance_key(&format!(
         "{}://{}{port}{base}",
@@ -217,6 +232,32 @@ fn nextcloud_share(url: &url::Url) -> Option<(String, String)> {
         url.host_str()?
     ))
     .map(|instance| (instance, token.to_string()))
+}
+
+/// The file inside a folder share, as decoded path parts: the path after the
+/// token of a direct WebDAV link, or the `path` and `files` parameters of a
+/// web link.
+pub fn share_file_path(url: &url::Url) -> Vec<String> {
+    if let Some((_, rest)) = share_parts(url).filter(|_| url.path().contains(SHARE_PREFIXES[0])) {
+        return rest
+            .split('/')
+            .skip(1)
+            .map(|part| {
+                percent_encoding::percent_decode_str(part)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
+            .collect();
+    }
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    [param("path"), param("files")]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// Splits a pasted share link as [`nextcloud_share`] does; `None` if it is not
@@ -971,6 +1012,15 @@ mod tests {
             split("https://example.org/nc/s/AbC123"),
             Some(("https://example.org/nc".to_string(), "AbC123".to_string()))
         );
+        // A direct file link of the share names the same share.
+        assert_eq!(
+            split("https://cloud.example.org/public.php/dav/files/AbC123/Kuer/v.mp4"),
+            expected
+        );
+        assert_eq!(
+            split("https://cloud.example.org/public.php/dav/files/"),
+            None
+        );
         assert_eq!(split("https://cloud.example.org"), None);
         assert_eq!(split("https://cloud.example.org/s/"), None);
         assert_eq!(split("ftp://cloud.example.org/s/AbC123"), None);
@@ -989,6 +1039,14 @@ mod tests {
             UnmatchedNextcloudShare
         );
         assert_eq!(kind("https://share.example.org/nc/s/abc"), MatchedShareRoot);
+        assert_eq!(
+            kind("https://share.example.org/nc/public.php/dav/files/abc/Kuer/v.mp4"),
+            MatchedShareRoot
+        );
+        assert_eq!(
+            kind("https://other.example.org/public.php/dav/files/xyz/v.mp4"),
+            UnmatchedNextcloudShare
+        );
         assert_eq!(
             kind("https://SHARE.example.org/nc/index.php/s/abc"),
             MatchedShareRoot

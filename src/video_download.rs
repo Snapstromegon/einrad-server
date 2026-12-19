@@ -31,7 +31,7 @@ use uuid::Uuid;
 use crate::{
     reloadable_sqlite::ReloadableSqlite,
     system_settings,
-    video_applications::{UrlMatch, instance_key, match_video_url},
+    video_applications::{UrlMatch, instance_key, match_video_url, share_file_path},
 };
 
 /// Data folder of the downloaded videos (ADR 0026). Served only through an
@@ -123,20 +123,6 @@ fn join_segments(base: &str, segments: &[&str]) -> Option<String> {
     url.set_query(None);
     url.set_fragment(None);
     Some(url.to_string())
-}
-
-/// The file inside a folder share: the `path` and `files` parameters of the
-/// share's web link.
-fn share_file_path(url: &url::Url) -> Vec<String> {
-    let param = |name: &str| {
-        url.query_pairs()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.into_owned())
-    };
-    [param("path"), param("files")]
-        .into_iter()
-        .flatten()
-        .collect()
 }
 
 /// Decides how a submitted video URL is fetched (ADR 0035), matching it as
@@ -1069,6 +1055,49 @@ mod tests {
             "https://cloud.example.org/remote.php/dav/files/reader/Videos%202027/Kuer/v%C3%AD.mp4"
         );
         assert_eq!(p.credentials, creds("reader", "app-pw"));
+    }
+
+    #[test]
+    fn a_direct_file_link_of_a_share_is_fetched_like_its_share_link() {
+        let p = plan(
+            "https://share.example.org/nc/public.php/dav/files/abc/Kuer/v%C3%AD.mp4",
+            Some("club-pw"),
+        )
+        .unwrap();
+        assert_eq!(
+            p.url,
+            "https://share.example.org/nc/public.php/dav/files/abc/Kuer/v%C3%AD.mp4"
+        );
+        assert_eq!(p.credentials, creds("anonymous", "root-pw"));
+        assert!(p.public_share);
+        let mapped = plan_download(
+            "https://share.example.org/nc/public.php/dav/files/abc/Kuer/v%C3%AD.mp4",
+            &[],
+            &[root(true)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            mapped.url,
+            "https://cloud.example.org/remote.php/dav/files/reader/Videos%202027/Kuer/v%C3%AD.mp4"
+        );
+        // A path can't leave the share's folder: an encoded `../` is refused,
+        // and a plain `..` the URL parser resolves no longer names this share.
+        assert!(
+            plan_download(
+                "https://share.example.org/nc/public.php/dav/files/abc/%2E%2E%2Fx.mp4",
+                &[],
+                &[root(true)],
+                None,
+            )
+            .is_err()
+        );
+        let resolved = plan(
+            "https://share.example.org/nc/public.php/dav/files/abc/%2E%2E/x.mp4",
+            None,
+        )
+        .unwrap();
+        assert_eq!(resolved.credentials, None);
     }
 
     #[test]
