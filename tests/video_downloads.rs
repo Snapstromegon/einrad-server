@@ -514,6 +514,12 @@ async fn a_public_link_is_downloaded_and_served_privately_with_ranges() {
     assert_eq!(full.bytes.len(), VIDEO_LEN);
     assert_eq!(full.headers[header::CONTENT_TYPE], "video/mp4");
     assert_eq!(full.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    // Opened in a tab of its own, the browser's player must still reach the
+    // bytes with the login: no scripts, but the server's own origin.
+    assert_eq!(
+        full.headers[header::CONTENT_SECURITY_POLICY],
+        "sandbox allow-same-origin"
+    );
     let part = media(&app, &admin, &act, Some("bytes=10-19")).await;
     assert_eq!(part.status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(part.bytes, full.bytes[10..20]);

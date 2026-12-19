@@ -29,10 +29,10 @@ import {
   songFile,
   songDownloadUrl,
   songUrl,
+  videoViewUrl,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
-import "../elements/cup-video-player.js";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 
@@ -241,8 +241,9 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 4em;
       }
 
+      /* Music and, for video acts, the video chip and switch (#590). */
       col.w-music {
-        width: 7.5em;
+        width: 13em;
       }
 
       col.w-checked {
@@ -311,26 +312,8 @@ export default class CupViewAdminActsOverview extends LitElement {
         color: var(--color-warning-strong);
       }
 
-      .video-dialog {
-        position: fixed;
-        inset: 8vh 0 auto;
-        z-index: 20;
-        width: min(60rem, 92vw);
-        margin: 0 auto;
-        padding: 0.75rem;
-        border: 1px solid var(--color-border);
-        border-radius: 6px;
-        background: var(--color-surface);
-        color: inherit;
-        box-shadow: 0 8px 32px var(--color-shadow);
-      }
-
-      .video-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 0.5rem;
-        margin-bottom: 0.5rem;
+      a.chip {
+        text-decoration: none;
       }
     `,
   ];
@@ -344,7 +327,6 @@ export default class CupViewAdminActsOverview extends LitElement {
   /** The video applications by act. */
   @state() private videos = new Map<string, ActVideo>();
   /** The act whose video is open in the dialog. */
-  @state() private videoActId: string | null = null;
   @state() private checkIns: CheckInMap = new Map();
   /** Categories whose timeplan block has started (or ended). */
   @state() private categoryStatus = new Map<string, "started" | "ended">();
@@ -760,7 +742,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       }
       ${this.renderToolbar()}
       </header>
-      ${this.renderClubs()}${this.renderVideoDialog()}
+      ${this.renderClubs()}
       ${this.filters.has("noCategory") ? nothing : this.renderCategories(used)}
       ${
         emptyNames && !this.isFiltering
@@ -1265,7 +1247,7 @@ export default class CupViewAdminActsOverview extends LitElement {
                 : nothing
             }${this.renderSongProblem(act)}${songDurationChip(act, this.categories)}`
             : act.act_format === "video"
-              ? html`<span class="muted">Video</span>`
+              ? html`<span class="muted" title="Video-Kür: keine Musik nötig">–</span>`
               : html`<span class="chip bad">fehlt</span>`
         }${this.renderVideo(act)}
       </td>
@@ -1328,41 +1310,39 @@ export default class CupViewAdminActsOverview extends LitElement {
 
   /**
    * The video application's status chip (its tooltip names the download
-   * when downloads are on), a play button for who can play it, and for
-   * organizers the switch between live and video.
+   * when downloads are on), a link to the video in a new tab for who may see
+   * it, and for organizers the switch between live and video.
    */
   private renderVideo(act: Act) {
     const video = this.videos.get(act.id);
     const status = STATUS.find(([value]) => value === video?.status);
-    const playable =
-      video && (video.download.state === "ready" || video.video_url);
+    if (!video || !status) {
+      return this.renderFormatSwitch(act);
+    }
+    const title = `Videoantrag: ${status[1]}${
+      video.download.state === "disabled"
+        ? ""
+        : ` · ${DOWNLOAD[video.download.state]}`
+    }`;
+    const href = videoViewUrl(act.id, video.download.state, video.video_url);
     return html`${
-      video && status
-        ? html`<span
+      href
+        ? html`<a
             class="chip ${status[2]}"
-            title="Videoantrag: ${status[1]}${
-              video.download.state === "disabled"
-                ? ""
-                : ` · ${DOWNLOAD[video.download.state]}`
-            }"
-            >Video</span
+            href=${href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="${title} – in neuem Tab ansehen"
+            >Video ↗</a
           >`
-        : nothing
-    }${
-      playable
-        ? html`<button
-            class="icon-btn"
-            title="Video ansehen"
-            aria-label="Video ansehen"
-            data-id=${act.id}
-            @click=${this.onVideoClick}
-          >
-            smart_display
-          </button>`
-        : nothing
-    }${
-      can(this.user, "manage_competition")
-        ? html`<button
+        : html`<span class="chip ${status[2]}" title=${title}>Video</span>`
+    }${this.renderFormatSwitch(act)}`;
+  }
+
+  /** For organizers: the switch between live and video. */
+  private renderFormatSwitch(act: Act) {
+    return can(this.user, "manage_competition")
+      ? html`<button
             class="icon-btn ${act.act_format === "video" ? "active" : ""}"
             title=${
               act.act_format === "video"
@@ -1376,33 +1356,6 @@ export default class CupViewAdminActsOverview extends LitElement {
           >
             videocam
           </button>`
-        : nothing
-    }`;
-  }
-
-  /** The dialog with the video of one act. */
-  private renderVideoDialog() {
-    const act = this.acts.find((a) => a.id === this.videoActId);
-    const video = act && this.videos.get(act.id);
-    return act && video
-      ? html`<dialog open class="video-dialog">
-          <div class="video-head">
-            <b>${this.actLabel(act)}</b>
-            <button
-              class="icon-btn"
-              title="Schließen"
-              aria-label="Schließen"
-              @click=${this.onVideoClose}
-            >
-              close
-            </button>
-          </div>
-          <cup-video-player
-            act-id=${act.id}
-            ?has-copy=${video.download.state === "ready"}
-            url=${video.video_url ?? ""}
-          ></cup-video-player>
-        </dialog>`
       : nothing;
   }
 
@@ -1640,14 +1593,6 @@ export default class CupViewAdminActsOverview extends LitElement {
       this.version++;
       await this.refresh();
     }
-  }
-
-  private onVideoClick(e: Event) {
-    this.videoActId = (e.currentTarget as HTMLElement).dataset.id!;
-  }
-
-  private onVideoClose() {
-    this.videoActId = null;
   }
 
   private async onFormatClick(e: Event) {

@@ -34,7 +34,9 @@ pub struct GetVideoApplicationMediaQuery {
 /// For users who control the music or manage the competition, and for a club
 /// with access to the act (ADR 0035). Supports range requests (seeking). Only
 /// `video/*` copies are kept and served; the bytes come from a club, so they
-/// go out with `nosniff` and a sandbox policy.
+/// go out with `nosniff` and a sandbox policy without scripts. The sandbox
+/// keeps the origin, so the browser's own player in a new tab can fetch the
+/// ranges with the login cookie.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
@@ -97,7 +99,7 @@ pub async fn get_video_application_media(
     );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("sandbox"),
+        HeaderValue::from_static("sandbox allow-same-origin"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private"));
     Ok(response)

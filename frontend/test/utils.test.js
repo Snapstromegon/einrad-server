@@ -57,7 +57,7 @@ import {
   songUrl,
   needsSong,
   shuffledLiveFirst,
-  directVideoType,
+  videoViewUrl,
 } from "../src/ts/utils.ts";
 
 // Pin the time zone, so date assertions don't depend on the machine. Nothing
@@ -1434,13 +1434,15 @@ describe("act format (#590)", () => {
     assert.deepEqual([...ids].sort(byId), acts.map((a) => a.id).sort(byId));
   });
 
-  test("a URL plays inline when it names a video type", () => {
+  test("a video is watched from the server's copy, else from its URL", () => {
     assert.equal(
-      directVideoType("https://x.example/a/clip.MP4?dl=1"),
-      "video/mp4",
+      videoViewUrl("a b", "ready", "https://x.example/v.mp4"),
+      "/api/query/get_video_application_media?act_id=a%20b",
     );
-    assert.equal(directVideoType("https://x.example/clip.webm"), "video/webm");
-    assert.equal(directVideoType("https://youtu.be/abc"), null);
-    assert.equal(directVideoType("https://cloud.example.org/s/AbCdEf"), null);
+    assert.equal(
+      videoViewUrl("a", "failed", "https://x.example/s/1"),
+      "https://x.example/s/1",
+    );
+    assert.equal(videoViewUrl("a", "queued", null), null);
   });
 });
