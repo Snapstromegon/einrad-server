@@ -1311,13 +1311,17 @@ export default class CupViewAdminActsOverview extends LitElement {
   /**
    * The video application's status chip (its tooltip names the download
    * when downloads are on), a link to the video in a new tab for who may see
-   * it, and for organizers the switch between live and video.
+   * it, and for organizers the switch between live and video, offered only
+   * with an application.
    */
   private renderVideo(act: Act) {
     const video = this.videos.get(act.id);
     const status = STATUS.find(([value]) => value === video?.status);
     if (!video || !status) {
-      return this.renderFormatSwitch(act);
+      // Without an application only the way back to live is offered.
+      return act.act_format === "video"
+        ? this.renderFormatSwitch(act)
+        : nothing;
     }
     const title = `Videoantrag: ${status[1]}${
       video.download.state === "disabled"
