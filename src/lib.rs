@@ -1,3 +1,4 @@
+pub mod act_format;
 pub mod act_type;
 pub mod admin_user;
 pub mod bookings;

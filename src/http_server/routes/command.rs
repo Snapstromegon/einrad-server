@@ -85,6 +85,7 @@ mod save_video_application;
 mod save_video_share_root;
 mod seat_judge;
 mod send_club_mail;
+mod set_act_format;
 mod set_act_music_started;
 mod set_act_order;
 mod set_act_withdrawn;
@@ -187,6 +188,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_video_size_limits::set_video_size_limits))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
+        .routes(routes!(set_act_format::set_act_format))
         .routes(routes!(set_act_order::set_act_order))
         .routes(routes!(set_act_music_started::set_act_music_started))
         .routes(routes!(set_checked_in::set_checked_in))
