@@ -490,7 +490,7 @@ _Avoid_: Mapping, storage config
 - An **Act** belongs to one **Category** once it is complete; a withdrawn act keeps its category but starts nowhere (the startlist and timeplan leave it out); a **Category** belongs to at most one **Heat**, all of whose categories share its discipline.
 - The best acts of a **Heat** fill the **Finalist slots** reserved for it in a **Final**; a final takes its acts only from the heats its slots name, and its categories are theirs. A heat fills at most one final.
 - A **Heat** runs its **Preliminary round** as the **Blocks** of its categories; it has no block of its own. When the preliminary round is skipped, those blocks stay but run none of its acts, and its acts are **Direct acts** of its final.
-- A **Block** runs one **Category** or one **Final**; **Custom entries** and **Breaks** fill the rest of the **Timeplan**.
+- A **Block** has one home **Category** or runs one **Final**; its acts may be of any category and interleave (A1, A3, A2, A4), each keeping its own category, heat and durations. **Custom entries** and **Breaks** fill the rest of the **Timeplan**.
 - A **Judge** may be a **Linked judge** of one **Rider** of the same club (a rider is linked to at most one judge). A **Judge** registers for **Jury units** (the Vorlauf of a **Heat**, or a **Final**) for **Tasks**; the **Jury plan** assigns each judge at most one task per jury unit.
 - A **Double jury** links two or more **Jury sessions** of one day; each has a **Seat offset** per **Task**, and no two linked sessions overlap on a **Seat** number.
 - A **Linked judge** gets a **Ride warning** for a **Jury session** that sits in or next to a block the rider rides in.
