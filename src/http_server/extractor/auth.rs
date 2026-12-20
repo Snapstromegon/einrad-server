@@ -177,6 +177,9 @@ pub enum Error {
     CookiesMissing,
     #[error("JWT missing")]
     JwtMissing,
+    /// No valid display cookie, and not logged in either.
+    #[error("Display not paired")]
+    NotPaired,
     #[error("JWT invalid")]
     JwtInvalid,
     /// The token is valid, but its user was deleted.
@@ -194,9 +197,11 @@ impl IntoResponse for Error {
             Error::PermissionMissing => {
                 return HttpError::StatusCode(StatusCode::FORBIDDEN).into_response();
             }
-            Error::CookiesMissing | Error::JwtInvalid | Error::JwtMissing | Error::UserNotFound => {
-                StatusCode::UNAUTHORIZED
-            }
+            Error::CookiesMissing
+            | Error::JwtInvalid
+            | Error::JwtMissing
+            | Error::NotPaired
+            | Error::UserNotFound => StatusCode::UNAUTHORIZED,
             Error::Database => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (status, self.to_string()).into_response()
@@ -213,6 +218,7 @@ mod tests {
             (Error::PermissionMissing, StatusCode::FORBIDDEN),
             (Error::CookiesMissing, StatusCode::UNAUTHORIZED),
             (Error::JwtMissing, StatusCode::UNAUTHORIZED),
+            (Error::NotPaired, StatusCode::UNAUTHORIZED),
             (Error::JwtInvalid, StatusCode::UNAUTHORIZED),
             (Error::UserNotFound, StatusCode::UNAUTHORIZED),
             (Error::Database, StatusCode::INTERNAL_SERVER_ERROR),

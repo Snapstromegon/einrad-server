@@ -1,5 +1,6 @@
 //! The info board's photos as images: `/api/photos/newest` and
 //! `/api/photos/random` redirect to `/api/photos/{id}`, which never changes.
+//! The two redirects are for paired displays and logged-in users only.
 
 use std::sync::Arc;
 
@@ -14,7 +15,10 @@ use axum::{
 };
 use tracing::warn;
 
-use crate::photos::{PhotoInfo, Photos};
+use crate::{
+    http_server::extractor::display::InfoBoardViewer,
+    photos::{PhotoInfo, Photos},
+};
 
 fn redirect(photo: Option<PhotoInfo>) -> Response {
     match photo {
@@ -28,12 +32,12 @@ fn redirect(photo: Option<PhotoInfo>) -> Response {
 }
 
 /// The newest photo (after an act).
-pub async fn newest(Extension(photos): Extension<Arc<Photos>>) -> Response {
+pub async fn newest(_: InfoBoardViewer, Extension(photos): Extension<Arc<Photos>>) -> Response {
     redirect(photos.newest())
 }
 
 /// One of the recent photos (in breaks).
-pub async fn random(Extension(photos): Extension<Arc<Photos>>) -> Response {
+pub async fn random(_: InfoBoardViewer, Extension(photos): Extension<Arc<Photos>>) -> Response {
     let recent = photos.recent();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

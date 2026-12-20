@@ -65,15 +65,15 @@ fn local(folder: &Folder) -> PhotosSettings {
 }
 
 /// Follows `/api/photos/newest` or `/random` to the image.
-async fn follow(app: &TestApp, uri: &str) -> (String, String) {
-    let redirect = app.get(uri, None).await;
+async fn follow(app: &TestApp, cookie: &str, uri: &str) -> (String, String) {
+    let redirect = app.get(uri, Some(cookie)).await;
     assert_eq!(redirect.status, StatusCode::FOUND, "{:?}", redirect.body);
     assert_eq!(redirect.headers[header::CACHE_CONTROL], "no-store");
     let location = redirect.headers[header::LOCATION]
         .to_str()
         .unwrap()
         .to_owned();
-    let image = app.get(&location, None).await;
+    let image = app.get(&location, Some(cookie)).await;
     assert_eq!(image.status, StatusCode::OK);
     assert!(
         image.headers[header::CACHE_CONTROL]
@@ -92,13 +92,14 @@ async fn follow(app: &TestApp, uri: &str) -> (String, String) {
 async fn without_a_source_there_are_no_photos() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
     let overview = app.get("/api/query/get_photos", None).await;
     assert_eq!(
         overview.body,
         json!({ "configured": false, "newest": null, "recent": 0, "error": null })
     );
     assert_eq!(
-        app.get("/api/photos/newest", None).await.status,
+        app.get("/api/photos/newest", Some(&admin)).await.status,
         StatusCode::NOT_FOUND
     );
 }
@@ -124,10 +125,10 @@ async fn the_newest_photo_of_a_local_folder_and_its_subfolders() {
         format!("/api/photos/{}", newest_id.as_str().unwrap())
     );
     assert_eq!(
-        follow(&app, "/api/photos/newest").await,
+        follow(&app, &admin, "/api/photos/newest").await,
         ("newest".to_owned(), "image/png".to_owned())
     );
-    let (random, _) = follow(&app, "/api/photos/random").await;
+    let (random, _) = follow(&app, &admin, "/api/photos/random").await;
     assert!(["older", "newest"].contains(&random.as_str()), "{random}");
 
     // Hidden, the next newest shows.
@@ -149,8 +150,8 @@ async fn the_newest_photo_of_a_local_folder_and_its_subfolders() {
         hide(admin.clone(), json!("unknown")).await,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(hide(admin, newest_id.clone()).await, StatusCode::OK);
-    assert_eq!(follow(&app, "/api/photos/newest").await.0, "older");
+    assert_eq!(hide(admin.clone(), newest_id.clone()).await, StatusCode::OK);
+    assert_eq!(follow(&app, &admin, "/api/photos/newest").await.0, "older");
     let hidden = app
         .get(
             &format!("/api/photos/{}", newest_id.as_str().unwrap()),
@@ -172,12 +173,13 @@ async fn a_changed_source_is_listed_without_a_restart() {
     let second = Folder::new();
     second.write("zweite.jpg", "second", 1);
     let app = TestApp::with_photos(db, local(&first)).await;
+    let admin = app.create_admin().await;
     app.sync_photos().await.unwrap();
-    assert_eq!(follow(&app, "/api/photos/newest").await.0, "first");
+    assert_eq!(follow(&app, &admin, "/api/photos/newest").await.0, "first");
 
     common::set_photos(&app.db, Some(&local(&second))).await;
     app.sync_photos().await.unwrap();
-    assert_eq!(follow(&app, "/api/photos/newest").await.0, "second");
+    assert_eq!(follow(&app, &admin, "/api/photos/newest").await.0, "second");
     assert_eq!(
         app.get("/api/query/get_photos", None).await.body["recent"],
         1
@@ -349,6 +351,7 @@ async fn the_newest_photo_of_a_nextcloud_folder() {
         },
     )
     .await;
+    let admin = app.create_admin().await;
     app.sync_photos().await.unwrap();
 
     let overview = app.get("/api/query/get_photos", None).await.body;
@@ -357,7 +360,7 @@ async fn the_newest_photo_of_a_nextcloud_folder() {
     assert_eq!(overview["newest"]["modified"], "2026-10-13T10:05:00Z");
     // Scaled down by Nextcloud where it can, else the original.
     assert_eq!(
-        follow(&app, "/api/photos/newest").await,
+        follow(&app, &admin, "/api/photos/newest").await,
         ("preview of 2".to_owned(), "image/jpeg".to_owned())
     );
     let all = app.photos.recent();

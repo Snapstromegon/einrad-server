@@ -144,6 +144,16 @@ impl Competition {
         .unwrap_or(false))
     }
 
+    /// The last day of the current competition (the one with the latest start
+    /// date), or `None` without a competition.
+    pub async fn latest_end_date(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<Option<Date>> {
+        sqlx::query_scalar!(
+            r#"SELECT end_date as "end_date!: Date" FROM competition ORDER BY start_date DESC LIMIT 1"#
+        )
+        .fetch_optional(db)
+        .await
+    }
+
     /// The name mails and pages use for the event: the current competition's
     /// name, or a neutral fallback before one is configured.
     pub async fn event_name(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<String> {
