@@ -299,7 +299,13 @@ The public screen in the hall showing what's running now and next.
 The screen for the announcer with the current and next act and the delay.
 
 **Display** (Anzeige):
-A screen in the hall that shows the event and isn't operated: the info board and the moderation screen.
+A screen in the hall that shows the event and isn't operated: the info board and the moderation screen. The info board is only for a **Paired display** or a logged-in browser.
+
+**Paired display** (gekoppelte Anzeige):
+A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. A logged-in browser showing the board is not a paired display.
+
+**Pairing code** (Kopplungscode):
+What an unpaired board shows, as a 6-digit PIN and a QR code, until a user confirms it. It is one-time, and ends after 24 hours; a board then asks for a new one by itself. The board proves it is the one that asked with a pairing secret it keeps to itself.
 
 ### Money
 

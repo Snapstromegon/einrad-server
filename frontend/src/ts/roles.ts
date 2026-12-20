@@ -71,6 +71,7 @@ const PAGES: Record<string, readonly (readonly Permission[])[]> = {
   "/admin-timeplan": [["plan_competition"]],
   "/admin-music-control": [["control_music"]],
   "/admin-awards": [["control_music"]],
+  "/admin-displays": [["control_music"]],
   "/admin-medals": [["view_medals"]],
   "/admin-judges": [["manage_jury"]],
   "/admin-mails": [["mail_clubs"]],

@@ -38,6 +38,7 @@ mod list_club_ride_conflicts;
 mod list_club_riders;
 mod list_clubs;
 mod list_db_backups;
+mod list_displays;
 mod list_finals;
 mod list_groups;
 mod list_heats;
@@ -80,6 +81,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(list_act_videos::list_act_videos))
         .routes(routes!(list_video_applications::list_video_applications))
         .routes(routes!(list_sponsors::list_sponsors))
+        .routes(routes!(list_displays::list_displays))
         .routes(routes!(export_competition::export_competition))
         .routes(routes!(get_photos::get_photos))
         .routes(routes!(get_playback::get_playback))

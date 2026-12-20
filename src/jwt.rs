@@ -116,35 +116,40 @@ impl JWTConfig {
         jsonwebtoken::encode(&self.get_header(), &claims, self.encoding_key())
     }
 
+    /// A cookie like the `jwt` one: HttpOnly, only over HTTPS unless
+    /// `insecure_cookies`, same site only, for the whole app.
+    #[must_use]
+    pub fn cookie(&self, name: &'static str, value: String) -> Cookie<'static> {
+        Cookie::build((name, value))
+            .http_only(true)
+            .secure(!self.insecure_cookies)
+            .path("/")
+            .same_site(SameSite::Strict)
+            .build()
+    }
+
     pub fn add_jwt_cookie(
         &self,
         cookies: CookieJar,
         user_id: UserId,
     ) -> Result<CookieJar, jsonwebtoken::errors::Error> {
-        Ok(cookies.add(
-            Cookie::build(("jwt", self.create_user_token(user_id)?))
-                .http_only(true)
-                .secure(!self.insecure_cookies)
-                .max_age(time::Duration::try_from(self.validity).unwrap())
-                .path("/")
-                .same_site(SameSite::Strict)
-                .build(),
-        ))
+        let mut cookie = self.cookie("jwt", self.create_user_token(user_id)?);
+        cookie.set_max_age(time::Duration::try_from(self.validity).unwrap());
+        Ok(cookies.add(cookie))
     }
 
     pub fn remove_jwt_cookie(
         &self,
         cookies: CookieJar,
     ) -> Result<CookieJar, jsonwebtoken::errors::Error> {
-        Ok(cookies.add(
-            Cookie::build(("jwt", ""))
-                .http_only(true)
-                .secure(!self.insecure_cookies)
-                .max_age(time::Duration::seconds(0))
-                .path("/")
-                .same_site(SameSite::Strict)
-                .build(),
-        ))
+        Ok(self.remove_cookie(cookies, "jwt"))
+    }
+
+    /// Makes the browser drop the cookie `name`, set with [`Self::cookie`].
+    pub fn remove_cookie(&self, cookies: CookieJar, name: &'static str) -> CookieJar {
+        let mut cookie = self.cookie(name, String::new());
+        cookie.set_max_age(time::Duration::seconds(0));
+        cookies.add(cookie)
     }
 }
 

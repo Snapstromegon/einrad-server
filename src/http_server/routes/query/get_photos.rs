@@ -6,7 +6,7 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
-    http_server::extractor::auth::Granted,
+    http_server::extractor::{auth::Granted, display::InfoBoardViewer},
     photos::{PhotoInfo, Photos},
     roles::permit,
 };
@@ -25,18 +25,20 @@ pub struct PhotosOverview {
     pub error: Option<String>,
 }
 
-/// The info board's photos: the newest one and how many there are. Public,
-/// like the info board.
+/// The info board's photos: the newest one and how many there are. For paired
+/// displays and logged-in users only.
 #[utoipa::path(
     get,
     tags=["query", "photos"],
     path="/get_photos",
     responses(
         (status=200, content_type="application/json", body=PhotosOverview),
+        (status=401, content_type="text/plain", body=String),
     ),
 )]
 #[instrument(skip(photos))]
 pub async fn get_photos(
+    _: InfoBoardViewer,
     Extension(photos): Extension<Arc<Photos>>,
     music: Option<Granted<permit::ControlMusic>>,
 ) -> Json<PhotosOverview> {

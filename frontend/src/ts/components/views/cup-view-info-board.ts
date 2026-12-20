@@ -3,6 +3,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
+import { pairingUrl } from "../../displays";
 import { client, type schemas } from "../../apiClient";
 import { displayColors, lightColors } from "../../styles/theme";
 import "../elements/cup-timeplan.js";
@@ -192,6 +193,41 @@ export default class CupViewInfoBoard extends LitElement {
         place-self: center;
       }
 
+      #pairing {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4dvh;
+        height: 100dvh;
+        text-align: center;
+        background-color: var(--color-surface);
+        color: var(--color-text);
+
+        h1 {
+          font-size: 6dvh;
+          font-family: "Andy", sans-serif;
+        }
+        h2 {
+          font-size: 4dvh;
+        }
+        #logo {
+          height: 15dvh;
+        }
+        .pin {
+          font-size: 12dvh;
+          letter-spacing: 0.2em;
+          font-variant-numeric: tabular-nums;
+        }
+        cup-qr {
+          width: 25dvh;
+        }
+        p {
+          font-size: 2.5dvh;
+          max-width: 60vw;
+        }
+      }
+
       main {
         min-height: 0;
         min-width: 0;
@@ -356,11 +392,65 @@ export default class CupViewInfoBoard extends LitElement {
   @state() sponsors: schemas.Sponsor[] = [];
   private sponsorsLoadedAt = 0;
 
+  /**
+   * Whether the board may show the event: a logged-in browser, or a paired
+   * display (#591). Until then it only shows the pairing screen.
+   */
+  @state() access: "checking" | "granted" | "pairing" = "checking";
+  /** The code the pairing screen shows. */
+  @state() pairingPin?: string;
+  private loggedIn = false;
+  /** Set once the login is known; the display poll waits for it. */
+  private started = false;
+
   poll = new PollController(this, 1000, (signal) => this.refresh(signal));
+  /** A paired display polls the server too, so it is seen and can be unpaired. */
+  displayPoll = new PollController(this, 2000, (signal) =>
+    this.refreshDisplay(signal),
+  );
 
   override connectedCallback() {
     super.connectedCallback?.();
+    void this.start();
+  }
+
+  private async start() {
+    // The jwt cookie is a login; anything else needs to be a paired display.
+    this.loggedIn = (await fetch("/api/query/whoami")).ok;
+    this.started = true;
+    if (this.loggedIn) {
+      this.access = "granted";
+    } else {
+      await this.refreshDisplay();
+    }
     this.poll.runNow();
+  }
+
+  /** Asks the server whether this browser is a paired display. */
+  async refreshDisplay(signal?: AbortSignal) {
+    if (!this.started || this.loggedIn) {
+      return;
+    }
+    const status = await unwrap<schemas.DisplayStatus>(
+      client.pollDisplay({ signal }),
+    );
+    if (status.state === "paired") {
+      this.access = "granted";
+      return;
+    }
+    if (this.access !== "pairing") {
+      // Back from a display that was unpaired: start from an empty board.
+      this.lastRawTimeplan = undefined;
+      this.predictedTimeplan = undefined;
+      this.actsLoadedFor = undefined;
+      this.sponsors = [];
+      this.sponsorsLoadedAt = 0;
+    }
+    this.access = "pairing";
+    this.pairingPin =
+      status.state === "pairing"
+        ? status.pin
+        : (await unwrap(client.requestPairingCode({ signal }))).pin;
   }
 
   /**
@@ -368,6 +458,9 @@ export default class CupViewInfoBoard extends LitElement {
    * which also picks up late changes (e.g. to a group's members).
    */
   async refresh(signal?: AbortSignal) {
+    if (this.access !== "granted") {
+      return;
+    }
     // A public screen: never the internal entries, whoever is logged in.
     const timeplan = await unwrap(
       client.predictTimeplan({ signal, query: { public: true } }),
@@ -573,7 +666,33 @@ export default class CupViewInfoBoard extends LitElement {
     </footer>`;
   }
 
+  /** Until paired or logged in: the code to pair the board with. */
+  renderPairing() {
+    const name = competitionName(this.systemStatus?.competition);
+    return html`<div id="pairing">
+      <img id="logo" src=${competitionLogo()} alt=${name} />
+      <h1>${name}</h1>
+      <h2>Nicht gekoppelt</h2>
+      ${
+        this.pairingPin
+          ? html`<div class="pin">${this.pairingPin}</div>
+              <cup-qr
+                .value=${pairingUrl(location.origin, this.pairingPin)}
+                label="QR-Code zum Koppeln"
+              ></cup-qr>`
+          : nothing
+      }
+      <p>
+        Zum Koppeln unter „Anzeigen“ in der Verwaltung den Code eingeben oder
+        den QR-Code scannen.
+      </p>
+    </div>`;
+  }
+
   override render() {
+    if (this.access !== "granted") {
+      return this.access === "pairing" ? this.renderPairing() : nothing;
+    }
     return html`
       <div id="wrapper">
         <aside>

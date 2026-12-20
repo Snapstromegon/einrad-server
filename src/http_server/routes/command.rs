@@ -22,6 +22,7 @@ mod delete_category;
 mod delete_club_group;
 mod delete_club_judge;
 mod delete_db_backups;
+mod delete_display;
 mod delete_federation_representative;
 mod delete_federation_representative_group;
 mod delete_final;
@@ -57,6 +58,8 @@ mod move_category_up;
 mod move_judge_registrations;
 mod move_timeplan_down;
 mod move_timeplan_up;
+mod pair_display;
+mod poll_display;
 mod preview_club_mail;
 mod preview_competition_import;
 mod refresh_images;
@@ -67,9 +70,11 @@ mod remove_competition_logo;
 mod remove_sponsor;
 mod rename_club;
 mod rename_club_group;
+mod rename_display;
 mod reorder_sponsors;
 mod replace_act_rider;
 mod request_pair;
+mod request_pairing_code;
 mod request_password_reset;
 mod resend_mail_validation;
 mod reset_block_order;
@@ -77,6 +82,7 @@ mod reset_password;
 mod resolve_unmapped_registration;
 mod restore_db_backup;
 mod retry_video_download;
+mod revoke_display;
 mod save_act_song;
 mod save_federation_representative;
 mod save_federation_representative_group;
@@ -132,6 +138,12 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(
             resolve_unmapped_registration::resolve_unmapped_registration
         ))
+        .routes(routes!(request_pairing_code::request_pairing_code))
+        .routes(routes!(poll_display::poll_display))
+        .routes(routes!(pair_display::pair_display))
+        .routes(routes!(rename_display::rename_display))
+        .routes(routes!(revoke_display::revoke_display))
+        .routes(routes!(delete_display::delete_display))
         .routes(routes!(register::register))
         .routes(routes!(verify_email::verify_email))
         .routes(routes!(resend_mail_validation::resend_mail_validation))
