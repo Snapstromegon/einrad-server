@@ -13,7 +13,7 @@ pub const DEVICE_COOKIE: &str = "display";
 /// How long a pairing code can be confirmed and claimed.
 pub const CODE_VALIDITY: Duration = Duration::hours(24);
 /// A display seen within this long counts as online.
-pub const ONLINE_WITHIN: Duration = Duration::seconds(20);
+pub const ONLINE_WITHIN: Duration = Duration::seconds(5);
 /// Polls update `last_seen_at` at most this often.
 pub const LAST_SEEN_EVERY: Duration = Duration::seconds(10);
 
