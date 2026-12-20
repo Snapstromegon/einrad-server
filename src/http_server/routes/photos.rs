@@ -1,6 +1,6 @@
 //! The info board's photos as images: `/api/photos/newest` and
 //! `/api/photos/random` redirect to `/api/photos/{id}`, which never changes.
-//! The two redirects are for paired displays and logged-in users only.
+//! All three are for paired displays and logged-in users only.
 
 use std::sync::Arc;
 
@@ -46,7 +46,11 @@ pub async fn random(_: InfoBoardViewer, Extension(photos): Extension<Arc<Photos>
     redirect((!recent.is_empty()).then(|| recent[nanos % recent.len()].clone()))
 }
 
-pub async fn image(Extension(photos): Extension<Arc<Photos>>, Path(id): Path<String>) -> Response {
+pub async fn image(
+    _: InfoBoardViewer,
+    Extension(photos): Extension<Arc<Photos>>,
+    Path(id): Path<String>,
+) -> Response {
     match photos.image(&id).await {
         Ok(Some(image)) => (
             [

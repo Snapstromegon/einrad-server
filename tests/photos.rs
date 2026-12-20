@@ -93,7 +93,7 @@ async fn without_a_source_there_are_no_photos() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let admin = app.create_admin().await;
-    let overview = app.get("/api/query/get_photos", None).await;
+    let overview = app.get("/api/query/get_photos", Some(&admin)).await;
     assert_eq!(
         overview.body,
         json!({ "configured": false, "newest": null, "recent": 0, "error": null })
@@ -116,7 +116,7 @@ async fn the_newest_photo_of_a_local_folder_and_its_subfolders() {
     let admin = app.create_admin().await;
     app.sync_photos().await.unwrap();
 
-    let overview = app.get("/api/query/get_photos", None).await.body;
+    let overview = app.get("/api/query/get_photos", Some(&admin)).await.body;
     assert_eq!(overview["configured"], true);
     assert_eq!(overview["recent"], 2);
     let newest_id = overview["newest"]["id"].clone();
@@ -155,12 +155,12 @@ async fn the_newest_photo_of_a_local_folder_and_its_subfolders() {
     let hidden = app
         .get(
             &format!("/api/photos/{}", newest_id.as_str().unwrap()),
-            None,
+            Some(&admin),
         )
         .await;
     assert_eq!(hidden.status, StatusCode::NOT_FOUND);
     assert_eq!(
-        app.get("/api/query/get_photos", None).await.body["recent"],
+        app.get("/api/query/get_photos", Some(&admin)).await.body["recent"],
         1
     );
 }
@@ -181,7 +181,7 @@ async fn a_changed_source_is_listed_without_a_restart() {
     app.sync_photos().await.unwrap();
     assert_eq!(follow(&app, &admin, "/api/photos/newest").await.0, "second");
     assert_eq!(
-        app.get("/api/query/get_photos", None).await.body["recent"],
+        app.get("/api/query/get_photos", Some(&admin)).await.body["recent"],
         1
     );
 
@@ -189,7 +189,7 @@ async fn a_changed_source_is_listed_without_a_restart() {
     common::set_photos(&app.db, None).await;
     app.sync_photos().await.unwrap();
     assert_eq!(
-        app.get("/api/query/get_photos", None).await.body,
+        app.get("/api/query/get_photos", Some(&admin)).await.body,
         json!({ "configured": false, "newest": null, "recent": 0, "error": null })
     );
 }
@@ -229,7 +229,8 @@ async fn a_missing_folder_is_an_error_for_admins_only() {
     .await;
     let admin = app.create_admin().await;
     assert!(app.sync_photos().await.is_err());
-    let public = app.get("/api/query/get_photos", None).await.body;
+    let (owner, _) = app.create_club_owner("Owner", "RSV").await;
+    let public = app.get("/api/query/get_photos", Some(&owner)).await.body;
     assert_eq!(public["error"], Value::Null);
     let for_admins = app.get("/api/query/get_photos", Some(&admin)).await.body;
     assert!(
@@ -354,7 +355,7 @@ async fn the_newest_photo_of_a_nextcloud_folder() {
     let admin = app.create_admin().await;
     app.sync_photos().await.unwrap();
 
-    let overview = app.get("/api/query/get_photos", None).await.body;
+    let overview = app.get("/api/query/get_photos", Some(&admin)).await.body;
     // HEIC is left out: browsers can't show it.
     assert_eq!(overview["recent"], 2);
     assert_eq!(overview["newest"]["modified"], "2026-10-13T10:05:00Z");
@@ -364,12 +365,12 @@ async fn the_newest_photo_of_a_nextcloud_folder() {
         ("preview of 2".to_owned(), "image/jpeg".to_owned())
     );
     let all = app.photos.recent();
-    let (body, _) = follow_id(&app, &all[1].url).await;
+    let (body, _) = follow_id(&app, &admin, &all[1].url).await;
     assert_eq!(body, "original of 1");
 }
 
-async fn follow_id(app: &TestApp, url: &str) -> (String, StatusCode) {
-    let image = app.get(url, None).await;
+async fn follow_id(app: &TestApp, cookie: &str, url: &str) -> (String, StatusCode) {
+    let image = app.get(url, Some(cookie)).await;
     (
         image.body.as_str().unwrap_or_default().to_owned(),
         image.status,
@@ -383,7 +384,8 @@ async fn the_photographer_hides_photos_and_the_announcer_cannot() {
     folder.write("a.jpg", "photo", 1);
     let app = TestApp::with_photos(db, local(&folder)).await;
     app.sync_photos().await.unwrap();
-    let id = app.get("/api/query/get_photos", None).await.body["newest"]["id"].clone();
+    let admin = app.create_admin().await;
+    let id = app.get("/api/query/get_photos", Some(&admin)).await.body["newest"]["id"].clone();
     let body = json!({ "id": id, "hidden": true });
     let photographer = app
         .create_user_with_roles("Fotograf", &["photographer"])

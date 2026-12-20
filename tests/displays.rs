@@ -13,6 +13,8 @@ const PAIRED_ONLY: &[&str] = &[
     "/api/competition/sponsors/1/image",
     "/api/photos/newest",
     "/api/photos/random",
+    "/api/photos/unknown-id",
+    "/api/query/get_photos",
 ];
 
 const PUBLIC: &[&str] = &[
