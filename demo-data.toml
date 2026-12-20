@@ -49,6 +49,7 @@ registration_end = 2027-02-28T23:59:59+01:00
 music_upload_end = 2027-03-15T23:59:59+01:00
 fee_per_start = 15
 max_fee_per_rider = 45
+contact_email = "veranstalter@example.org"
 
 # The clubs' jury obligation (jury registration), with the Jury-Konzept's
 # values written out; an empty section would use the same defaults.
@@ -1645,3 +1646,32 @@ show_photos = false
 # settings of heats and finals. Judges can also sit in the Juryplan
 # (assignments, same unit and task as a registration); the linked judges
 # above show the cases of the ride warnings.
+
+# Federation representatives (Verbandsvertreter) for the video qualification,
+# kept by the system admins; Petra Wagner is in both groups. The real
+# contacts of the official form are a preset the System view can import.
+[[representative_groups]]
+name = "Demo Nord"
+
+[[representative_groups.members]]
+name = "Petra Wagner"
+email = "petra.wagner@example.org"
+label = "Freestylebeauftragte Landesverband Nord"
+
+[[representative_groups.members]]
+name = "Jan Schulz"
+email = "jan.schulz@example.org"
+label = "Landesverband Nord"
+
+[[representative_groups]]
+name = "Demo Süd"
+
+[[representative_groups.members]]
+name = "Petra Wagner"
+email = "petra.wagner@example.org"
+label = "Freestylebeauftragte Landesverband Nord"
+
+[[representative_groups.members]]
+name = "Anna Hoffmann"
+email = "anna.hoffmann@example.org"
+label = "Landesverband Süd"

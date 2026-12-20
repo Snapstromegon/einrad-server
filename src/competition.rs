@@ -62,6 +62,12 @@ pub struct Competition {
     /// The secondary color; `None` for the default.
     #[schema(value_type = Option<String>, example = "#009036")]
     pub secondary_color: Option<HexColor>,
+    /// Places of a final or group category that get a trophy: 1 (only the
+    /// winner) or 3 (the podium).
+    pub trophy_places: i64,
+    /// Whether the riders of a final's trophy places also get a medal.
+    /// Groups always get a trophy per start plus a medal per rider.
+    pub trophy_winners_get_medal: bool,
 }
 
 /// Features that are still being refined, as a competition sets them: on,
@@ -198,7 +204,9 @@ impl Competition {
                 photos_user,
                 photos_password,
                 primary_color,
-                secondary_color
+                secondary_color,
+                trophy_places,
+                trophy_winners_get_medal as "trophy_winners_get_medal: bool"
             FROM competition
             ORDER BY start_date DESC
             LIMIT 1
@@ -256,6 +264,8 @@ impl Competition {
                 // Only valid colors are written (see `crate::colors::write`).
                 primary_color: row.primary_color.and_then(|color| color.parse().ok()),
                 secondary_color: row.secondary_color.and_then(|color| color.parse().ok()),
+                trophy_places: row.trophy_places,
+                trophy_winners_get_medal: row.trophy_winners_get_medal,
             }
         }))
     }
@@ -313,6 +323,8 @@ impl From<&CompetitionConfig> for Competition {
             photos: config.photos.clone(),
             primary_color: config.primary_color.value().cloned(),
             secondary_color: config.secondary_color.value().cloned(),
+            trophy_places: config.trophy_places,
+            trophy_winners_get_medal: config.trophy_winners_get_medal,
         }
     }
 }
@@ -368,6 +380,8 @@ impl From<&Competition> for CompetitionConfig {
                 .secondary_color
                 .clone()
                 .map_or(Branding::Keep, Branding::Set),
+            trophy_places: competition.trophy_places,
+            trophy_winners_get_medal: competition.trophy_winners_get_medal,
         }
     }
 }
@@ -389,9 +403,10 @@ pub async fn upsert_competition(
             payment_deadline, payment_account_holder, payment_iban, payment_bic, payment_reference,
             jury_min_age, jury_deployments_per_two_acts, jury_missing_deployment_fee,
             jury_registration_end, feature_jury_registration, feature_moderation_input,
-            photos_source, photos_user, photos_password
+            photos_source, photos_user, photos_password, trophy_places, trophy_winners_get_medal
         ) VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?
         )
         ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
@@ -421,7 +436,9 @@ pub async fn upsert_competition(
             feature_moderation_input = excluded.feature_moderation_input,
             photos_source = excluded.photos_source,
             photos_user = excluded.photos_user,
-            photos_password = excluded.photos_password
+            photos_password = excluded.photos_password,
+            trophy_places = excluded.trophy_places,
+            trophy_winners_get_medal = excluded.trophy_winners_get_medal
         "#,
         config.id,
         config.name,
@@ -452,6 +469,8 @@ pub async fn upsert_competition(
         photos.map(|photos| &photos.source),
         photos.and_then(|photos| photos.user.as_ref()),
         photos.and_then(|photos| photos.password.as_ref()),
+        config.trophy_places,
+        config.trophy_winners_get_medal,
     )
     .execute(db)
     .await?;

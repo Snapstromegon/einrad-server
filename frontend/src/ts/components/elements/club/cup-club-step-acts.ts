@@ -34,6 +34,7 @@ import {
   songProblem,
   countRiders,
   songUrl,
+  needsSong,
 } from "../../../utils";
 import {
   checkSong,
@@ -52,6 +53,7 @@ import {
 } from "./club-actions";
 import "../cup-rider-picker.js";
 import "./cup-club-act-riders.js";
+import "./cup-club-video-application.js";
 import { riderOptions, ridersOf } from "./riders";
 import { dataChanged, navigateTo } from "./events";
 import { loadPref, savePref } from "./prefs";
@@ -292,7 +294,7 @@ export default class CupClubStepActs extends LitElement {
       }
 
       .upload input[type="file"] {
-        flex: 1 1 12rem;
+        flex: 1 1 16rem;
         min-width: 0;
         font: inherit;
         font-size: 0.875rem;
@@ -481,7 +483,7 @@ export default class CupClubStepActs extends LitElement {
     return (
       this.musicOpen &&
       ownsAct(this.data, act) &&
-      (!act.song_file || !act.name.trim())
+      (needsSong(act) || !act.name.trim())
     );
   }
 
@@ -1496,6 +1498,11 @@ export default class CupClubStepActs extends LitElement {
       <div>
         <h4>Musik</h4>
         ${this.renderMusic(act, editable)}
+      </div>
+      <div class="full">
+        <cup-club-video-application
+          act-id=${act.id}
+        ></cup-club-video-application>
       </div>
       ${
         isGroup && group && group.is_owner && this.canRegister

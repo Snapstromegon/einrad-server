@@ -1,0 +1,106 @@
+use std::sync::Arc;
+
+use axum::{
+    Extension,
+    body::Body,
+    extract::{Query, Request},
+    http::{HeaderValue, header},
+    response::Response,
+};
+use serde::Deserialize;
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+use tracing::instrument;
+use utoipa::IntoParams;
+
+use crate::{
+    groups::ensure_act_access,
+    http_server::{
+        ClientError, HttpError, HttpServerOptions, extractor::auth::Auth,
+        routes::query::get_song::SongBytes,
+    },
+    ids::ActId,
+    reloadable_sqlite::ReloadableSqlite,
+    roles::Permission,
+    video_download::{is_video_name, video_path},
+};
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct GetVideoApplicationMediaQuery {
+    act_id: ActId,
+}
+
+/// The downloaded video of an act's application, for a `<video>` element.
+/// For users who control the music or manage the competition, and for a club
+/// with access to the act (ADR 0035). Supports range requests (seeking). Only
+/// `video/*` copies are kept and served; the bytes come from a club, so they
+/// go out with `nosniff` and a sandbox policy without scripts. The sandbox
+/// keeps the origin, so the browser's own player in a new tab can fetch the
+/// ranges with the login cookie.
+#[utoipa::path(
+    get,
+    tags=["query", "video-qualification"],
+    path="/get_video_application_media",
+    params(GetVideoApplicationMediaQuery),
+    responses(
+        (status=200, content((SongBytes = "video/mp4"))),
+        (status=206, content((SongBytes = "video/mp4"))),
+        (status=401, content_type="application/json", body=ClientError),
+        (status=403, content_type="application/json", body=ClientError),
+        (status=404, content_type="application/json", body=ClientError),
+        (status=500, content_type="application/json", body=ClientError),
+    ),
+)]
+#[instrument(skip(db, options, request))]
+pub async fn get_video_application_media(
+    Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
+    auth: Auth,
+    Query(query): Query<GetVideoApplicationMediaQuery>,
+    request: Request,
+) -> Result<Response, HttpError> {
+    let db = db.get().await.clone();
+    if !auth.can(Permission::ControlMusic) && !auth.can(Permission::ManageCompetition) {
+        ensure_act_access(&mut *db.acquire().await?, &auth, query.act_id).await?;
+    }
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT video_file, video_content_type FROM video_applications WHERE act_id = ?",
+    )
+    .bind(query.act_id)
+    .fetch_optional(&db)
+    .await?;
+    let name = row
+        .as_ref()
+        .and_then(|r| r.0.as_deref())
+        .filter(|name| is_video_name(name))
+        .ok_or(HttpError::NotFound)?;
+    let content_type = row
+        .as_ref()
+        .and_then(|r| r.1.as_deref())
+        .filter(|t| t.starts_with("video/"))
+        .ok_or(HttpError::NotFound)?;
+    let mut response = match ServeFile::new(video_path(&options.data_path, name))
+        .oneshot(request)
+        .await
+    {
+        Ok(response) => response.map(Body::new),
+        Err(never) => match never {},
+    };
+    if response.status() == axum::http::StatusCode::NOT_FOUND {
+        return Err(HttpError::NotFound);
+    }
+    let headers = response.headers_mut();
+    if let Ok(value) = HeaderValue::from_str(content_type) {
+        headers.insert(header::CONTENT_TYPE, value);
+    }
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox allow-same-origin"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private"));
+    Ok(response)
+}

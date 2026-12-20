@@ -8,6 +8,7 @@ mod get_club;
 mod get_club_mail_options;
 mod get_competition_images;
 mod get_competition_settings;
+mod get_federation_representatives;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
@@ -16,7 +17,13 @@ mod get_startlist_csv;
 mod get_structure;
 mod get_system_settings;
 mod get_system_status;
+mod get_video_application;
+mod get_video_application_media;
+mod get_video_application_pdf;
+pub mod get_video_qualification_settings;
+mod get_video_url_hint;
 mod juryplan;
+mod list_act_videos;
 mod list_acts;
 mod list_booking_log;
 mod list_bookings;
@@ -44,6 +51,7 @@ mod list_riders;
 mod list_sponsors;
 mod list_timeplan;
 mod list_users;
+mod list_video_applications;
 pub(crate) mod predict_timeplan;
 mod startlist;
 mod whoami;
@@ -56,6 +64,22 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(get_club::get_club))
         .routes(routes!(get_competition_images::get_competition_images))
         .routes(routes!(get_competition_settings::get_competition_settings))
+        .routes(routes!(
+            get_video_qualification_settings::get_video_qualification_settings
+        ))
+        .routes(routes!(
+            get_federation_representatives::get_federation_representatives
+        ))
+        .routes(routes!(get_video_application::get_video_application))
+        .routes(routes!(
+            get_video_application_pdf::get_video_application_pdf
+        ))
+        .routes(routes!(
+            get_video_application_media::get_video_application_media
+        ))
+        .routes(routes!(get_video_url_hint::get_video_url_hint))
+        .routes(routes!(list_act_videos::list_act_videos))
+        .routes(routes!(list_video_applications::list_video_applications))
         .routes(routes!(list_sponsors::list_sponsors))
         .routes(routes!(list_displays::list_displays))
         .routes(routes!(export_competition::export_competition))

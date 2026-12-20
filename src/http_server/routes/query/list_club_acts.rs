@@ -5,6 +5,7 @@ use axum::{Extension, Json, extract::Query};
 use tracing::instrument;
 
 use crate::{
+    act_format::ActFormat,
     act_type::ActType,
     competition::{Competition, Features},
     groups::ensure_club_access,
@@ -34,6 +35,7 @@ pub struct ClubAct {
     /// `null` for withdrawn acts and acts no category matches.
     category_id: Option<CategoryId>,
     act_type: ActType,
+    act_format: ActFormat,
     #[serde(with = "time::serde::iso8601")]
     created_at: time::OffsetDateTime,
     participants: Vec<ClubActParticipant>,
@@ -108,6 +110,7 @@ pub async fn list_club_acts(
             acts.song_duration_ms,
             CASE WHEN acts.withdrawn_at IS NULL THEN view_act.category_id END as "category_id?: CategoryId",
             acts.act_type as "act_type: ActType",
+            acts.act_format as "act_format: ActFormat",
             acts.created_at as "created_at!: time::OffsetDateTime",
             acts.withdrawn_at IS NOT NULL as "withdrawn!: bool",
             acts.fee_waiver IS NOT NULL as "fee_waived!: bool"
@@ -164,6 +167,7 @@ pub async fn list_club_acts(
             song_duration_ms: act.song_duration_ms,
             category_id: act.category_id,
             act_type: act.act_type,
+            act_format: act.act_format,
             created_at: act.created_at,
             withdrawn: act.withdrawn,
             fee_waived: act.fee_waived,

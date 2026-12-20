@@ -449,7 +449,10 @@ impl Metrics {
                     ELSE 'uploaded'
                 END as "state!: String",
                 COUNT(*) as "count!: i64"
-            FROM acts GROUP BY 1
+            FROM acts
+            -- A video act has no song to miss.
+            WHERE song_file IS NOT NULL OR act_format = 'live'
+            GROUP BY 1
             "#
         )
         .fetch_all(db)
@@ -630,6 +633,7 @@ mod tests {
             reload_db_token: None,
             metrics_token: None,
             competition_file_id: None,
+            video_downloads: crate::video_download::VideoDownloads::new(Default::default()),
         };
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, "Bearer x".parse().unwrap());

@@ -143,6 +143,34 @@ A short code identifying the club in bank transfer references, unchanged when th
 A mail the organizer team writes once and sends to selected clubs, each club getting its own copy with its own data, addressed to its club contact and club representative.
 _Avoid_: Newsletter, Massenmail, Serienbrief
 
+**Video qualification** (Videoqualifikation):
+The application of a club's act to qualify with a video instead of a competition result. Each competition switches it on or off (default off) and chooses a **Submission** (how clubs hand it in) and whether clubs track their application (**Club tracking**); switching it off never deletes applications or media. While it is on, the club sees an application form from a chosen **Form source** (bundled PDF, the federation's URL, a custom URL or an uploaded PDF); nothing falls back to another source. The organizer also sets instructions, the event's contacts (while there are none, the event's own contact address stands in) and the **Federation representatives**, own ones and **Representative groups**, eligible act types and a deadline. The video is fetched from a **Nextcloud profile** (a named read-only WebDAV account) or a **Share root** (a public share with its password, optionally mapped to a profile's folder), kept by the system admins for all events or by the event itself; whether the server downloads videos at all is a system setting. The passwords are write-only. (ADR 0030)
+_Avoid_: Video application (for the setting)
+
+**Submission** (Einreichung):
+How clubs hand in a video qualification: `club_mail` (the club enters the video URL and sends the application mail itself), `upload_club_mail` (it also uploads the completed PDF, still sending the mail itself) or `upload_auto_mail` (the app mails the application to the **Federation representatives** and the event contacts). Where the club sends the mail, the app prepares a mail link for it.
+
+**Club tracking** (Verfolgung für Vereine):
+Whether clubs see the status and history of their **Video qualification application** and get a mail on a decision. Admins record decisions either way.
+
+**Federation representative** (Verbandsvertreter/in):
+One of the people of a federation who decide on video qualifications, with a label such as the federation they belong to; clubs see their names and addresses, and the workflow mails them.
+_Avoid_: State representative, Landesvertreter, Representative (alone), Club representative. Not a club's representative (the person responsible for a club, see ADR 0007).
+
+**Representative group** (Vertretergruppe):
+A named set of **Federation representatives** kept by the system admins for all events, e.g. "Deutschland"; a person can be in several. An event's video qualification uses groups as they stand.
+_Avoid_: Vertreterliste
+**Video qualification application** (Antrag auf Videoqualifikation):
+A club's application for one act, at most one per act: the video URL, an optional **Share password** the club supplied, in the upload submissions an optional completed PDF, a status `pending`, `confirmed` or `denied` with an optional public note, and a history. The **Federation representatives** record the decision outside the system; an organizer enters it. Changing the URL or the PDF before the deadline resets it to `pending`; a new share password alone doesn't. (ADR 0031)
+_Avoid_: Video qualification (for one act's application)
+
+**Video download** (Video-Download):
+The server's private copy of an application's video, made by a background worker while the system setting `video_downloads` is on (off by default) and the event's **Video qualification** is enabled, whatever its **Submission**. Its state is `queued`, `downloading`, `ready`, `failed`, `needs_password`, `deleted` or `disabled` (downloads off; the URL is kept). Changing the URL, whether by the club or corrected by an admin, drops the copy and downloads again. Limited to a size per video (default 10 GiB) and optionally a total storage cap, both system settings; never transcoded; served only to the Musiksteuerung and admins. An admin can retry it, and can delete the downloaded video and the uploaded PDF independently: the file goes, the link, the decision and the history stay, and a deleted video is fetched again only by a retry. (ADR 0035)
+_Avoid_: Upload (the club doesn't upload the video), Cache (it is not rebuilt automatically)
+
+**Share password**:
+The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share without a **Share root** (system or event). Stored in clear text for now, write-only, mailed only to the event contacts and the **Federation representatives**, and only where the app sends the application mail (**Submission** `upload_auto_mail`). (ADR 0031)
+
 **Rider** (FahrerIn):
 A person of a club who rides in acts.
 _Avoid_: Starter, StarterIn, TeilnehmerIn, athlete
@@ -152,6 +180,10 @@ _Avoid_: Starter, StarterIn, TeilnehmerIn, athlete
 **Act** (Kür):
 One performance with music: a single, a pair, a small group or a large group.
 _Avoid_: Routine, performance, Start
+
+**Act format** (Kürformat):
+How an act is performed: `live` (rides on the floor to its uploaded song, the default) or `video` (a video is played back instead; no song is missing). Not the act type (single, pair, group). A confirmed **Video qualification application** sets the format to `video` and moves the act behind the other acts of its category; a rejection sets it back to `live` and keeps the position. Organizers can switch it by hand. Shuffling keeps video acts behind the live acts. (#590)
+_Avoid_: Act type (for this meaning)
 
 **Music length** (Musiklänge):
 How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.
@@ -399,10 +431,10 @@ _Avoid_: Protest
 The ceremony honouring a category's or final's riders, with their acts' music.
 
 **Medal** (Medaille):
-An award with a sticker for each regular rider of the first three acts of a category.
+An award with a sticker for each regular rider of the first three places of a category, gold, silver and bronze. In a final, the podium places without a trophy get one, and with the competition's "trophy winners get a medal" the trophy places too.
 
 **Trophy** (Pokal):
-An award for each rider of the first three places of a final, and for each group act on the podium.
+An award for each rider of a final's trophy places, and for each group act on a trophy place of its category (whose final it counts). The competition sets the trophy places: the podium (1–3) or only the winner.
 
 **Kürfoto** (Kürfoto):
 A photo linked to one act, shown on the info board during the award ceremonies.

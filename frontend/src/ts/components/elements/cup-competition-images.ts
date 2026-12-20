@@ -3,6 +3,7 @@ import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
+import { text } from "../../form-data";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { breakImage, competitionLogo, sponsorImage } from "../../utils";
@@ -23,12 +24,6 @@ const targetOf = (element: HTMLElement): Target => {
   return kind === "sponsor"
     ? { kind, id: Number(id) }
     : { kind: kind === "break_image" ? "break_image" : "logo" };
-};
-
-/** A form field's text, trimmed; empty if it's missing. */
-const text = (data: FormData, name: string) => {
-  const value = data.get(name);
-  return typeof value === "string" ? value.trim() : "";
 };
 
 const SOURCE_NAMES: Record<ImageState["source"], string> = {

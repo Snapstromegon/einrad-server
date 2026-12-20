@@ -88,6 +88,7 @@ async fn acts_without_music(
             ) as "name!: String"
         FROM acts
         WHERE acts.song_file IS NULL
+            AND acts.act_format = 'live'
             AND acts.withdrawn_at IS NULL
             AND CASE WHEN acts.act_type IN ('group_small', 'group_large')
                 THEN acts.owner_club_id = ?1

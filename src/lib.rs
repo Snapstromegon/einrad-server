@@ -1,3 +1,4 @@
+pub mod act_format;
 pub mod act_type;
 pub mod admin_user;
 pub mod bookings;
@@ -11,6 +12,7 @@ pub mod demo;
 pub mod displays;
 pub mod email_verification;
 pub mod export;
+pub mod federation_representatives;
 pub mod fee_waivers;
 pub mod fees;
 pub mod finals;
@@ -44,3 +46,5 @@ pub mod system_status;
 pub mod templates;
 pub mod timeplan;
 pub mod utils;
+pub mod video_applications;
+pub mod video_download;

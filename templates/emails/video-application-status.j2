@@ -1,0 +1,10 @@
+Hallo {{ name }},
+
+dein Antrag auf Videoqualifikation für {{ act }} ({{ club }}) bei {{ event_name }} ist jetzt: {{ status }}.
+{% if !note.is_empty() %}
+Anmerkung: {{ note }}
+{% endif %}
+Mit freundlichen Grüßen,
+Dein {{ event_name }} Team
+
+P.S.: Bitte nicht auf diese Mail antworten - das Postfach wird nicht gelesen.

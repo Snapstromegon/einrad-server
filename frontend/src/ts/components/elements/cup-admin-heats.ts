@@ -1,5 +1,6 @@
 import { consume } from "@lit/context";
 import { Task } from "@lit/task";
+import { renderLoadingTask } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
@@ -194,17 +195,14 @@ export default class CupAdminHeats extends LitElement {
           </div>`
           : nothing
       }
-      ${
-        heats
-          ? this.renderTable(heats)
-          : this.heats.render({
-              pending: () => html`<p class="empty">Lade Vorlaufklassen …</p>`,
-              error: (error) =>
-                html`<div class="error-banner" role="alert">
+      ${renderLoadingTask(this.heats, {
+        complete: (heats) => this.renderTable(heats),
+        pending: () => html`<p class="empty">Lade Vorlaufklassen …</p>`,
+        error: (error) =>
+          html`<div class="error-banner" role="alert">
                   Vorlaufklassen konnten nicht geladen werden: ${errorMessage(error)}
                 </div>`,
-            })
-      }`;
+      })}`;
   }
 
   /** The hint for categories without a heat (GRP-1). */

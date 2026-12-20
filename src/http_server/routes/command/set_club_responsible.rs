@@ -55,7 +55,7 @@ pub async fn set_club_responsible(
     let email = non_empty(body.email);
     match (&name, &email) {
         (None, None) => {}
-        (Some(_), Some(email)) if is_plausible_email(email) => {}
+        (Some(_), Some(email)) if email.parse::<lettre::Address>().is_ok() => {}
         (Some(_), Some(_)) => {
             return Err(HttpError::ErrorMessages(
                 "Bitte eine gültige E-Mail-Adresse angeben.".to_string(),
@@ -90,19 +90,4 @@ fn non_empty(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-}
-
-/// Something like `name@domain.tld`, without spaces.
-fn is_plausible_email(email: &str) -> bool {
-    match email.split_once('@') {
-        Some((local, domain)) => {
-            !local.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-                && !domain.contains('@')
-                && !email.contains(char::is_whitespace)
-        }
-        None => false,
-    }
 }

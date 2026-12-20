@@ -23,6 +23,7 @@ import {
 } from "../../roles";
 import type { PickerOption } from "../elements/cup-rider-picker";
 import "../elements/cup-rider-picker.js";
+import "../elements/cup-video-applications.js";
 import { linkPartners } from "../elements/club/club-actions";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -44,6 +45,7 @@ import {
   isSongChecked,
   SONG_PROBLEMS,
   songProblem,
+  needsSong,
 } from "../../utils";
 import { type Starts, withStarts } from "../../starts";
 
@@ -309,7 +311,7 @@ const buildIssues = (
       : "Küren ohne Musik",
     href: "/admin-acts-overview",
     view: "Küren",
-    items: data.acts.filter((act) => !act.song_file).map(actLabel),
+    items: data.acts.filter(needsSong).map(actLabel),
   });
 
   for (const [status, { tone, issue }] of Object.entries(SONG_PROBLEMS)) {
@@ -729,6 +731,7 @@ export default class CupViewAdmin extends LitElement {
         </button>
       </div>
       ${this.renderClubTable(rows)}
+      <cup-video-applications></cup-video-applications>
       <details class="block" open>
         <summary>
           Nutzer

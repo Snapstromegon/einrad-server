@@ -19,6 +19,7 @@ use crate::{
     reloadable_sqlite::ReloadableSqlite,
     seed::{self, Report},
     setup, system_settings,
+    video_download::{DownloadSettings, VideoDownloads},
 };
 
 /// The normal-mode server, ready to serve.
@@ -85,6 +86,8 @@ pub async fn build(
     // background, so an unreachable server never delays the start (#291).
     ImageFetcher::shared().refresh_in_background(db.clone(), None);
     photos.start(db.clone());
+    let video_downloads = VideoDownloads::new(DownloadSettings::default());
+    video_downloads.start(db.clone(), settings.data_path.clone());
 
     let server = HttpServer::new(
         HttpServerOptions {
@@ -94,6 +97,7 @@ pub async fn build(
             reload_db_token: settings.reload_db_token,
             metrics_token: settings.metrics_token,
             competition_file_id: report.file_id.clone(),
+            video_downloads,
         },
         db,
         jwt.clone(),
@@ -138,6 +142,9 @@ fn ensure_data_folders(data_path: &std::path::Path) -> eyre::Result<()> {
         "photos/resized",
         "songs/uploaded",
         "songs/normalized",
+        "video_forms",
+        "video_applications",
+        "video_downloads",
     ] {
         let path = data_path.join(folder);
         std::fs::create_dir_all(&path)
