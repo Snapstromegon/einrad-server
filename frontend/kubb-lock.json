@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "d9d06e4a8332d47674478638017dfca200fd1121da3eb962b24148f08bba8128",
+      "hash": "0044ffab4209bb3051dd10ca823e7c7d8ee44af1b82fd1359f94c4576854aacd",
       "sources": [
         "../openapi.json"
       ]
@@ -133,6 +133,10 @@
       "source": "720fa4909337d69cac147db8fc8b9b62fb2c921141506a65746fd4b1d41efea3",
       "output": "93f43ae8225b0aeba63ffba566a33bbfb482ebc2073c827cbebadcbefe572900"
     },
+    "src/ts/gen/clients/deleteDisplay.ts": {
+      "source": "500d89c3d4f6520096a8cd06244f68af56dbea614b553f7f58055a04a485ef56",
+      "output": "ae7f91ec3cae9e070946d8c9b22644d73819ece47a9895e0146534067df10df2"
+    },
     "src/ts/gen/clients/deleteFinal.ts": {
       "source": "d2ee6641b6c193ccd37e8900cb452746cfdd11c14012b5b3a6f54eeb62702583",
       "output": "0f3ef0019ed72c8573675418e91136fbea5fee1575cdb624b62d59c99c7a2259"
@@ -262,8 +266,8 @@
       "output": "f9920de7443ab917ea0cbfe89d180b144be341dfd9a9f99555a0ce64d89f4d55"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "8fe922a42587f33a36392fd24eb5813fdd8e385391f726aaebdf403552022b5c",
-      "output": "f364d7eca741b399f41908c592d07cbe115e507024c666f74182da4d9b88bb51"
+      "source": "8cac8a87ed8d953118e22b94a584729efffd1f9558b5bfe1cf14739197f95b0a",
+      "output": "ff64d0ff2859fcb0ba07cb2c94a0ae58747a219212ead6e128d519e66dfecb76"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -333,6 +337,10 @@
       "source": "557c3bc06421675c926087b830aa7177dda426a90cd892f0e81877752c73a113",
       "output": "70c4d50f5b428b71542f2c7cd5dea2af705dc796cac4acdfb01ae9d30d067571"
     },
+    "src/ts/gen/clients/listDisplays.ts": {
+      "source": "2b547e2aace5d51120589a3d8774a7e042891c80ab0fe25a814ca1ac304ea734",
+      "output": "08c2735b7dfb01bd94119f280cd12564bf4c82e29a9e056d1cd5997db69f23e9"
+    },
     "src/ts/gen/clients/listFinals.ts": {
       "source": "278d6ff9fb3b1f0a6e703e2ba9e0fb2830fe701e70a7d207727a182e7574e69e",
       "output": "d1e9eb13c6a344305d5286ce042757e623a3f2dcd3cccf1be1c8c6d0f8d6e119"
@@ -370,8 +378,8 @@
       "output": "025ec8f178a832f8ba0cc000fd23b45b01ea61381c1d369a37a8b199b45d5494"
     },
     "src/ts/gen/clients/listSponsors.ts": {
-      "source": "1c60123b3c88d2ed5101f3c28649aa1987dff6749c307cf74bb6c7b7f0d2969d",
-      "output": "1e2a452bf6c3bad9b5f1a71781292d9e48a09ac012d2cfc7a0e359b204babbaf"
+      "source": "d7d8d5e05848aa42a86d3593f7c023e572be0da4891000a79d96e93d6ef465e9",
+      "output": "4dc27ca84bc41049aec50639329cfd6ae21b16470d1e1e8609c841a7781c5307"
     },
     "src/ts/gen/clients/listTimeplan.ts": {
       "source": "512437a9e5f30bbdb793e023046fb189b5af092627d0b7332e6e0afdc4ab960e",
@@ -408,6 +416,14 @@
     "src/ts/gen/clients/moveTimeplanUp.ts": {
       "source": "d85429610408f694f05bef8544326455b080f809457bc7e079fac0973d96637c",
       "output": "6936a3bc593f229ad9942760c69af122a6bc31d180bc6f6baa8948c750e54d47"
+    },
+    "src/ts/gen/clients/pairDisplay.ts": {
+      "source": "bc1fbca87f4ab17db75dea110cdb44217bbb287de1570fd6e91ca856ca23ef15",
+      "output": "37cd54b36a0be7b2056448824429e9313eb44927c0742c3083d84e3cd2c4406f"
+    },
+    "src/ts/gen/clients/pollDisplay.ts": {
+      "source": "cbbd456a7c520dfa20b6eb676c71f7137be007ce05f74061e8ca33979994292a",
+      "output": "59531fbd9cf2bab24925940751b9c03b2cc2aa74eafd8fadbc6006dee18b69a2"
     },
     "src/ts/gen/clients/predictTimeplan.ts": {
       "source": "5d80ad09dd982c78b20c1212e79b166092699ad234b94f18c7a66e6f23fa1efd",
@@ -453,6 +469,10 @@
       "source": "a4df104b52eb25ae4e7a5de3d7226bab516f74e9706494a4ed8552f501726fef",
       "output": "e68b2d877dd3b35aa23208da58a96dfff8312ee3404c33f7c4e8acd386d702f9"
     },
+    "src/ts/gen/clients/renameDisplay.ts": {
+      "source": "4ee63a644adf3c4733f7b5f6e0f43b92a50352ca3890f05101a5c7040e6a972a",
+      "output": "5642f6211f04573984c133f03d636d243f04c9a58210f6f0149dc26c5d9fc812"
+    },
     "src/ts/gen/clients/reorderSponsors.ts": {
       "source": "bb479c7a8adb5c3641182c313fd0f5df4a418a2b4cc041f19b7015473d2ae63e",
       "output": "52e0677e57df4f45ae717249c2ff58569a78088a707ac44b488a493c6f67c346"
@@ -464,6 +484,10 @@
     "src/ts/gen/clients/requestPair.ts": {
       "source": "2e5b26d64f735a951dfd3078aa1f04263433d51488b526adc3b1cd3f5ed37fc5",
       "output": "d64f340c840d60838b0ed6a014141103a97809906986f50406909409a2e467f3"
+    },
+    "src/ts/gen/clients/requestPairingCode.ts": {
+      "source": "29a115efec2a2c0828895d64d8aa982a559da3da63c4f8217376f7566cffb18c",
+      "output": "0d0e4a923e5641d363ed554f7c609ab9dca29f30f9b5c040393b8af03d53a0d6"
     },
     "src/ts/gen/clients/requestPasswordReset.ts": {
       "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
@@ -488,6 +512,10 @@
     "src/ts/gen/clients/restoreDbBackup.ts": {
       "source": "7769382cb888f92009aa9c7043ed7a56aec340d8c9932bcdbbeca8477cc0a06a",
       "output": "32be618fdd420a124bb9c19ac7d42f370dd602137f1e0b3e1756193f7ab7e54a"
+    },
+    "src/ts/gen/clients/revokeDisplay.ts": {
+      "source": "2a899c16ba438179bb52f3ce3c08dea6ae52e1e2bf4b7b885ff90ec7a198c78c",
+      "output": "08652f71ccbfcf025af3e5f2ae2f4704b5cbe1c3d56b432676eca472f28afc22"
     },
     "src/ts/gen/clients/saveActSong.ts": {
       "source": "f73a287987c76904eb65aab60966bc7fa4386ada4256469c9dd0c2754ceda294",
@@ -634,12 +662,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "02d09bae5b2393302970cbdd6c57a0ff0f823bdba5c751fd8e005ab662a15d5d",
-      "output": "d3faec60d9cd4540be9b63f2d44160667e1a33cbb054957a2ca0b69c60cc39d1"
+      "source": "7dff55a056da62ed6bd7d8cb5afcb8783aabc6b53282dd3c217f6b6f37e8dc31",
+      "output": "e5a0d7ae62392664c24b3ddb1e02442084750de69c3ad62502c80840e6b5deac"
     },
     "src/ts/gen/types.ts": {
-      "source": "0a2115485f7d574b39fcb458f6031e6e6d525041d34aa1df31442fd0f13283ab",
-      "output": "17c9417066db1d14ba84b0571c4f349070ed5dfa5fc0e18270cb3fdcb1b1f339"
+      "source": "5a3d4831d0a34226808466ef01279c7ce5843bbe750227917c3ae4bd10e164c3",
+      "output": "79ce78c693d23446299e9bb102df7af0aad25dbec9a5407e04405d30e0e62df3"
     }
   }
 }
