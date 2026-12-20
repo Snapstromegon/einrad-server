@@ -1473,6 +1473,74 @@ async fn a_split_units_durchgang_uses_its_own_blocks() {
     assert_eq!(of(&erika)["session_label"], "EMU23");
 }
 
+/// Acts of two categories swap their blocks (#476): each Durchgang runs, and
+/// is numbered, where its acts really start.
+#[tokio::test]
+async fn a_durchgang_runs_where_its_acts_start_in_an_interleaved_plan() {
+    let mut f = Fixture::new().await;
+    let second = f.split_in_two().await;
+    let emu17 = f.app.category_id("EMU17").await;
+    let emu23 = f.app.category_id("EMU23").await;
+    f.set_timeplan(vec![category_block(emu17), pause(), category_block(emu23)])
+        .await;
+    let (owner, club_id) = f.club.clone();
+    let mut acts = vec![];
+    for (name, born) in [("Anna", "2011"), ("Berta", "2005")] {
+        let mut body = common::rider_body(club_id, name, false, false);
+        body["single_male"] = json!(true);
+        body["birthdate"] = json!(format!("{born}-05-01T00:00:00.000Z"));
+        let rider = f.app.add_rider(&owner, body).await;
+        acts.push(f.app.act_of(rider).await);
+    }
+    let timeplan = f.app.get("/api/query/list_timeplan", None).await;
+    let block_id = |category: &str| {
+        timeplan
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["category"] == category)
+            .unwrap()["id"]
+            .clone()
+    };
+    // The EMU23 act starts in the first block, the EMU17 act in the last.
+    for (category, act) in [("EMU17", acts[1]), ("EMU23", acts[0])] {
+        let response = f
+            .app
+            .post(
+                "/api/command/set_block_order",
+                json!({ "timeplan_id": block_id(category), "slots": [{ "Act": { "act_id": act } }] }),
+                Some(&f.admin),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+    let max = f.judge("Max", "Müller", true).await;
+    let erika = f.judge("Erika", "Mustermann", true).await;
+    f.assign_ok(&max, "technical", Some(1)).await;
+    assert_eq!(
+        f.assign(&erika, &second, "technical", Some(1)).await.status,
+        StatusCode::OK
+    );
+
+    f.reload_unit().await;
+    // EMU23 runs first now: its Durchgang is number 1.
+    assert_eq!(f.unit["sessions"][0]["id"], second);
+    assert_eq!(f.unit["sessions"][1]["id"], f.session);
+    let first_block = blocks_of(&f.app, &[emu17], None).await.remove(0);
+    let last_block = blocks_of(&f.app, &[emu23], None).await.remove(0);
+    assert_ne!(first_block["planned_start"], last_block["planned_start"]);
+    let rows = plan(&f.app, &f.admin).await;
+    let of = |judge: &Value| {
+        rows.iter()
+            .find(|a| &a["judge_id"] == judge)
+            .unwrap()
+            .clone()
+    };
+    assert_block(&of(&max), &last_block);
+    assert_block(&of(&erika), &first_block);
+}
+
 #[tokio::test]
 async fn a_final_uses_its_own_block() {
     let f = Fixture::new().await;

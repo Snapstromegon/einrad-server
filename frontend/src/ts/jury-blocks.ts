@@ -58,7 +58,17 @@ export const planBlocks = (items: TimeplanItem[]): PlanBlock[] => {
       day,
       title: block.description,
       isCustom: false,
-      categoryIds: block.home_category_id ? [block.home_category_id] : [],
+      // Where the acts are, not the home category: acts of several
+      // categories can interleave in one block. A final runs the final.
+      categoryIds: block.final_id
+        ? []
+        : [
+            ...new Set(
+              slots.flatMap((slot) =>
+                "Act" in slot ? [slot.Act.category_id] : [],
+              ),
+            ),
+          ],
       finalId: block.final_id ?? null,
       actIds: slots.flatMap((slot) => ("Act" in slot ? [slot.Act.id] : [])),
       start: item.planned_start,

@@ -11,11 +11,11 @@ import {
 } from "../src/ts/jury-blocks.ts";
 import { dayKey, formatTime } from "../src/ts/utils.ts";
 
-const act = (id) => ({ Act: { id } });
+const act = (id, category_id) => ({ Act: { id, category_id } });
 const day1 = (time) => `+002027-05-08T${time}:00.000000000Z`;
 const day2 = (time) => `+002027-05-09T${time}:00.000000000Z`;
 
-/** A start block item; `slots` default to one act. */
+/** A start block item; `slots` default to one act of the home category. */
 const start = (planned_start, description, extra = {}) => ({
   planned_start,
   timeplan_entry: {
@@ -24,7 +24,7 @@ const start = (planned_start, description, extra = {}) => ({
       home_category_id: null,
       final_id: null,
       preliminary_skipped: false,
-      slots: [act(`a-${description}`)],
+      slots: [act(`a-${description}`, extra.home_category_id)],
       ...extra,
     },
   },
@@ -54,6 +54,41 @@ describe("planBlocks", () => {
     assert.deepEqual(blocks[0].categoryIds, ["c1"]);
     assert.equal(blocks[0].day, dayKey(day1("10:00")));
     assert.equal(blocks[0].start, day1("10:00"));
+  });
+
+  test("a block runs the categories of its acts, not its home category", () => {
+    const blocks = planBlocks([
+      start(day1("10:00"), "Einzel W", {
+        home_category_id: "c1",
+        slots: [
+          act("a1", "c1"),
+          act("a3", "c2"),
+          act("a2", "c1"),
+          act("a4", "c2"),
+        ],
+      }),
+      start(day1("11:00"), "Einzel M", {
+        home_category_id: "c2",
+        slots: [],
+      }),
+      start(day2("10:00"), "Finale", {
+        final_id: "f1",
+        slots: [act("d1", "c1")],
+      }),
+    ]);
+    assert.deepEqual(blocks[0].categoryIds, ["c1", "c2"]);
+    // The emptied home block is dropped; a final takes the acts of a skipped
+    // heat, it runs the final.
+    assert.equal(blocks.length, 2);
+    assert.deepEqual(blocks[1].categoryIds, []);
+    const positions = (category) =>
+      sessionPositions(
+        { id: "u", kind: "heat" },
+        { categories: [{ id: category }] },
+        blocks,
+      );
+    assert.deepEqual(positions("c1"), [0]);
+    assert.deepEqual(positions("c2"), [0]);
   });
 
   test("drops a skipped Vorlauf and an empty start block", () => {
@@ -151,20 +186,20 @@ const plan = () =>
   planBlocks([
     start(day1("10:15"), "Einzel W Expert 1", {
       home_category_id: "c1",
-      slots: [act("a1")],
+      slots: [act("a1", "c1")],
     }),
     start(day1("10:45"), "Einzel W Expert 2", {
       home_category_id: "c2",
-      slots: [act("a2")],
+      slots: [act("a2", "c2")],
     }),
     custom(day1("11:30"), "Mittagspause"),
     start(day1("12:00"), "Paar", {
       home_category_id: "c3",
-      slots: [act("a3")],
+      slots: [act("a3", "c3")],
     }),
     start(day1("12:30"), "Gruppe", {
       home_category_id: "c4",
-      slots: [act("a4")],
+      slots: [act("a4", "c4")],
     }),
     start(day2("10:00"), "Finale EW", {
       final_id: "f1",

@@ -793,6 +793,97 @@ async fn acts_of_several_categories_run_in_any_order() {
     );
 }
 
+/// A double jury (#476): acts of two heats alternate in one block, A1, B1,
+/// A2, B2, with A in EWU11 (heat JE EW) and B in EWU17 (heat E EW).
+#[tokio::test]
+async fn acts_of_two_heats_interleave_in_one_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let a1 = single(&app, &owner, club_id, "Anna", false, "2018").await;
+    let a2 = single(&app, &owner, club_id, "Berta", false, "2018").await;
+    let b1 = single(&app, &owner, club_id, "Bernd", false, "2011").await;
+    let b2 = single(&app, &owner, club_id, "Bodo", false, "2011").await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            category_entry("EWU11", Some(START)),
+            category_entry("EWU17", None),
+        ],
+    )
+    .await;
+    let blocks = ids(&list_timeplan(&app).await);
+    let order = [a1, b1, a2, b2];
+    let response = set_order(&app, &admin, blocks[0], order.map(act).to_vec()).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    let block = &items[0]["timeplan_entry"]["Acts"];
+    assert_eq!(
+        slot_names(&items[0]),
+        order.map(|id| id.to_string()).to_vec()
+    );
+    assert_eq!(block["categories"], json!(["EWU11", "EWU17"]));
+    // One warm-up for the block, none for the emptied home block of EWU17.
+    assert!(block["warmup_seconds"].as_i64().unwrap() > 0);
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 0);
+    assert_eq!(items[1]["planned_duration"], 0);
+
+    // Every act keeps its category and takes its category's durations.
+    let acts: Vec<Value> = (0..4).map(|i| slot(&items[0], i)).collect();
+    let categories: Vec<&str> = acts
+        .iter()
+        .map(|a| a["category"].as_str().unwrap())
+        .collect();
+    assert_eq!(categories, ["EWU11", "EWU17", "EWU11", "EWU17"]);
+    assert_ne!(acts[0]["category_id"], acts[1]["category_id"]);
+    let own_time = |a: &Value| {
+        a["act_duration_seconds"].as_i64().unwrap() + a["judge_duration_seconds"].as_i64().unwrap()
+    };
+    assert_ne!(own_time(&acts[0]), own_time(&acts[1]));
+    let gaps: Vec<i64> = acts.windows(2).map(|w| planned_gap(&w[0], &w[1])).collect();
+    assert_eq!(
+        gaps,
+        [own_time(&acts[0]), own_time(&acts[1]), own_time(&acts[2])]
+    );
+    assert_eq!(
+        items[0]["planned_duration"].as_i64().unwrap(),
+        block["warmup_seconds"].as_i64().unwrap() + acts.iter().map(own_time).sum::<i64>()
+    );
+
+    // Weiter / Zurück walk the acts in the interleaved order.
+    let started = async || -> Vec<String> {
+        let items = predicted_items(&app).await;
+        block_acts(&items[0])
+            .iter()
+            .map(|a| a["status"].as_str().unwrap().to_string())
+            .collect()
+    };
+    step_ok(&app, &admin, "timeplan_forward").await;
+    step_ok(&app, &admin, "timeplan_forward").await;
+    assert_eq!(
+        started().await,
+        ["Started", "Planned", "Planned", "Planned"]
+    );
+    step_ok(&app, &admin, "timeplan_forward").await;
+    step_ok(&app, &admin, "timeplan_forward").await;
+    assert_eq!(started().await, ["Ended", "Started", "Planned", "Planned"]);
+    step_ok(&app, &admin, "timeplan_backward").await;
+    assert_eq!(started().await, ["Ended", "Planned", "Planned", "Planned"]);
+
+    // An act the order leaves out goes back to its home block.
+    let response = set_order(&app, &admin, blocks[0], vec![act(a1), act(b1), act(a2)]).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let items = predicted_items(&app).await;
+    assert_eq!(
+        slot_names(&items[0]),
+        [a1, b1, a2].map(|id| id.to_string()).to_vec()
+    );
+    assert_eq!(slot_names(&items[1]), [b2.to_string()]);
+}
+
 #[tokio::test]
 async fn breaks_in_a_block_shift_the_acts_after_them() {
     let db = common::in_memory_migrated().await;
