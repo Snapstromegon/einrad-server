@@ -19,11 +19,11 @@ use uuid::Uuid;
 
 use crate::reloadable_sqlite::ReloadableSqlite;
 
-/// Integrated loudness of the copies.
+/// Integrated loudness target of the normalized copies.
 pub const TARGET_LUFS: f64 = -14.0;
 /// Maximum true peak of the copies.
 const TARGET_TRUE_PEAK: f64 = -1.0;
-const TARGET_LRA: f64 = 11.0;
+const TARGET_LRA: f64 = 5.0;
 
 /// ffmpeg is CPU-heavy; one job at a time keeps the server responsive.
 static JOBS: Semaphore = Semaphore::const_new(1);
@@ -311,8 +311,8 @@ async fn scan_duration_ms(source: &Path) -> Result<i64, String> {
 }
 
 /// Runs the two `loudnorm` passes: the first measures (and times) the
-/// original, the second applies a linear gain where possible, so the music
-/// isn't compressed. Returns the length of the original in milliseconds.
+/// original, the second dynamically adjusts its loudness range. Returns the
+/// length of the original in milliseconds.
 pub async fn normalize(source: &Path, target: &Path) -> Result<i64, NormalizeError> {
     let filter = format!("loudnorm=I={TARGET_LUFS}:TP={TARGET_TRUE_PEAK}:LRA={TARGET_LRA}");
     let output = ffmpeg()
@@ -361,7 +361,7 @@ pub async fn normalize(source: &Path, target: &Path) -> Result<i64, NormalizeErr
         .args([
             "-af",
             &format!(
-                "{filter}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=true",
+                "{filter}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=false",
                 measured.input_i,
                 measured.input_tp,
                 measured.input_lra,
@@ -443,6 +443,75 @@ mod tests {
             .trim()
             .parse()
             .unwrap()
+    }
+
+    async fn loudness_range(file: &Path) -> f64 {
+        let output = ffmpeg()
+            .arg("-i")
+            .arg(file)
+            .args([
+                "-af",
+                &format!("loudnorm=I={TARGET_LUFS}:TP={TARGET_TRUE_PEAK}:LRA={TARGET_LRA}:print_format=json"),
+                "-f",
+                "null",
+                "-",
+            ])
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let start = stderr.rfind('{').unwrap();
+        let end = stderr[start..].find('}').unwrap() + start;
+        serde_json::from_str::<Measurement>(&stderr[start..=end])
+            .unwrap()
+            .input_lra
+            .parse()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn normalizing_a_medley_reduces_its_loudness_range() {
+        if !has_ffmpeg() {
+            eprintln!("Skipped: ffmpeg is not installed");
+            return;
+        }
+        let dir = TempDir::new();
+        let source = dir.0.join("medley.mp3");
+        let status = ffmpeg()
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=5",
+                "-filter_complex",
+                "[0:a]volume=1[a0];[1:a]volume=0.1[a1];[2:a]volume=0.01[a2];[a0][a1][a2]concat=n=3:v=0:a=1[out]",
+                "-map",
+                "[out]",
+            ])
+            .args(["-codec:a", "libmp3lame", "-b:a", "192k"])
+            .arg(&source)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+
+        let before = loudness_range(&source).await;
+        normalize(&source, &dir.0.join("normalized.mp3"))
+            .await
+            .unwrap();
+        let after = loudness_range(&dir.0.join("normalized.mp3")).await;
+
+        assert!(before > 10.0, "{before}");
+        assert!(after < before - 5.0, "before: {before}, after: {after}");
     }
 
     fn has_ffmpeg() -> bool {
