@@ -151,6 +151,13 @@ export default class CupClubActRiders extends LitElement {
         margin: 0.5rem 0 0;
       }
 
+      .group_info_replacement {
+        font-size: 0.875rem;
+        color: var(--color-text-muted);
+        margin-bottom: 0.375rem;
+        font-style: italic;
+      }
+
       @media (max-width: 720px) {
         input[type="text"],
         cup-rider-picker {
@@ -205,11 +212,13 @@ export default class CupClubActRiders extends LitElement {
     } else {
       slots = html`<span class="muted">Lädt…</span>`;
     }
-    return html`<div class=${classMap({ slots: true, busy: this.busy })}>
-        ${slots}
-      </div>
-      ${note}
-      ${this.renderMessage("error", this.error)}
+    return html` ${this.group
+        ? html`<span class="group_info_replacement"
+            ><i>(Ersatzfahrer mit <b>E</b> markieren)</i></span
+          >`
+        : nothing}
+      <div class=${classMap({ slots: true, busy: this.busy })}>${slots}</div>
+      ${note} ${this.renderMessage("error", this.error)}
       ${this.renderMessage("warn", this.warning)}`;
   }
 
@@ -235,7 +244,8 @@ export default class CupClubActRiders extends LitElement {
     const { regular } = riderCounts(group.members);
     if (regular < MIN_GROUP_SIZE) {
       return html`<p class="note error">
-        Unvollständig: mindestens ${MIN_GROUP_SIZE} FahrerInnen (ohne Ersatz) nötig.
+        Unvollständig: mindestens ${MIN_GROUP_SIZE} FahrerInnen (ohne Ersatz)
+        nötig.
       </p>`;
     }
     if (group.conflict) {
@@ -334,23 +344,25 @@ export default class CupClubActRiders extends LitElement {
           (e: Event) => this.renamePendingPartner(rider, e)
         }
       />
-      ${
-        this.canRegister && partners.length
-          ? html`<cup-rider-picker
-              class="add"
-              label=${this.admin ? "Partner verbinden" : "Stattdessen mit eigener FahrerIn paaren"}
-              placeholder=${this.admin ? "Partner verbinden…" : "Oder eigene FahrerIn…"}
-              .options=${riderOptions(this.data, partners, (r) =>
-                r.partner_name ? `– nennt ${r.partner_name}` : "",
-              )}
-              @change=${
-                // eslint-disable-next-line lit/no-template-arrow
-                (e: CustomEvent<{ value: string }>) =>
-                  this.pairPending(rider, e.detail.value)
-              }
-            ></cup-rider-picker>`
-          : nothing
-      }`;
+      ${this.canRegister && partners.length
+        ? html`<cup-rider-picker
+            class="add"
+            label=${this.admin
+              ? "Partner verbinden"
+              : "Stattdessen mit eigener FahrerIn paaren"}
+            placeholder=${this.admin
+              ? "Partner verbinden…"
+              : "Oder eigene FahrerIn…"}
+            .options=${riderOptions(this.data, partners, (r) =>
+              r.partner_name ? `– nennt ${r.partner_name}` : "",
+            )}
+            @change=${
+              // eslint-disable-next-line lit/no-template-arrow
+              (e: CustomEvent<{ value: string }>) =>
+                this.pairPending(rider, e.detail.value)
+            }
+          ></cup-rider-picker>`
+        : nothing}`;
   }
 
   renderGroupSlots(group: ClubGroup) {
@@ -381,15 +393,15 @@ export default class CupClubActRiders extends LitElement {
         })}
         title=${conflict ? `Auch in „${conflict}“` : ""}
       >
-        ${name}${own ? nothing : html` <span class="muted">(${m.club_name})</span>`}
+        ${name}${own
+          ? nothing
+          : html` <span class="muted">(${m.club_name})</span>`}
         <button
           class="repl"
           aria-pressed=${m.is_replacement ? "true" : "false"}
-          title=${
-            m.is_replacement
-              ? "Ersatzfahrer – klicken für regulär"
-              : "Als Ersatzfahrer markieren"
-          }
+          title=${m.is_replacement
+            ? "Ersatzfahrer – klicken für regulär"
+            : "Als Ersatzfahrer markieren"}
           aria-label="${name} als Ersatz"
           ?disabled=${!this.canRegister}
           @click=${
@@ -400,49 +412,43 @@ export default class CupClubActRiders extends LitElement {
         >
           E
         </button>
-        ${
-          this.canRegister
-            ? html`<button
-                class="icon-btn danger"
-                title="Entfernen"
-                aria-label="${name} aus ${group.group_name} entfernen"
-                @click=${
-                  // eslint-disable-next-line lit/no-template-arrow
-                  () => this.setMember(group, m.rider_id, m.club_id, null)
-                }
-              >
-                close
-              </button>`
-            : nothing
-        }
+        ${this.canRegister
+          ? html`<button
+              class="icon-btn danger"
+              title="Entfernen"
+              aria-label="${name} aus ${group.group_name} entfernen"
+              @click=${
+                // eslint-disable-next-line lit/no-template-arrow
+                () => this.setMember(group, m.rider_id, m.club_id, null)
+              }
+            >
+              close
+            </button>`
+          : nothing}
       </span>`;
     });
     const candidates = this.riders.filter(
       (r) => !group.members.some((m) => m.rider_id === r.id),
     );
-    return html`${
-      members.length
-        ? members
-        : html`<span class="muted">Noch keine FahrerInnen.</span>`
-    }
-    ${
-      this.canRegister && candidates.length
-        ? html`<cup-rider-picker
-            class="add"
-            label="FahrerIn zu ${group.group_name} hinzufügen"
-            placeholder="+ FahrerIn hinzufügen…"
-            .options=${riderOptions(this.data, candidates, (r) => {
-              const other = elsewhere.get(r.id);
-              return other ? `– schon in „${other}“` : "";
-            })}
-            @change=${
-              // eslint-disable-next-line lit/no-template-arrow
-              (e: CustomEvent<{ value: string }>) =>
-                this.addMember(group, e.detail.value)
-            }
-          ></cup-rider-picker>`
-        : nothing
-    }`;
+    return html`${members.length
+      ? members
+      : html`<span class="muted">Noch keine FahrerInnen.</span>`}
+    ${this.canRegister && candidates.length
+      ? html`<cup-rider-picker
+          class="add"
+          label="FahrerIn zu ${group.group_name} hinzufügen"
+          placeholder="+ FahrerIn hinzufügen…"
+          .options=${riderOptions(this.data, candidates, (r) => {
+            const other = elsewhere.get(r.id);
+            return other ? `– schon in „${other}“` : "";
+          })}
+          @change=${
+            // eslint-disable-next-line lit/no-template-arrow
+            (e: CustomEvent<{ value: string }>) =>
+              this.addMember(group, e.detail.value)
+          }
+        ></cup-rider-picker>`
+      : nothing}`;
   }
 
   // --- Changes ---------------------------------------------------------
