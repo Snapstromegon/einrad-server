@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "88c2645e125ab4c16fe7e949b3b66f73656a02782e4b4605bcbf3472a99e8207",
+      "hash": "dbcfc4e06c6fb94234f4db855acafcc0b2ecb8c4374608bdfc801ca1d83708e5",
       "sources": [
         "../openapi.json"
       ]
@@ -558,8 +558,8 @@
       "output": "d64f340c840d60838b0ed6a014141103a97809906986f50406909409a2e467f3"
     },
     "src/ts/gen/clients/requestPairingCode.ts": {
-      "source": "29a115efec2a2c0828895d64d8aa982a559da3da63c4f8217376f7566cffb18c",
-      "output": "0d0e4a923e5641d363ed554f7c609ab9dca29f30f9b5c040393b8af03d53a0d6"
+      "source": "db6d5568c3c0003e4eb643f600a87e32d00df3c065d051369c5d986e8e3aff7d",
+      "output": "6c670a03f03dd71f571ccf859cb312233a528beb6c48530be24802d023da8672"
     },
     "src/ts/gen/clients/requestPasswordReset.ts": {
       "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",

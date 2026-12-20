@@ -158,7 +158,7 @@ async fn a_board_pairs_with_a_code_a_user_confirms() {
     assert_eq!(paired.body, json!({ "state": "paired" }));
     let device = set_cookie(&paired, "display").unwrap();
     assert!(device.contains("HttpOnly"), "{device}");
-    // The pairing cookie is cleared; the code is gone; only a hash is stored.
+    // The pairing cookie is cleared; the code is gone; the display's token is the cookie's value.
     assert!(
         set_cookie(&paired, "display_pairing")
             .unwrap()
@@ -171,16 +171,11 @@ async fn a_board_pairs_with_a_code_a_user_confirms() {
     assert_eq!(codes, 0);
     let token = pair(&device);
     let token = token.split_once('=').unwrap().1;
-    let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM displays")
+    let stored: String = sqlx::query_scalar("SELECT token FROM displays")
         .fetch_one(&app.db)
         .await
         .unwrap();
-    assert_eq!(stored.len(), 32);
-    assert!(
-        !stored
-            .windows(token.len().min(32))
-            .any(|w| w == token.as_bytes())
-    );
+    assert_eq!(stored, token);
 
     // The same pairing cookie claims nothing twice.
     assert_eq!(poll(&app, &pairing).await.body["state"], "unpaired");

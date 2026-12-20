@@ -1,9 +1,8 @@
 //! Paired displays (#591): venue screens that show the info board without a
 //! login. A board gets a pairing code, a user with `ControlMusic` confirms it,
 //! and the board's next poll turns it into a device token in an HttpOnly
-//! cookie. Only SHA-256 hashes of the secrets are stored.
+//! cookie. Both secrets are random and stored as they are.
 
-use sha2::{Digest, Sha256};
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 /// The board's pairing secret, until the code is claimed.
@@ -41,12 +40,6 @@ pub fn valid_until(end_date: Date, offset: UtcOffset) -> OffsetDateTime {
         .saturating_add(Duration::days(1))
         .midnight()
         .assume_offset(offset)
-}
-
-/// The hash stored for a device token or pairing secret.
-#[must_use]
-pub fn hash_secret(secret: &str) -> Vec<u8> {
-    Sha256::digest(secret.as_bytes()).to_vec()
 }
 
 /// A new random device token or pairing secret (256 bits, hex).
@@ -98,11 +91,9 @@ mod tests {
     }
 
     #[test]
-    fn secrets_hash_to_32_stable_bytes_and_differ() {
-        assert_eq!(hash_secret("a").len(), 32);
-        assert_eq!(hash_secret("a"), hash_secret("a"));
-        assert_ne!(hash_secret("a"), hash_secret("b"));
+    fn secrets_are_64_hex_digits_and_differ() {
         assert_eq!(random_secret().len(), 64);
+        assert!(random_secret().bytes().all(|b| b.is_ascii_hexdigit()));
         assert_ne!(random_secret(), random_secret());
     }
 

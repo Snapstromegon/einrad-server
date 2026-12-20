@@ -39,7 +39,7 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for PairedDisplay {
         let Some(token) = cookies.get(DEVICE_COOKIE) else {
             return Ok(None);
         };
-        let token_hash = displays::hash_secret(token.value_trimmed());
+        let token = token.value_trimmed();
         let db = parts.extensions.get::<ReloadableSqlite>().unwrap();
         let row = sqlx::query!(
             r#"
@@ -48,9 +48,9 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for PairedDisplay {
                 (SELECT end_date FROM competition ORDER BY start_date DESC LIMIT 1)
                     as "end_date?: Date"
             FROM displays
-            WHERE token_hash = ? AND revoked_at IS NULL
+            WHERE token = ? AND revoked_at IS NULL
             "#,
-            token_hash,
+            token,
         )
         .fetch_optional(&db.get().await.clone())
         .await

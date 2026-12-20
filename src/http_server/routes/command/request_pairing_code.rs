@@ -29,7 +29,7 @@ pub struct PairingCode {
 /// A board that is not paired asks for a pairing code (#591). Public.
 ///
 /// The pairing secret goes to the board only as an HttpOnly cookie; the
-/// database keeps its hash. Codes that ran out are deleted here.
+/// database keeps it as it is. Codes that ran out are deleted here.
 #[utoipa::path(
     post,
     tags=["command", "display"],
@@ -57,15 +57,14 @@ pub async fn request_pairing_code(
     .await?;
 
     let secret = displays::random_secret();
-    let claim_hash = displays::hash_secret(&secret);
     for _ in 0..PIN_ATTEMPTS {
         let id = PairingCodeId::new();
         let pin = displays::random_pin();
         let inserted = sqlx::query!(
-            "INSERT INTO display_pairing_codes (id, pin, claim_hash, expires_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO display_pairing_codes (id, pin, pairing_secret, expires_at) VALUES (?, ?, ?, ?)",
             id,
             pin,
-            claim_hash,
+            secret,
             expires_at,
         )
         .execute(&db)

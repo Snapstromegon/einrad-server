@@ -181,3 +181,55 @@ async fn the_download_worker_logs_neither_share_tokens_nor_passwords() {
     assert!(!logs.contains("geheim-video-pw"), "{logs}");
     assert!(!logs.contains("Token123"), "{logs}");
 }
+
+#[tokio::test]
+async fn the_pairing_secret_and_the_device_token_do_not_reach_the_logs() {
+    let captured = Captured::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(captured.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let user = app
+        .create_user_with_roles("Max Müller", &["music_control"])
+        .await;
+    let user = app.cookie_for(user);
+
+    let cookie_of = |response: &common::TestResponse, name: &str| {
+        response
+            .headers
+            .get_all(axum::http::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| v.starts_with(&format!("{name}=")))
+            .map(|v| v.split(';').next().unwrap().to_owned())
+            .unwrap()
+    };
+    let code = app
+        .post("/api/command/request_pairing_code", json!({}), None)
+        .await;
+    let pairing = cookie_of(&code, "display_pairing");
+    app.post(
+        "/api/command/pair_display",
+        json!({ "pin": code.body["pin"], "name": "Eingang" }),
+        Some(&user),
+    )
+    .await;
+    let paired = app
+        .post("/api/command/poll_display", json!({}), Some(&pairing))
+        .await;
+    let device = cookie_of(&paired, "display");
+    app.post("/api/command/poll_display", json!({}), Some(&device))
+        .await;
+    app.get("/api/query/list_sponsors", Some(&device)).await;
+
+    let logs = captured.text();
+    for secret in [&pairing, &device] {
+        let value = secret.split_once('=').unwrap().1;
+        assert!(!logs.contains(value), "a display secret leaked into logs");
+    }
+}

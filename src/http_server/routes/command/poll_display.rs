@@ -75,7 +75,7 @@ pub async fn poll_display(
     let Some(secret) = cookies.get(PAIRING_COOKIE) else {
         return Ok((cookies, Json(DisplayStatus::Unpaired)));
     };
-    let claim_hash = displays::hash_secret(secret.value_trimmed());
+    let secret = secret.value_trimmed();
 
     // One transaction: the confirmed code becomes a display exactly once,
     // even if several instances or polls claim it at the same time.
@@ -83,13 +83,13 @@ pub async fn poll_display(
     let claimed = sqlx::query!(
         r#"
         DELETE FROM display_pairing_codes
-        WHERE claim_hash = ? AND confirmed_at IS NOT NULL AND expires_at > ?
+        WHERE pairing_secret = ? AND confirmed_at IS NOT NULL AND expires_at > ?
         RETURNING
             name as "name!",
             confirmed_by as "confirmed_by: UserId",
             confirmed_at as "confirmed_at!: OffsetDateTime"
         "#,
-        claim_hash,
+        secret,
         now,
     )
     .fetch_optional(&mut *tx)
@@ -102,12 +102,11 @@ pub async fn poll_display(
         };
         let id = DisplayId::new();
         let token = displays::random_secret();
-        let token_hash = displays::hash_secret(&token);
         sqlx::query!(
-            "INSERT INTO displays (id, name, token_hash, paired_at, paired_by) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO displays (id, name, token, paired_at, paired_by) VALUES (?, ?, ?, ?, ?)",
             id,
             code.name,
-            token_hash,
+            token,
             code.confirmed_at,
             code.confirmed_by,
         )
@@ -125,9 +124,9 @@ pub async fn poll_display(
     let pending = sqlx::query!(
         r#"
         SELECT pin, expires_at as "expires_at: OffsetDateTime"
-        FROM display_pairing_codes WHERE claim_hash = ? AND expires_at > ?
+        FROM display_pairing_codes WHERE pairing_secret = ? AND expires_at > ?
         "#,
-        claim_hash,
+        secret,
         now,
     )
     .fetch_optional(&db)
