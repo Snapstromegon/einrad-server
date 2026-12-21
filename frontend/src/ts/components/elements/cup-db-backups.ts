@@ -207,8 +207,8 @@ export class CupDbBackups extends LitElement {
         ?disabled=${this.busy}
         @click=${this.onRenormalizeAllSongs}
       >
-        <span class="material-icon">graphic_eq</span>
-        Lautstärke aller Songs angleichen
+        <span class="material-icon">music_history</span>
+        Lautstärke aller Songs neu angleichen
       </button>
       <span class="spacer"></span>
       <button
@@ -593,7 +593,7 @@ export class CupDbBackups extends LitElement {
       : "";
     if (
       !confirm(
-        `${warning}Die Lautstärke aller Songs mit vorhandener Originaldatei angleichen? Songs ohne Originaldatei werden übersprungen.`,
+        `${warning}Die Lautstärke aller Songs mit vorhandener Originaldatei neu angleichen? Songs ohne Originaldatei werden übersprungen.`,
       )
     ) {
       this.busy = false;

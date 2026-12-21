@@ -246,6 +246,10 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 13em;
       }
 
+      col.w-original {
+        width: 7em;
+      }
+
       col.w-checked {
         width: 5em;
       }
@@ -965,6 +969,7 @@ export default class CupViewAdminActsOverview extends LitElement {
           <col class="w-clubs" />
           <col class="w-age" />
           <col class="w-music" />
+          <col class="w-original" />
           <col class="w-checked" />
           <col class="w-ci" />
         </colgroup>
@@ -977,6 +982,7 @@ export default class CupViewAdminActsOverview extends LitElement {
             <th>Verein(e)</th>
             <th class="num" title="Alter der Ältesten">Alter</th>
             <th class="c">Musik</th>
+            <th class="c">Original Musik</th>
             <th class="c">geprüft</th>
             <th class="c" title="Eingecheckt">CI</th>
           </tr>
@@ -1011,7 +1017,7 @@ export default class CupViewAdminActsOverview extends LitElement {
 
     return html`<tbody>
       <tr class="group-head">
-        <th colspan="9">
+        <th colspan="10">
           <div class="cat-head">
             <button
               class="cat-toggle"
@@ -1153,6 +1159,7 @@ export default class CupViewAdminActsOverview extends LitElement {
             <col class="w-clubs" />
             <col class="w-age" />
             <col class="w-music" />
+          <col class="w-original" />
             <col class="w-checked" />
             <col class="w-ci" />
           </colgroup>
@@ -1165,6 +1172,7 @@ export default class CupViewAdminActsOverview extends LitElement {
               <th>Verein(e)</th>
               <th class="num" title="Alter der Ältesten">Alter</th>
               <th class="c">Musik</th>
+            <th class="c">Original Musik</th>
               <th class="c">geprüft</th>
               <th class="c" title="Eingecheckt">CI</th>
             </tr>
@@ -1200,7 +1208,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     </details>`;
   }
 
-  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · geprüft · CI */
+  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · CI */
   private renderActCells(act: Act) {
     const clubs = actClubNames(act).join(", ");
     const file = songFileForAct(act);
@@ -1246,46 +1254,46 @@ export default class CupViewAdminActsOverview extends LitElement {
                             ? nothing
                             : html`<button
                           class="icon-btn"
-                          title="Lautstärke angleichen"
-                          aria-label="Lautstärke angleichen"
+                          title="Lautstärke neu angleichen"
+                          aria-label="Lautstärke neu angleichen"
                           data-id=${act.id}
                           ?disabled=${act.normalization_status === "pending"}
                           @click=${this.onRenormalizeClick}
-                          >refresh</button
+                          >music_history</button
                         >`
                         }
-                        <a
-                          class="icon-btn"
-                          href=${songDownloadUrl(act.id)}
-                          download
-                          title="Original herunterladen: ${act.song_file_name ?? act.song_file}"
-                          aria-label="Original herunterladen"
-                          >download</a
-                        >
                       `
-                    : nothing
-                }
-                ${
-                  can(this.user, "check_songs") &&
-                  act.normalization_status === "done"
-                    ? html`<label
-                      class="inline small"
-                      title="Originaldatei statt der angeglichenen Version abspielen"
-                    >
-                      <input
-                        type="checkbox"
-                        aria-label="Original abspielen"
-                        .checked=${act.use_original_song}
-                        data-id=${act.id}
-                        @change=${this.onOriginalSongChange}
-                      />Original</label
-                    >`
                     : nothing
                 }${this.renderSongProblem(act)}${songDurationChip(act, this.categories)}`
             : act.act_format === "video"
               ? html`<span class="muted" title="Video-Kür: keine Musik nötig">–</span>`
               : html`<span class="chip bad">fehlt</span>`
         }${this.renderVideo(act)}
+      </td>
+      <td class="c">
+        ${
+          hasMusic(act) && can(this.user, "check_songs")
+            ? html`<a
+                  class="icon-btn"
+                  href=${songDownloadUrl(act.id)}
+                  download
+                  title="Original herunterladen: ${act.song_file_name ?? act.song_file}"
+                  aria-label="Original herunterladen"
+                  >download</a
+                >${
+                  act.normalization_status === "done"
+                    ? html`<input
+                        type="checkbox"
+                        title="Originaldatei statt der angeglichenen Version abspielen"
+                        aria-label="Original abspielen"
+                        .checked=${act.use_original_song}
+                        data-id=${act.id}
+                        @change=${this.onOriginalSongChange}
+                      />`
+                    : nothing
+                }`
+            : nothing
+        }
       </td>
       <td class="c">
         ${
