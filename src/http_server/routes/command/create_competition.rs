@@ -149,6 +149,8 @@ pub async fn create_competition(
             secondary_color: Branding::Keep,
             trophy_places: 3,
             trophy_winners_get_medal: false,
+            replacements_get_medal: true,
+            finals_get_certificates: true,
         },
         categories: vec![],
         heats: vec![],

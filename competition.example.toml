@@ -44,6 +44,11 @@ max_fee_per_rider = 45
 # trophy_places = 3
 # Optional: whether final riders with a trophy also get a medal.
 # trophy_winners_get_medal = false
+# Optional: whether replacement riders get a medal like the others.
+# replacements_get_medal = true
+# Optional: whether the riders of the single and pair finals get a
+# certificate besides their categories' ones.
+# finals_get_certificates = true
 # Optional, shown to clubs on their page.
 venue = "Sporthalle Musterstadt, Musterstraße 1, 12345 Musterstadt"
 contact_email = "info@example.org"
