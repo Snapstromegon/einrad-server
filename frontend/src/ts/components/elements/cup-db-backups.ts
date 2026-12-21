@@ -583,14 +583,22 @@ export class CupDbBackups extends LitElement {
   }
 
   private async onRenormalizeAllSongs() {
+    this.busy = true;
+    // A running timeplan entry is what the live views call "live".
+    const live = await unwrap(client.predictTimeplan())
+      .then((timeplan) => timeplan.items.some((i) => i.status === "Started"))
+      .catch(() => false);
+    const warning = live
+      ? "ACHTUNG: Der Wettkampf läuft gerade. Die angeglichenen Kopien stehen erst nach dem Abgleich bereit, bis dahin wird das Original gespielt. "
+      : "";
     if (
       !confirm(
-        "Die Lautstärke aller Songs mit vorhandener Originaldatei angleichen? Songs ohne Originaldatei werden übersprungen.",
+        `${warning}Die Lautstärke aller Songs mit vorhandener Originaldatei angleichen? Songs ohne Originaldatei werden übersprungen.`,
       )
     ) {
+      this.busy = false;
       return;
     }
-    this.busy = true;
     this.error = null;
     this.notice = null;
     try {

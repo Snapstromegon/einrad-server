@@ -1241,7 +1241,10 @@ export default class CupViewAdminActsOverview extends LitElement {
                 ${
                   can(this.user, "check_songs")
                     ? html`
-                        <button
+                        ${
+                          act.normalization_status === "invalid"
+                            ? nothing
+                            : html`<button
                           class="icon-btn"
                           title="Lautstärke angleichen"
                           aria-label="Lautstärke angleichen"
@@ -1249,7 +1252,8 @@ export default class CupViewAdminActsOverview extends LitElement {
                           ?disabled=${act.normalization_status === "pending"}
                           @click=${this.onRenormalizeClick}
                           >refresh</button
-                        >
+                        >`
+                        }
                         <a
                           class="icon-btn"
                           href=${songDownloadUrl(act.id)}
@@ -1262,7 +1266,8 @@ export default class CupViewAdminActsOverview extends LitElement {
                     : nothing
                 }
                 ${
-                  can(this.user, "check_songs")
+                  can(this.user, "check_songs") &&
+                  act.normalization_status === "done"
                     ? html`<label
                       class="inline small"
                       title="Originaldatei statt der angeglichenen Version abspielen"
