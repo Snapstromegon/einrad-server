@@ -208,7 +208,7 @@ export class CupDbBackups extends LitElement {
         @click=${this.onRenormalizeAllSongs}
       >
         <span class="material-icon">graphic_eq</span>
-        Alle Songs neu normalisieren
+        Lautstärke aller Songs angleichen
       </button>
       <span class="spacer"></span>
       <button
@@ -585,7 +585,7 @@ export class CupDbBackups extends LitElement {
   private async onRenormalizeAllSongs() {
     if (
       !confirm(
-        "Alle Songs mit vorhandener Originaldatei neu normalisieren? Fehlende Originale werden übersprungen.",
+        "Die Lautstärke aller Songs mit vorhandener Originaldatei angleichen? Songs ohne Originaldatei werden übersprungen.",
       )
     ) {
       return;
@@ -595,9 +595,12 @@ export class CupDbBackups extends LitElement {
     this.notice = null;
     try {
       const { queued_count } = await unwrap(client.renormalizeAllSongs());
-      this.notice = `${queued_count} ${queued_count === 1 ? "Song" : "Songs"} zur Neu-Normalisierung vorgemerkt. Fehlende Originale wurden übersprungen.`;
+      this.notice =
+        queued_count === 0
+          ? "Keine Songs mit vorhandener Originaldatei gefunden."
+          : `Der Lautstärkeabgleich für ${queued_count} ${queued_count === 1 ? "Song" : "Songs"} wurde gestartet. Songs ohne Originaldatei wurden übersprungen.`;
     } catch (e) {
-      this.error = `Songs konnten nicht neu normalisiert werden: ${errorMessage(e)}`;
+      this.error = `Der Lautstärkeabgleich konnte nicht gestartet werden: ${errorMessage(e)}`;
     } finally {
       this.busy = false;
     }

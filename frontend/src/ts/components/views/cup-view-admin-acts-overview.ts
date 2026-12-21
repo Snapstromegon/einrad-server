@@ -1243,8 +1243,8 @@ export default class CupViewAdminActsOverview extends LitElement {
                     ? html`
                         <button
                           class="icon-btn"
-                          title="Song neu normalisieren"
-                          aria-label="Song neu normalisieren"
+                          title="Lautstärke angleichen"
+                          aria-label="Lautstärke angleichen"
                           data-id=${act.id}
                           ?disabled=${act.normalization_status === "pending"}
                           @click=${this.onRenormalizeClick}
@@ -1265,7 +1265,7 @@ export default class CupViewAdminActsOverview extends LitElement {
                   can(this.user, "check_songs")
                     ? html`<label
                       class="inline small"
-                      title="Original statt normalisierter Kopie abspielen"
+                      title="Originaldatei statt der angeglichenen Version abspielen"
                     >
                       <input
                         type="checkbox"
@@ -1519,7 +1519,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       await unwrap(client.renormalizeSong({ body: { act_id: id } }));
     } catch (error) {
       this.updateAct(id, previous);
-      this.error = `Die Songdatei konnte nicht neu normalisiert werden: ${errorMessage(error)}`;
+      this.error = `Die Lautstärke des Songs konnte nicht angeglichen werden: ${errorMessage(error)}`;
     } finally {
       this.version++;
     }
