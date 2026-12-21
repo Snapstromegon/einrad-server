@@ -26,7 +26,7 @@ import {
   normalizationLabel,
   shuffledLiveFirst,
   songProblem,
-  songFile,
+  songFileForAct,
   songDownloadUrl,
   songUrl,
   videoViewUrl,
@@ -1203,9 +1203,11 @@ export default class CupViewAdminActsOverview extends LitElement {
   /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · geprüft · CI */
   private renderActCells(act: Act) {
     const clubs = actClubNames(act).join(", ");
+    const file = songFileForAct(act);
     const playing =
       this.playingId === act.id &&
       this.playingFile?.source === act.song_file &&
+      this.playingFile?.file === file &&
       !this.paused;
     const ci = this.checkInOf(act);
     return html`<td class="trunc" title=${act.name}>
@@ -1222,30 +1224,59 @@ export default class CupViewAdminActsOverview extends LitElement {
       <td class="c">
         ${
           hasMusic(act)
-            ? html`<button
-              class="icon-btn ${playing ? "playing" : ""}"
-              title="${playing ? "Pause" : "Abspielen"}: ${act.song_file_name ?? act.song_file}${
-                act.normalization_status
-                  ? ` (${normalizationLabel(act.normalization_status)})`
-                  : ""
-              }"
-              aria-label=${playing ? "Pause" : "Abspielen"}
-              data-id=${act.id}
-              @click=${this.onPlayClick}
-            >
-              ${playing ? "pause" : "play_arrow"}
-            </button>${
-              can(this.user, "check_songs")
-                ? html`<a
-                  class="icon-btn"
-                  href=${songDownloadUrl(act.id)}
-                  download
-                  title="Original herunterladen: ${act.song_file_name ?? act.song_file}"
-                  aria-label="Original herunterladen"
-                  >download</a
-                >`
-                : nothing
-            }${this.renderSongProblem(act)}${songDurationChip(act, this.categories)}`
+            ? html`
+                <button
+                  class="icon-btn ${playing ? "playing" : ""}"
+                  title="${playing ? "Pause" : "Abspielen"}: ${act.song_file_name ?? act.song_file}${
+                    act.normalization_status
+                      ? ` (${normalizationLabel(act.normalization_status)})`
+                      : ""
+                  }"
+                  aria-label=${playing ? "Pause" : "Abspielen"}
+                  data-id=${act.id}
+                  @click=${this.onPlayClick}
+                >
+                  ${playing ? "pause" : "play_arrow"}
+                </button>
+                ${
+                  can(this.user, "check_songs")
+                    ? html`
+                        <button
+                          class="icon-btn"
+                          title="Song neu normalisieren"
+                          aria-label="Song neu normalisieren"
+                          data-id=${act.id}
+                          ?disabled=${act.normalization_status === "pending"}
+                          @click=${this.onRenormalizeClick}
+                          >refresh</button
+                        >
+                        <a
+                          class="icon-btn"
+                          href=${songDownloadUrl(act.id)}
+                          download
+                          title="Original herunterladen: ${act.song_file_name ?? act.song_file}"
+                          aria-label="Original herunterladen"
+                          >download</a
+                        >
+                      `
+                    : nothing
+                }
+                ${
+                  can(this.user, "check_songs")
+                    ? html`<label
+                      class="inline small"
+                      title="Original statt normalisierter Kopie abspielen"
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label="Original abspielen"
+                        .checked=${act.use_original_song}
+                        data-id=${act.id}
+                        @change=${this.onOriginalSongChange}
+                      />Original</label
+                    >`
+                    : nothing
+                }${this.renderSongProblem(act)}${songDurationChip(act, this.categories)}`
             : act.act_format === "video"
               ? html`<span class="muted" title="Video-Kür: keine Musik nötig">–</span>`
               : html`<span class="chip bad">fehlt</span>`
@@ -1448,6 +1479,52 @@ export default class CupViewAdminActsOverview extends LitElement {
     }
   }
 
+  private async onOriginalSongChange(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const id = input.dataset.id!;
+    const use_original_song = input.checked;
+    this.updateAct(id, { use_original_song });
+    try {
+      await unwrap(
+        client.setOriginalSong({
+          body: { act_id: id, use_original_song },
+        }),
+      );
+    } catch (error) {
+      this.updateAct(id, { use_original_song: !use_original_song });
+      input.checked = !use_original_song;
+      this.error = `Die Songversion konnte nicht gespeichert werden: ${errorMessage(error)}`;
+    } finally {
+      this.version++;
+    }
+  }
+
+  private async onRenormalizeClick(e: Event) {
+    const id = (e.currentTarget as HTMLElement).dataset.id!;
+    const act = this.acts.find((candidate) => candidate.id === id);
+    if (!act || act.normalization_status === "pending") {
+      return;
+    }
+    const previous = {
+      normalization_status: act.normalization_status,
+      song_file_normalized: act.song_file_normalized,
+      song_duration_ms: act.song_duration_ms,
+    };
+    this.updateAct(id, {
+      normalization_status: "pending",
+      song_file_normalized: null,
+      song_duration_ms: null,
+    });
+    try {
+      await unwrap(client.renormalizeSong({ body: { act_id: id } }));
+    } catch (error) {
+      this.updateAct(id, previous);
+      this.error = `Die Songdatei konnte nicht neu normalisiert werden: ${errorMessage(error)}`;
+    } finally {
+      this.version++;
+    }
+  }
+
   /** Waives the act's fee, asking for the reason, or charges it again. */
   private async onWaiveClick(e: Event) {
     const act = this.acts.find(
@@ -1628,7 +1705,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (!act?.song_file || !audio) {
       return;
     }
-    const file = songFile(act) ?? act.song_file;
+    const file = songFileForAct(act) ?? act.song_file;
     if (this.playingId === id && this.playingFile?.file === file) {
       if (audio.paused) {
         this.play(audio);

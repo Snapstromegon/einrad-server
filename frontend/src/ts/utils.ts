@@ -519,6 +519,13 @@ export const songFile = (
   original = false,
 ) => (original ? act.song_file : (act.song_file_normalized ?? act.song_file));
 
+/** The song file selected for this act in the database. */
+export const songFileForAct = (act: {
+  song_file?: string | null;
+  song_file_normalized?: string | null;
+  use_original_song?: boolean;
+}) => songFile(act, act.use_original_song);
+
 /** Where a song file is downloaded from (the `get_song` query, logged in). */
 export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;

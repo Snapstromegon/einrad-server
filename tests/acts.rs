@@ -68,6 +68,224 @@ async fn get_act_returns_category_and_participants() {
     assert_eq!(act["participants"].as_array().unwrap().len(), 2);
 }
 
+#[tokio::test]
+async fn song_checker_can_persist_the_original_song_choice() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (owner, single, _) = club_with_acts(&app).await;
+    let checker_id = app
+        .create_user_with_roles("Checker", &["music_check"])
+        .await;
+    let checker = app.cookie_for(checker_id);
+    let body = json!({ "act_id": single, "use_original_song": true });
+
+    let forbidden = app
+        .post("/api/command/set_original_song", body.clone(), Some(&owner))
+        .await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+
+    let response = app
+        .post("/api/command/set_original_song", body, Some(&checker))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(
+        get_act_as(&app, Some(&checker), single).await["use_original_song"],
+        true
+    );
+    assert_eq!(
+        list_acts(&app)
+            .await
+            .into_iter()
+            .find(|act| act["id"] == single.to_string())
+            .unwrap()["use_original_song"],
+        true
+    );
+
+    let response = app
+        .post(
+            "/api/command/set_original_song",
+            json!({ "act_id": single, "use_original_song": false }),
+            Some(&checker),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        get_act_as(&app, Some(&checker), single).await["use_original_song"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn song_checker_can_renormalize_one_act_and_replace_its_old_copy() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db.clone()).await;
+    let (owner, single, pair) = club_with_acts(&app).await;
+    let checker_id = app
+        .create_user_with_roles("Checker", &["music_check"])
+        .await;
+    let checker = app.cookie_for(checker_id);
+    let uploaded = app.data_path().join("songs/uploaded");
+    let normalized = app.data_path().join("songs/normalized");
+    std::fs::create_dir_all(&uploaded).unwrap();
+    std::fs::create_dir_all(&normalized).unwrap();
+    std::fs::write(uploaded.join("source.mp3"), b"").unwrap();
+    std::fs::write(normalized.join("old.normalized.mp3"), b"old copy").unwrap();
+    std::fs::write(uploaded.join("other.mp3"), b"other").unwrap();
+    std::fs::write(normalized.join("other.normalized.mp3"), b"other copy").unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = 'source.mp3', song_file_name = 'source.mp3', \
+         song_file_normalized = 'old.normalized.mp3', normalization_status = 'done' \
+         WHERE id = ?",
+    )
+    .bind(single)
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = 'other.mp3', song_file_name = 'other.mp3', \
+         song_file_normalized = 'other.normalized.mp3', normalization_status = 'done' \
+         WHERE id = ?",
+    )
+    .bind(pair)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let forbidden = app
+        .post(
+            "/api/command/renormalize_song",
+            json!({ "act_id": single }),
+            Some(&owner),
+        )
+        .await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+
+    let response = app
+        .post(
+            "/api/command/renormalize_song",
+            json!({ "act_id": single }),
+            Some(&checker),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let queued_file: String =
+        sqlx::query_scalar("SELECT song_file_normalized FROM acts WHERE id = ?")
+            .bind(single)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_ne!(queued_file, "old.normalized.mp3");
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT normalization_status FROM acts WHERE id = ?")
+            .bind(single)
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        "pending"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT song_file_normalized FROM acts WHERE id = ?")
+            .bind(pair)
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        "other.normalized.mp3"
+    );
+
+    let mut status = "pending".to_string();
+    for _ in 0..100 {
+        status = sqlx::query_scalar("SELECT normalization_status FROM acts WHERE id = ?")
+            .bind(single)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        if status != "pending" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(matches!(status.as_str(), "done" | "failed" | "invalid"));
+    assert!(uploaded.join("source.mp3").exists());
+    assert!(!normalized.join("old.normalized.mp3").exists());
+    assert!(normalized.join("other.normalized.mp3").exists());
+}
+
+#[tokio::test]
+async fn admin_can_renormalize_all_available_songs_and_skip_missing_uploads() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db.clone()).await;
+    let (owner, single, pair) = club_with_acts(&app).await;
+    let admin = app.create_admin().await;
+    let uploaded = app.data_path().join("songs/uploaded");
+    let normalized = app.data_path().join("songs/normalized");
+    std::fs::create_dir_all(&uploaded).unwrap();
+    std::fs::create_dir_all(&normalized).unwrap();
+    std::fs::write(uploaded.join("source.mp3"), b"").unwrap();
+    std::fs::write(normalized.join("old.normalized.mp3"), b"old copy").unwrap();
+    std::fs::write(normalized.join("missing.normalized.mp3"), b"existing copy").unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = 'source.mp3', song_file_name = 'source.mp3', \
+         song_file_normalized = 'old.normalized.mp3', normalization_status = 'done' \
+         WHERE id = ?",
+    )
+    .bind(single)
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = 'missing.mp3', song_file_name = 'missing.mp3', \
+         song_file_normalized = 'missing.normalized.mp3', normalization_status = 'done' \
+         WHERE id = ?",
+    )
+    .bind(pair)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let forbidden = app
+        .post(
+            "/api/command/renormalize_all_songs",
+            json!({}),
+            Some(&owner),
+        )
+        .await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+
+    let response = app
+        .post(
+            "/api/command/renormalize_all_songs",
+            json!({}),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(response.body["queued_count"], 1);
+    let missing_status: String =
+        sqlx::query_scalar("SELECT normalization_status FROM acts WHERE id = ?")
+            .bind(pair)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(missing_status, "done");
+    assert!(normalized.join("missing.normalized.mp3").exists());
+
+    let mut status = "pending".to_string();
+    for _ in 0..100 {
+        status = sqlx::query_scalar("SELECT normalization_status FROM acts WHERE id = ?")
+            .bind(single)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        if status != "pending" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(matches!(status.as_str(), "done" | "failed" | "invalid"));
+    assert!(uploaded.join("source.mp3").exists());
+    assert!(!normalized.join("old.normalized.mp3").exists());
+}
+
 /// Category of the act of the given type the rider takes part in.
 async fn category_of(app: &TestApp, rider_id: RiderId, act_type: &str) -> Value {
     let act_id: ActId = sqlx::query_scalar(

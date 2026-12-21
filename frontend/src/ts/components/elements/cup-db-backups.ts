@@ -202,6 +202,14 @@ export class CupDbBackups extends LitElement {
         <span class="material-icon">music_note</span>
         Songs prüfen
       </button>
+      <button
+        class="btn small"
+        ?disabled=${this.busy}
+        @click=${this.onRenormalizeAllSongs}
+      >
+        <span class="material-icon">graphic_eq</span>
+        Alle Songs neu normalisieren
+      </button>
       <span class="spacer"></span>
       <button
         class="btn small"
@@ -569,6 +577,27 @@ export class CupDbBackups extends LitElement {
       this.missingSongs = await unwrap(client.listMissingSongs());
     } catch (e) {
       this.error = `Songs konnten nicht geprüft werden: ${errorMessage(e)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async onRenormalizeAllSongs() {
+    if (
+      !confirm(
+        "Alle Songs mit vorhandener Originaldatei neu normalisieren? Fehlende Originale werden übersprungen.",
+      )
+    ) {
+      return;
+    }
+    this.busy = true;
+    this.error = null;
+    this.notice = null;
+    try {
+      const { queued_count } = await unwrap(client.renormalizeAllSongs());
+      this.notice = `${queued_count} ${queued_count === 1 ? "Song" : "Songs"} zur Neu-Normalisierung vorgemerkt. Fehlende Originale wurden übersprungen.`;
+    } catch (e) {
+      this.error = `Songs konnten nicht neu normalisiert werden: ${errorMessage(e)}`;
     } finally {
       this.busy = false;
     }

@@ -71,6 +71,8 @@ mod remove_sponsor;
 mod rename_club;
 mod rename_club_group;
 mod rename_display;
+mod renormalize_all_songs;
+mod renormalize_song;
 mod reorder_sponsors;
 mod replace_act_rider;
 mod request_pair;
@@ -112,6 +114,7 @@ mod set_jury_deployments_override;
 mod set_jury_plan_published;
 mod set_jury_sessions;
 mod set_official_video_form_url;
+mod set_original_song;
 mod set_photo_hidden;
 mod set_single;
 mod set_song_checked;
@@ -192,6 +195,9 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(delete_booking::delete_booking))
         .routes(routes!(set_photo_hidden::set_photo_hidden))
         .routes(routes!(set_song_checked::set_song_checked))
+        .routes(routes!(set_original_song::set_original_song))
+        .routes(routes!(renormalize_song::renormalize_song))
+        .routes(routes!(renormalize_all_songs::renormalize_all_songs))
         .routes(routes!(set_user_roles::set_user_roles))
         .routes(routes!(
             set_official_video_form_url::set_official_video_form_url
