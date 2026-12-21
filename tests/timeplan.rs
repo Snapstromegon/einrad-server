@@ -762,15 +762,18 @@ async fn acts_of_several_categories_run_in_any_order() {
     assert!(slot_names(&items[2]).is_empty());
     assert_eq!(items[1]["planned_duration"], 0);
 
-    // Each act takes its own category's act and judging time.
+    // Each act takes its own category's act and judging time. EWU13 is in
+    // the heat JE EW, EMU17 and EMU13 have no heat: three juries judge while
+    // the others ride.
     let acts: Vec<Value> = (0..6).map(|i| slot(&items[0], i)).collect();
     assert_eq!(acts[1]["category"], "EMU17");
     assert_eq!(acts[1]["category_description"], "Einzel Männlich U17");
     assert_eq!(acts[1]["judge_duration_seconds"], 6 * 60);
     let gaps: Vec<i64> = acts.windows(2).map(|w| planned_gap(&w[0], &w[1])).collect();
-    assert_eq!(gaps, [7 * 60, 9 * 60, 7 * 60, 9 * 60, 7 * 60]);
-    // 10 min warm-up, then 2 × 7 + 2 × 9 + 2 × 7 minutes.
-    assert_eq!(items[0]["planned_duration"], (10 + 14 + 18 + 14) * 60);
+    assert_eq!(gaps, [3 * 60, 3 * 60, 6 * 60, 3 * 60, 3 * 60]);
+    // The block ends with the last judging: EWU13's final act ends at
+    // 10 + 21 min, its jury needs 4 more.
+    assert_eq!(items[0]["planned_duration"], (10 + 21 + 4) * 60);
 
     // The CSV lists each act with its own category, in the new order.
     let csv = app.get("/api/query/get_startlist_csv", None).await;
@@ -839,18 +842,25 @@ async fn acts_of_two_heats_interleave_in_one_block() {
         .collect();
     assert_eq!(categories, ["EWU11", "EWU17", "EWU11", "EWU17"]);
     assert_ne!(acts[0]["category_id"], acts[1]["category_id"]);
-    let own_time = |a: &Value| {
-        a["act_duration_seconds"].as_i64().unwrap() + a["judge_duration_seconds"].as_i64().unwrap()
-    };
-    assert_ne!(own_time(&acts[0]), own_time(&acts[1]));
-    let gaps: Vec<i64> = acts.windows(2).map(|w| planned_gap(&w[0], &w[1])).collect();
-    assert_eq!(
-        gaps,
-        [own_time(&acts[0]), own_time(&acts[1]), own_time(&acts[2])]
+    assert_ne!(
+        acts[0]["judge_duration_seconds"],
+        acts[1]["judge_duration_seconds"]
     );
+    // EWU11 rides 3 min and is judged 4, EWU17 3 and 6, each by its own
+    // jury: A2 waits for its jury (7), B2 for the EWU17 jury (12), and the
+    // block ends with the last judging.
+    let warmup = block["warmup_seconds"].as_i64().unwrap();
+    let starts: Vec<i64> = acts
+        .iter()
+        .map(|a| {
+            (time_of(&a["planned_start"]) - time_of(&items[0]["planned_start"])).whole_seconds()
+                - warmup
+        })
+        .collect();
+    assert_eq!(starts, [0, 3 * 60, 7 * 60, 12 * 60]);
     assert_eq!(
         items[0]["planned_duration"].as_i64().unwrap(),
-        block["warmup_seconds"].as_i64().unwrap() + acts.iter().map(own_time).sum::<i64>()
+        warmup + 21 * 60
     );
 
     // Weiter / Zurück walk the acts in the interleaved order.

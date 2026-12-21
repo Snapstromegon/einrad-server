@@ -6,7 +6,7 @@ This refines ADR 0019 and ADR 0020. Two heats can be judged by two juries at the
 
 **One link per session, at least two sessions.** A session is in at most one double jury. Removing a session or merging it away (ADR 0019) takes it out of its link; a link left with one session is dissolved. Dissolving keeps the assignments with their local seats and clears the offsets.
 
-**The link carries no timing and checks nothing** about act counts or the interleaving. The sessions may have different numbers of acts; the longer one finishes alone. Time prediction is unchanged: judging time stays as planned.
+**The link carries no timing and checks nothing** about act counts or the interleaving. The sessions may have different numbers of acts; the longer one finishes alone. Time prediction follows the acts, not the link: each heat has its own jury (a final's finalists are the final's jury, a category without heat its own). An act starts when the floor is free (the previous slot of the block has ended, without judging) and its jury is free (the previous act of the same heat is judged). So the acts of interleaved heats overlap riding and judging. A break waits until the floor and every jury are free, and a block ends, and the next starts, when the floor and every jury of the block are free. A block of one heat predicts as before: judging time stays as planned.
 
 **Seat offset.** Each session in a link stores an offset per task (T, P, A). Seats stay stored as the local number (ADR 0020); the displayed number is local plus offset, for example T6 for local seat 1 with offset 5. The offsets are filled in from the link order (the sum of the needed counts of the preceding sessions) and stay editable. Nothing renumbers when a count changes. Instead, a count or offset change that makes two linked sessions overlap on a seat number is refused.
 
@@ -20,6 +20,6 @@ This refines ADR 0019 and ADR 0020. Two heats can be judged by two juries at the
 
 **Published plan.** It shows the continued seat (T6) and a "Doppeljury" marker.
 
-**Alternatives.** Renumbering seats automatically when counts change was rejected: it makes judges look for their seat again, which ADR 0020 avoids by keeping gaps. Giving the link its own timing or an interleaving check was rejected: the Jury lead knows the start order, and the link only has to say which sessions share a table.
+**Alternatives.** Renumbering seats automatically when counts change was rejected: it makes judges look for their seat again, which ADR 0020 avoids by keeping gaps. Giving the link its own timing or an interleaving check was rejected: the Jury lead knows the start order, and the link only has to say which sessions share a table. The timeplan overlaps judging of interleaved heats by itself.
 
 **Future direction, not decided here: overlapping chains.** Groups 1 and 2 start together, group 3 joins when group 1 ends, group 4 when group 2 ends. Seat numbers are table positions, so group 3 can take over the seats of group 1 with offset 0. This needs a model of when a session leaves a table and is out of scope for this ADR.
