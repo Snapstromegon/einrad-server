@@ -121,6 +121,10 @@ async fn timeplan_commands_require_admin() {
             "/api/command/reset_block_order",
             json!({ "timeplan_id": 1 }),
         ),
+        (
+            "/api/command/combine_blocks",
+            json!({ "first_id": 1, "second_id": 2 }),
+        ),
     ] {
         let response = app.post(uri, body.clone(), Some(&user)).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN, "{uri}");
@@ -1996,4 +2000,205 @@ async fn start_blocks_cant_be_internal() {
         )
         .await;
     assert_ne!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+async fn combine(app: &TestApp, admin: &str, first_id: i64, second_id: i64) -> TestResponse {
+    app.post(
+        "/api/command/combine_blocks",
+        json!({ "first_id": first_id, "second_id": second_id }),
+        Some(admin),
+    )
+    .await
+}
+
+/// Two start blocks, EWU13 with Anna, Berta, Clara and EMU13 with Max and
+/// Moritz, in their default order; returns their ids and the act ids.
+async fn two_age_groups(app: &TestApp, admin: &str) -> ([i64; 2], [ActId; 3], [ActId; 2]) {
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let mut girls = vec![];
+    for name in ["Anna", "Berta", "Clara"] {
+        girls.push(single(app, &owner, club_id, name, false, "2015").await);
+    }
+    let mut boys = vec![];
+    for name in ["Max Müller", "Moritz"] {
+        boys.push(single(app, &owner, club_id, name, true, "2015").await);
+    }
+    set_act_order(
+        app,
+        admin,
+        &[girls[0], girls[1], girls[2], boys[0], boys[1]],
+    )
+    .await;
+    replace_timeplan(
+        app,
+        admin,
+        &[
+            category_entry("EWU13", Some(START)),
+            category_entry("EMU13", None),
+        ],
+    )
+    .await;
+    let blocks = ids(&list_timeplan(app).await);
+    (
+        [blocks[0], blocks[1]],
+        [girls[0], girls[1], girls[2]],
+        [boys[0], boys[1]],
+    )
+}
+
+fn names(acts: &[ActId]) -> Vec<String> {
+    acts.iter().map(ToString::to_string).collect()
+}
+
+#[tokio::test]
+async fn combine_blocks_interleaves_starting_with_the_first_pick() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+
+    // The smaller group first: the user's pick decides, not the size.
+    let response = combine(&app, &admin, boys_block, girls_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[1]), names(&[b1, a1, b2, a2, a3]));
+    assert!(slot_names(&items[0]).is_empty());
+    assert_eq!(ids(&list_timeplan(&app).await), [girls_block, boys_block]);
+}
+
+#[tokio::test]
+async fn combine_blocks_lets_the_longer_group_finish_alone() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, b1, a2, b2, a3]));
+    assert!(slot_names(&items[1]).is_empty());
+}
+
+#[tokio::test]
+async fn combine_blocks_keeps_the_breaks_of_both_blocks_at_the_end() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    let response = set_order(
+        &app,
+        &admin,
+        girls_block,
+        vec![act(a1), new_break("Mädchenpause", 60), act(a2), act(a3)],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let response = set_order(
+        &app,
+        &admin,
+        boys_block,
+        vec![new_break("Jungenpause", 60), act(b1), act(b2)],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    let mut expected = names(&[a1, b1, a2, b2, a3]);
+    expected.extend(["Pause Mädchenpause".into(), "Pause Jungenpause".into()]);
+    assert_eq!(slot_names(&items[0]), expected);
+    assert!(slot_names(&items[1]).is_empty());
+}
+
+#[tokio::test]
+async fn combine_blocks_keeps_the_started_slots_of_the_first_block_first() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    // Warm-up and a1 starts.
+    for _ in 0..2 {
+        step_ok(&app, &admin, "timeplan_forward").await;
+    }
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, a2, b1, a3, b2]));
+    assert_eq!(
+        slot_states(&items[0]),
+        ["Started", "Planned", "Planned", "Planned", "Planned"]
+    );
+}
+
+#[tokio::test]
+async fn combine_blocks_refuses_a_started_second_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    for _ in 0..2 {
+        step_ok(&app, &admin, "timeplan_forward").await;
+    }
+
+    let response = combine(&app, &admin, boys_block, girls_block).await;
+
+    rejected(&response, "begonnen");
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, a2, a3]));
+    assert_eq!(slot_names(&items[1]), names(&[b1, b2]));
+}
+
+#[tokio::test]
+async fn combine_blocks_refuses_an_ended_first_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], _, _) = two_age_groups(&app, &admin).await;
+    // Warm-up, three acts with their ends: EWU13 ends, EMU13 starts.
+    for _ in 0..7 {
+        step_ok(&app, &admin, "timeplan_forward").await;
+    }
+    assert_eq!(predicted_items(&app).await[0]["status"], "Ended");
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+
+    rejected(&response, "beendet");
+}
+
+#[tokio::test]
+async fn combine_blocks_refuses_invalid_pairs() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    let response = app
+        .post(
+            "/api/command/add_timeplan_entry",
+            custom_entry("Mittagspause", 900),
+            Some(&admin),
+        )
+        .await;
+    let custom = response.body["id"].as_i64().unwrap();
+
+    let same = combine(&app, &admin, girls_block, girls_block).await;
+    rejected(&same, "zwei verschiedene");
+    let not_a_block = combine(&app, &admin, girls_block, custom).await;
+    rejected(&not_a_block, "Startblöcke");
+    let not_a_block = combine(&app, &admin, custom, boys_block).await;
+    rejected(&not_a_block, "Startblöcke");
+    let unknown = combine(&app, &admin, girls_block, 999_999).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    let unknown = combine(&app, &admin, 999_999, boys_block).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, a2, a3]));
+    assert_eq!(slot_names(&items[1]), names(&[b1, b2]));
 }

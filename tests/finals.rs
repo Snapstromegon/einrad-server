@@ -996,3 +996,35 @@ async fn a_placed_act_plays_in_its_final_slot() {
     step(&app, &admin, "timeplan_backward").await;
     assert!(music_started().await.is_null());
 }
+
+#[tokio::test]
+async fn a_final_block_can_not_be_combined_with_another() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            json!({ "earliest_start_time": START, "duration_seconds": null, "label": null, "category": "EWU13" }),
+            final_entry(app.final_id(FINAL).await, None),
+        ],
+    )
+    .await;
+    let blocks: Vec<i64> = list_timeplan(&app)
+        .await
+        .iter()
+        .map(|e| e["id"].as_i64().unwrap())
+        .collect();
+
+    for (first_id, second_id) in [(blocks[0], blocks[1]), (blocks[1], blocks[0])] {
+        let response = app
+            .post(
+                "/api/command/combine_blocks",
+                json!({ "first_id": first_id, "second_id": second_id }),
+                Some(&admin),
+            )
+            .await;
+        rejected(&response, "Finale");
+    }
+}

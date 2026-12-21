@@ -10,6 +10,7 @@ mod add_sponsor;
 mod add_timeplan_entry;
 mod assign_judge;
 mod clear_act_song;
+mod combine_blocks;
 mod create_booking;
 mod create_club;
 mod create_club_group;
@@ -197,6 +198,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(move_timeplan_up::move_timeplan_up))
         .routes(routes!(move_timeplan_down::move_timeplan_down))
         .routes(routes!(set_block_order::set_block_order))
+        .routes(routes!(combine_blocks::combine_blocks))
         .routes(routes!(reset_block_order::reset_block_order))
         .routes(routes!(reload_db::reload_db))
         .routes(routes!(create_db_backup::create_db_backup))

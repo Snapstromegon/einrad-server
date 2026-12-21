@@ -12,6 +12,8 @@ import {
   type SystemStatus,
   systemStatusContext,
 } from "../../contexts/systemStatus";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { songDurationChip } from "../../song-duration-chip";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -264,6 +266,24 @@ export default class CupViewAdminTimeplan extends LitElement {
         margin: 0 0.5rem 0 0;
       }
 
+      .combine-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+      }
+
+      .combine-controls label {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+
+      .combine-controls select {
+        max-width: 18rem;
+      }
+
       input.dur {
         width: 4.5em;
       }
@@ -416,6 +436,9 @@ export default class CupViewAdminTimeplan extends LitElement {
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
+  @consume({ context: userContext, subscribe: true })
+  user: User | null = null;
+
   @state() private editing: Editing | null = null;
   @state() private breakDraft: BreakDraft | null = null;
   @state() private busy = false;
@@ -425,6 +448,9 @@ export default class CupViewAdminTimeplan extends LitElement {
   /** The start blocks whose slots are shown, by entry id. */
   @state() private expanded = new Set<number>();
   @state() private dragging: Dragging | null = null;
+  /** The two age groups to combine, by entry id. */
+  @state() private combineFirst: number | null = null;
+  @state() private combineSecond: number | null = null;
   /** Where a dragged slot would go: before `index` of the block. */
   @state() private dropTarget: { blockId: number; index: number } | null = null;
 
@@ -531,6 +557,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           <span class="material-icon">add</span> Neuer Eintrag
         </button>
       </div>
+      ${data ? this.renderCombine(data) : nothing}
       ${
         this.error
           ? html`<div class="error-banner" role="alert">
@@ -1160,6 +1187,97 @@ export default class CupViewAdminTimeplan extends LitElement {
         </button>
       </td>
     </tr>`;
+  }
+
+  private renderCombineSelect(
+    data: Data,
+    label: string,
+    options: Entry[],
+    value: number | null,
+    change: (e: Event) => void,
+  ) {
+    return html`<label>
+      ${label}
+      <select
+        class="inline"
+        .value=${value === null ? "" : String(value)}
+        ?disabled=${this.busy || this.editing !== null}
+        @change=${change}
+      >
+        <option value="">Gruppe auswählen …</option>
+        ${repeat(
+          options,
+          (entry) => entry.id,
+          (entry) => html`<option value=${entry.id}>
+            ${entry.label || entry.category} (${this.actCount(data, entry)}
+            Küren)
+          </option>`,
+        )}
+      </select>
+    </label>`;
+  }
+
+  private onCombineFirst(e: Event) {
+    const id = (e.currentTarget as HTMLSelectElement).value;
+    this.combineFirst = id ? Number(id) : null;
+    if (this.combineSecond === this.combineFirst) {
+      this.combineSecond = null;
+    }
+  }
+
+  private onCombineSecond(e: Event) {
+    const id = (e.currentTarget as HTMLSelectElement).value;
+    this.combineSecond = id ? Number(id) : null;
+  }
+
+  /**
+   * The controls to combine two age groups in one block (`combine_blocks`):
+   * the first can't have ended, the second can't have started.
+   */
+  private renderCombine(data: Data) {
+    if (!can(this.user, "plan_competition")) {
+      return nothing;
+    }
+    const combinable = data.entries.filter(
+      (entry) => replannable(entry) && (this.actCount(data, entry) ?? 0) > 0,
+    );
+    const firsts = combinable.filter((entry) => !entry.ended_at);
+    const seconds = combinable.filter(
+      (entry) => !entry.started_at && entry.id !== this.combineFirst,
+    );
+    if (firsts.length === 0 || seconds.length === 0) {
+      return nothing;
+    }
+    return html`<div class="combine-controls">
+      ${this.renderCombineSelect(
+        data,
+        "Erste Gruppe",
+        firsts,
+        this.combineFirst,
+        this.onCombineFirst,
+      )}
+      ${this.renderCombineSelect(
+        data,
+        "Zweite Gruppe",
+        seconds,
+        this.combineSecond,
+        this.onCombineSecond,
+      )}
+      <button
+        class="btn small"
+        title="Die geplanten Küren und Pausen beider Gruppen kommen abwechselnd in den Block der ersten Gruppe, beginnend mit ihr."
+        ?disabled=${
+          this.busy ||
+          this.editing !== null ||
+          !firsts.some((entry) => entry.id === this.combineFirst) ||
+          !seconds.some((entry) => entry.id === this.combineSecond)
+        }
+        @click=${this.combineSelected}
+      >
+        <span class="material-icon">playlist_add</span>
+        Altersgruppen kombinieren
+      </button>
+    </div>`;
   }
 
   /** The act blocks a slot can move to: not ended and predicted. */
@@ -2158,6 +2276,19 @@ export default class CupViewAdminTimeplan extends LitElement {
   private slotTarget(e: Event) {
     const { block, index } = (e.currentTarget as HTMLElement).dataset;
     return { blockId: Number(block), index: Number(index) };
+  }
+
+  /** Combines the two selected age groups; see `combine_blocks`. */
+  private async combineSelected() {
+    const { combineFirst: first_id, combineSecond: second_id } = this;
+    if (first_id === null || second_id === null) {
+      return;
+    }
+    await this.command("Kombinieren fehlgeschlagen", async () => {
+      await unwrap(client.combineBlocks({ body: { first_id, second_id } }));
+    });
+    this.combineFirst = null;
+    this.combineSecond = null;
   }
 
   /** Sets a block's complete order; see `set_block_order`. */
