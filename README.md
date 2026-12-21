@@ -109,7 +109,9 @@ The system is designed to follow the German concept for joint competitions.
   at all is marked `invalid` (clubs and the organizer team see a warning; the club has to
   upload another file), one that only fails to encode `failed` (the original
   plays). Uploads that are empty or don't start like an mp3 are refused
-  right away.
+  right away. The music check can re-normalize a single song, and the system
+  admin all songs, from the admin UI (e.g. after changing the target loudness);
+  an act can be set to play its original instead of the normalized copy.
 
 ## Configuration
 
