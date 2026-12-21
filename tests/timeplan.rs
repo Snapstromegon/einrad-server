@@ -97,6 +97,40 @@ async fn list_timeplan_returns_seeded_entries_in_order() {
 }
 
 #[tokio::test]
+async fn editing_timeplan_entry_preserves_its_earliest_start_time() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let entry = list_timeplan(&app).await.remove(0);
+
+    let response = app
+        .post(
+            "/api/command/edit_timeplan_entry",
+            json!({
+                "id": entry["id"],
+                "earliest_start_time": entry["earliest_start_time"],
+                "category_id": entry["category_id"],
+                "final_id": entry["final_id"],
+                "kind": entry["kind"],
+                "label": entry["label"],
+                "duration_seconds": entry["duration_seconds"],
+                "einfahrzeit_seconds": 300,
+                "show_photos": entry["show_photos"],
+                "internal": entry["internal"],
+            }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let entries = list_timeplan(&app).await;
+    assert_eq!(
+        entries[0]["earliest_start_time"],
+        entry["earliest_start_time"]
+    );
+}
+
+#[tokio::test]
 async fn timeplan_commands_require_admin() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
@@ -148,10 +182,7 @@ async fn add_edit_and_delete_timeplan_entries() {
 
     let entries = list_timeplan(&app).await;
     assert_eq!(labels(&entries), ["EWU13", "Pause"]);
-    assert_eq!(
-        entries[0]["earliest_start_time"],
-        "+002026-04-19T09:00:00.000000000Z"
-    );
+    assert_eq!(entries[0]["earliest_start_time"], "2026-04-19T09:00:00Z");
     assert_eq!(entries[1]["duration_seconds"], 900);
 
     let mut edit = custom_entry("Mittagessen", 1800);
