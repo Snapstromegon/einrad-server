@@ -82,6 +82,7 @@ export default class CupViewAdminMedals extends LitElement {
       }
 
       .sticker {
+        padding: 2mm;
         border-radius: 2.5mm;
         display: grid;
         place-items: center;
