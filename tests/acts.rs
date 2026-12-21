@@ -574,7 +574,7 @@ async fn save_act_song_answers_after_the_song_is_written() {
 #[tokio::test]
 async fn save_act_song_replaces_previous_upload() {
     let db = common::in_memory_migrated().await;
-    let app = TestApp::new(db).await;
+    let app = TestApp::new(db.clone()).await;
     let (cookie, single, _) = club_with_acts(&app).await;
     let uri = format!("/api/command/save_act_song?act_id={single}");
 
@@ -596,6 +596,7 @@ async fn save_act_song_replaces_previous_upload() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(get_act(&app, single).await["song_checked"], true);
+    let first_copy = normalized_file_of(&db, single).await;
     app.post_file(
         &uri,
         "second.mp3",
@@ -615,6 +616,8 @@ async fn save_act_song_replaces_previous_upload() {
     );
     let act = get_act(&app, single).await;
     assert_eq!(act["song_file_name"], "second.mp3");
+    // The new song never shares a row with the old song's normalized copy.
+    assert_ne!(normalized_file_of(&db, single).await, first_copy);
     // Nobody has listened to the new file yet.
     assert_eq!(act["song_checked"], false);
 }
@@ -1347,4 +1350,12 @@ async fn renormalizing_a_song_without_its_upload_changes_nothing() {
         (file.as_str(), status.as_str()),
         ("gone.normalized.mp3", "done")
     );
+}
+
+async fn normalized_file_of(db: &sqlx::SqlitePool, act: ActId) -> Option<String> {
+    sqlx::query_scalar("SELECT song_file_normalized FROM acts WHERE id = ?")
+        .bind(act)
+        .fetch_one(db)
+        .await
+        .unwrap()
 }

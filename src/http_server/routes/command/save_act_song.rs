@@ -177,21 +177,17 @@ pub async fn save_act_song(
     tokio::fs::write(&path, &data)
         .await
         .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
-    sqlx::query!(
-        "UPDATE acts SET song_file_name = ?, song_file = ?, song_checked = FALSE WHERE id = ?",
-        file_name,
-        save_file_name,
-        query.act_id,
-    )
-    .execute(&db)
-    .await?;
-    normalize::queue(
+    if !normalize::queue(
         &reloadable_db,
         &http_options.data_path,
         query.act_id,
         save_file_name,
+        Some(&file_name),
     )
-    .await?;
+    .await?
+    {
+        return Err(HttpError::NotFound);
+    }
 
     Ok(Json(SaveActSongResponse {}))
 }

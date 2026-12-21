@@ -74,31 +74,37 @@ pub fn normalized_file_name(act_id: ActId) -> String {
 /// Queues a fresh normalized copy of the uploaded song `source` of `act_id`
 /// and normalizes it in the background. The act points at the new copy right
 /// away (status `pending`) and the previous copy is deleted: the one rule for
-/// every caller (upload, re-normalization, resume, restore). Returns false
-/// when the act no longer has `source` as its song, e.g. after another upload.
+/// every caller (upload, re-normalization, resume, restore).
+///
+/// With `upload_name` (the file name the club chose) the act switches to
+/// `source` in the same statement, as a new, unchecked song. Without it,
+/// returns false when the act no longer has `source`, e.g. after an upload.
 pub async fn queue(
     db: &ReloadableSqlite,
     data_path: &Path,
     act_id: ActId,
     source: String,
+    upload_name: Option<&str>,
 ) -> sqlx::Result<bool> {
     let pool = db.get().await.clone();
     let previous = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT song_file_normalized FROM acts WHERE id = ? AND song_file = ?",
+        "SELECT song_file_normalized FROM acts WHERE id = ?",
     )
     .bind(act_id)
-    .bind(&source)
     .fetch_optional(&pool)
     .await?
     .flatten();
     let target = normalized_file_name(act_id);
     let updated = sqlx::query(
-        "UPDATE acts SET song_file_normalized = ?, normalization_status = 'pending', \
-         song_duration_ms = NULL WHERE id = ? AND song_file = ?",
+        "UPDATE acts SET song_file = ?1, song_file_name = COALESCE(?2, song_file_name), \
+         song_checked = song_checked AND ?2 IS NULL, \
+         song_file_normalized = ?3, normalization_status = 'pending', song_duration_ms = NULL \
+         WHERE id = ?4 AND (?2 IS NOT NULL OR song_file = ?1)",
     )
+    .bind(&source)
+    .bind(upload_name)
     .bind(&target)
     .bind(act_id)
-    .bind(&source)
     .execute(&pool)
     .await?;
     if updated.rows_affected() != 1 {
@@ -179,7 +185,7 @@ pub async fn queue_replacement(
         .flatten();
     match source {
         Some(source) if song_files::uploaded_dir(data_path).join(&source).is_file() => {
-            queue(db, data_path, act_id, source).await
+            queue(db, data_path, act_id, source, None).await
         }
         _ => Ok(false),
     }
@@ -224,7 +230,7 @@ pub async fn resume(db: &ReloadableSqlite, data_path: &Path) -> sqlx::Result<()>
         info!("Normalizing {} song(s) in the background", acts.len());
     }
     for act in acts {
-        queue(db, data_path, act.id, act.song_file).await?;
+        queue(db, data_path, act.id, act.song_file, None).await?;
     }
 
     Ok(())
@@ -251,7 +257,7 @@ pub async fn requeue_missing(db: &ReloadableSqlite, data_path: &Path) -> sqlx::R
         if !original_exists || normalized_exists {
             continue;
         }
-        if queue(db, data_path, id, song_file).await? {
+        if queue(db, data_path, id, song_file, None).await? {
             queued += 1;
         }
     }
