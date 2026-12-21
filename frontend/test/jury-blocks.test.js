@@ -373,12 +373,27 @@ describe("sessionPositions", () => {
   const cats = (...ids) => ({ categories: ids.map((id) => ({ id })) });
   test("heat sessions and finals", () => {
     const heat = { id: "h", kind: "heat" };
-    assert.deepEqual(sessionPositions(heat, cats("c1", "c2"), blocks), [0, 1]);
+    // A Durchgang of several categories runs in the first of their blocks.
+    assert.deepEqual(sessionPositions(heat, cats("c1", "c2"), blocks), [0]);
     assert.deepEqual(sessionPositions(heat, cats("c2"), blocks), [1]);
     assert.deepEqual(sessionPositions(heat, cats("c9"), blocks), []);
     assert.deepEqual(
       sessionPositions({ id: "f1", kind: "final" }, cats("c1"), blocks),
       [5],
+    );
+  });
+});
+
+describe("sessionPositions of interleaved acts", () => {
+  test("a category with acts in two blocks belongs to the earlier one", () => {
+    const blocks = planBlocks([
+      start(day1("10:00"), "A", { slots: [act("a1", "c1"), act("a2", "c2")] }),
+      start(day1("11:00"), "B", { slots: [act("a3", "c2")] }),
+    ]);
+    const heat = { id: "h", kind: "heat" };
+    assert.deepEqual(
+      sessionPositions(heat, { categories: [{ id: "c2" }] }, blocks),
+      [0],
     );
   });
 });

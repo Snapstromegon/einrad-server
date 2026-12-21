@@ -203,7 +203,8 @@ export const rideIndex = (
 };
 
 /**
- * The block positions of a Durchgang: a heat's categories' blocks, a final's
+ * The block position of a Durchgang, as a list of none or one: the first
+ * block with an act of a heat's categories (like the jury plan), or a final's
  * own block.
  */
 export const sessionPositions = (
@@ -212,13 +213,12 @@ export const sessionPositions = (
   blocks: PlanBlock[],
 ): number[] => {
   const ids = new Set(session.categories.map((c) => c.id));
-  return blocks
-    .filter((b) =>
-      unit.kind === "final"
-        ? b.finalId === unit.id
-        : b.categoryIds.some((id) => ids.has(id)),
-    )
-    .map((b) => b.position);
+  const block = blocks.find((b) =>
+    unit.kind === "final"
+      ? b.finalId === unit.id
+      : b.categoryIds.some((id) => ids.has(id)),
+  );
+  return block ? [block.position] : [];
 };
 
 export interface RideConflict {
