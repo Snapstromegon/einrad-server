@@ -16,13 +16,15 @@ pub struct SetBlockWarmupResponse {}
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct SetBlockWarmupBody {
     timeplan_id: i64,
-    einfahrzeit_seconds: i32,
+    /// Without one the block takes its home category's or final's.
+    #[serde(default)]
+    einfahrzeit_seconds: Option<i64>,
 }
 
-/// Sets the Einfahrzeit of a start block where it comes from: the home
-/// category's or the final's, dropping the block's own override. A block
-/// without either gets its own. 0 shares the warm-up of the category before;
-/// a block without either then has none. Ended blocks can't be changed.
+/// Sets a start block's own Einfahrzeit, or drops it so the block takes its
+/// home category's or final's again. The category and final stay as they
+/// are. 0 shares the warm-up of the category before; a block without
+/// category or final then has none. Ended blocks can't be changed.
 #[utoipa::path(
     post,
     tags=["command", "timeplan"],
@@ -43,8 +45,7 @@ pub async fn set_block_warmup(
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<SetBlockWarmupBody>,
 ) -> Result<Json<SetBlockWarmupResponse>, HttpError> {
-    let seconds = body.einfahrzeit_seconds;
-    if seconds < 0 {
+    if body.einfahrzeit_seconds.is_some_and(|s| s < 0) {
         return Err(HttpError::ErrorMessages(
             "Die Einfahrzeit kann nicht negativ sein.".to_string(),
         ));
@@ -67,28 +68,10 @@ pub async fn set_block_warmup(
             "Der Block ist schon beendet.".to_string(),
         ));
     }
-
-    let mut own = None;
-    if let Some(category_id) = block.category_id {
-        sqlx::query!(
-            "UPDATE categories SET einfahrzeit_seconds = ? WHERE id = ?",
-            seconds,
-            category_id
-        )
-        .execute(&mut *tx)
-        .await?;
-    } else if let Some(final_id) = block.final_id {
-        sqlx::query!(
-            "UPDATE finals SET einfahrzeit_seconds = ? WHERE id = ?",
-            seconds,
-            final_id
-        )
-        .execute(&mut *tx)
-        .await?;
-    } else {
-        // A stored 0 would take the warm-up an empty category left for sharing.
-        own = (seconds > 0).then_some(seconds);
-    }
+    // Without category or final, a stored 0 would take the warm-up an empty
+    // category left for sharing; none means no warm-up there.
+    let inherits = block.category_id.is_some() || block.final_id.is_some();
+    let own = body.einfahrzeit_seconds.filter(|&s| s > 0 || inherits);
     sqlx::query!(
         "UPDATE timeplan SET einfahrzeit_seconds = ? WHERE id = ?",
         own,

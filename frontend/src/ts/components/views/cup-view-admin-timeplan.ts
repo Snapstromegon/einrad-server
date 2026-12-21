@@ -1348,12 +1348,19 @@ export default class CupViewAdminTimeplan extends LitElement {
                   inline: true,
                   num: true,
                   dur: true,
-                  invalid: parseDuration(draft.value) === null,
+                  invalid:
+                    !!draft.value.trim() && parseDuration(draft.value) === null,
                 })}
                 type="text"
                 aria-label="Einfahrzeit"
-                title="Einfahrzeit als m:ss eingeben"
-                placeholder="0:00"
+                title=${`Einfahrzeit des Blocks als m:ss; leer: ${
+                  entry.category_id
+                    ? "die der Kategorie"
+                    : entry.final_id
+                      ? "die des Finales"
+                      : "keine"
+                }`}
+                placeholder="m:ss"
                 .value=${draft.value}
                 ?disabled=${disabled}
                 @input=${this.onWarmupInput}
@@ -1991,11 +1998,12 @@ export default class CupViewAdminTimeplan extends LitElement {
     this.error = "";
     this.warmupEdit = {
       entryId: entry.id,
-      value: formatDuration(
-        this.block(entry.id)?.einfahrzeit_seconds ??
-          entry.einfahrzeit_seconds ??
-          0,
-      ),
+      // Empty: the home category's or final's.
+      value:
+        entry.einfahrzeit_seconds === null ||
+        entry.einfahrzeit_seconds === undefined
+          ? ""
+          : formatDuration(entry.einfahrzeit_seconds),
     };
   }
 
@@ -2021,8 +2029,8 @@ export default class CupViewAdminTimeplan extends LitElement {
     if (!draft || !entry || entry.kind !== "acts" || this.busy) {
       return;
     }
-    const seconds = parseDuration(draft.value);
-    if (seconds === null) {
+    const seconds = draft.value.trim() ? parseDuration(draft.value) : null;
+    if (draft.value.trim() && seconds === null) {
       this.error = "Bitte die Einfahrzeit als m:ss (z. B. 5:00) eingeben.";
       return;
     }
@@ -2054,7 +2062,12 @@ export default class CupViewAdminTimeplan extends LitElement {
     }
   }
 
-  private async saveWarmup(entry: Entry, seconds: number, failure: string) {
+  /** `null`: the block takes its home category's or final's again. */
+  private async saveWarmup(
+    entry: Entry,
+    seconds: number | null,
+    failure: string,
+  ) {
     await this.command(failure, async () => {
       await unwrap(
         client.setBlockWarmup({

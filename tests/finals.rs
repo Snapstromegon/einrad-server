@@ -998,29 +998,36 @@ async fn a_placed_act_plays_in_its_final_slot() {
 }
 
 #[tokio::test]
-async fn a_final_blocks_warmup_is_the_finals() {
+async fn a_final_blocks_warmup_is_its_own_and_leaves_the_final_alone() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let admin = app.create_admin().await;
-    let mut entry = final_entry(app.final_id(FINAL).await, Some(START));
-    entry["einfahrzeit_seconds"] = json!(60);
-    replace_timeplan(&app, &admin, &[entry]).await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[final_entry(app.final_id(FINAL).await, Some(START))],
+    )
+    .await;
     let block = list_timeplan(&app).await[0]["id"].clone();
-
-    let response = app
-        .post(
+    let finals = list_finals(&app).await[0]["einfahrzeit_seconds"].clone();
+    assert_ne!(finals, 900);
+    let set = |seconds: Value| {
+        app.post(
             "/api/command/set_block_warmup",
-            json!({ "timeplan_id": block, "einfahrzeit_seconds": 900 }),
+            json!({ "timeplan_id": block, "einfahrzeit_seconds": seconds }),
             Some(&admin),
         )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    };
 
-    assert_eq!(list_finals(&app).await[0]["einfahrzeit_seconds"], 900);
-    assert_eq!(
-        list_timeplan(&app).await[0]["einfahrzeit_seconds"],
-        Value::Null
-    );
+    let response = set(json!(900)).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(list_finals(&app).await[0]["einfahrzeit_seconds"], finals);
+    assert_eq!(list_timeplan(&app).await[0]["einfahrzeit_seconds"], 900);
     let items = predicted_items(&app).await;
     assert_eq!(items[0]["timeplan_entry"]["Acts"]["warmup_seconds"], 900);
+
+    let response = set(Value::Null).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let items = predicted_items(&app).await;
+    assert_eq!(items[0]["timeplan_entry"]["Acts"]["warmup_seconds"], finals);
 }

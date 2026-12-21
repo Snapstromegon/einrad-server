@@ -1954,8 +1954,9 @@ async fn set_warmup(
     app: &TestApp,
     admin: &str,
     timeplan_id: i64,
-    einfahrzeit_seconds: i64,
+    einfahrzeit_seconds: impl Into<Option<i64>>,
 ) -> TestResponse {
+    let einfahrzeit_seconds = einfahrzeit_seconds.into();
     app.post(
         "/api/command/set_block_warmup",
         json!({ "timeplan_id": timeplan_id, "einfahrzeit_seconds": einfahrzeit_seconds }),
@@ -1978,40 +1979,52 @@ async fn category_warmup(app: &TestApp, admin: &str, category: &str) -> Value {
 }
 
 #[tokio::test]
-async fn a_category_blocks_warmup_is_the_categorys() {
+async fn a_blocks_warmup_is_its_own_and_leaves_the_category_alone() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let admin = app.create_admin().await;
     let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
     single(&app, &owner, club_id, "Anna", false, "2015").await;
     single(&app, &owner, club_id, "Carl", true, "2015").await;
-    let mut overridden = category_entry("EMU13", None);
-    overridden["einfahrzeit_seconds"] = json!(60);
     replace_timeplan(
         &app,
         &admin,
-        &[category_entry("EMU15", Some(START)), overridden],
+        &[
+            category_entry("EMU15", Some(START)),
+            category_entry("EMU13", None),
+        ],
     )
     .await;
     let blocks = ids(&list_timeplan(&app).await);
+    let emu15 = category_warmup(&app, &admin, "EMU15").await;
+    let emu13 = category_warmup(&app, &admin, "EMU13").await;
+    assert_ne!(emu13, 300);
 
     for (block, seconds) in [(blocks[0], 600), (blocks[1], 300)] {
         let response = set_warmup(&app, &admin, block, seconds).await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     }
-    assert_eq!(category_warmup(&app, &admin, "EMU15").await, 600);
-    assert_eq!(category_warmup(&app, &admin, "EMU13").await, 300);
+    // A category can head several blocks: its own Einfahrzeit stays.
+    assert_eq!(category_warmup(&app, &admin, "EMU15").await, emu15);
+    assert_eq!(category_warmup(&app, &admin, "EMU13").await, emu13);
+    assert_eq!(list_timeplan(&app).await[1]["einfahrzeit_seconds"], 300);
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 300);
+
+    // None: the block takes its category's again.
+    let response = set_warmup(&app, &admin, blocks[1], None).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(
         list_timeplan(&app).await[1]["einfahrzeit_seconds"],
         Value::Null
     );
     let items = predicted_items(&app).await;
-    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 300);
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], emu13);
 
     // 0: it shares the warm-up of the category before it.
     let response = set_warmup(&app, &admin, blocks[1], 0).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(category_warmup(&app, &admin, "EMU13").await, 0);
+    assert_eq!(list_timeplan(&app).await[1]["einfahrzeit_seconds"], 0);
     let items = predicted_items(&app).await;
     // The category before is empty, so its shared warm-up comes along.
     assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
