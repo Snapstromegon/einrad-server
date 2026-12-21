@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "db1d5bcff90a7a5eca08e7ffa65acc7be28b2f147656b18d8d3c204d031d1084",
+      "hash": "4a82673407343103e0c9796f0ea453a0e559b45fb1a9d9e6dbbb8be5607272bc",
       "sources": [
         "../openapi.json"
       ]
@@ -330,8 +330,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "d41f2f08cf34732b95c8bf9d0a71931b871e4e4b373a62f8922274de2ea68806",
-      "output": "b8cb2910c6a22cf0b6d9dd0e0d648005b8b9fa26d15f5ebcdde323cd7dd90ef9"
+      "source": "653d8f566133da68b88024d0b111357000a01f5978262e93963f75fe23e73644",
+      "output": "f3fb15f300b7936e59f663c69b9b2d1d65bff6e71446dae209b8df28babeb0de"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -545,6 +545,14 @@
       "source": "4ee63a644adf3c4733f7b5f6e0f43b92a50352ca3890f05101a5c7040e6a972a",
       "output": "5642f6211f04573984c133f03d636d243f04c9a58210f6f0149dc26c5d9fc812"
     },
+    "src/ts/gen/clients/renormalizeAllSongs.ts": {
+      "source": "f30d24c2c19763f4e91f59fb01905f372723e8bbe9825521ec62fc19e7d10a58",
+      "output": "fbf700c0783cc5026efdf309712c9991fc29f030b2d9822437cdf28bf30b57b6"
+    },
+    "src/ts/gen/clients/renormalizeSong.ts": {
+      "source": "82d7c20d3ee595b267d3e4dc617dbd1b94bf311171385ad4ee59dba284d5392f",
+      "output": "22be869e0d43187d21bbd1a1a086986da4e3f7681c46b129ffd1f5fd9ce4b714"
+    },
     "src/ts/gen/clients/reorderSponsors.ts": {
       "source": "bb479c7a8adb5c3641182c313fd0f5df4a418a2b4cc041f19b7015473d2ae63e",
       "output": "52e0677e57df4f45ae717249c2ff58569a78088a707ac44b488a493c6f67c346"
@@ -709,6 +717,10 @@
       "source": "306be6f71100c46baa304cd3ee48b83fbaaea86fe27873332c8d30d858f7a419",
       "output": "5166b7ab11596655047b36e4ed0f054c20faa376343debc4594a6256436bad65"
     },
+    "src/ts/gen/clients/setOriginalSong.ts": {
+      "source": "9cefca1005dc520189c998cb858e6dc79374e97031d1d8de5d345f2508444870",
+      "output": "02b35d81ec2d3524210ed8881ee74b96c825b7e5fcbd84d7bb2f121308d2dd83"
+    },
     "src/ts/gen/clients/setPhotoHidden.ts": {
       "source": "d6d1d186742f7cdbe12ffb198d1dc8294c478a7a1daa8bdd572030d783a52418",
       "output": "72274dbdddaea30eaf9d665180b810553d0ab5ab15c5321b985a290a5832f355"
@@ -786,12 +798,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "4b5f1d01059d811b4138022ea84c45392bc00c83116a2dd1a278ea31d5d22c20",
-      "output": "f78cbcc6e457fdc8f7a1f6f01b87b5f3006f79ce2b5b4e2544de2d24fc2b3cb5"
+      "source": "6d5534bb9e61df1078ccc1c4334278edb47df4c7d8a471b2a2520cd11fa39d48",
+      "output": "e8c30d956cea63498559ee7e0e18464dcc49cf1ef2aafcc1a69c0f2a2489bad4"
     },
     "src/ts/gen/types.ts": {
-      "source": "8d7fd74a4bc949ca041c6ad7c39b5aaf7ab09f40a82bb2cbea8ee35eb3f07cbf",
-      "output": "099308cdbdf80d3e14358c6766286999c664bf951e43dd01e2002c25906edb25"
+      "source": "43906edd4547a163b56edf40224fd1effe281b5563bf84c269bd432bc14a101c",
+      "output": "f9b7e7c95043d5cad082756d6f737b808918ae06aa93a24151646e834815e4e5"
     }
   }
 }

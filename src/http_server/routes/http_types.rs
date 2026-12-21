@@ -53,6 +53,8 @@ pub struct Act {
     pub song_file_name: Option<String>,
     /// The loudness-normalized copy of the song, once it is ready.
     pub song_file_normalized: Option<String>,
+    /// Whether playback should use the uploaded original instead of its normalized copy.
+    pub use_original_song: bool,
     /// `null` without a song.
     pub normalization_status: Option<NormalizationStatus>,
     /// Length of the original song in milliseconds. `null` without a song,
@@ -122,6 +124,7 @@ pub struct DBAct {
     pub description: Option<String>,
     pub song_file_name: Option<String>,
     pub song_file_normalized: Option<String>,
+    pub use_original_song: bool,
     pub normalization_status: Option<NormalizationStatus>,
     pub song_duration_ms: Option<i64>,
     pub act_type: ActType,
@@ -152,6 +155,7 @@ impl From<DBAct> for Act {
             song_file_normalized: db_act
                 .song_file_normalized
                 .filter(|_| db_act.normalization_status == Some(NormalizationStatus::Done)),
+            use_original_song: db_act.use_original_song,
             normalization_status: db_act.normalization_status,
             song_duration_ms: db_act.song_duration_ms,
             act_type: db_act.act_type,
