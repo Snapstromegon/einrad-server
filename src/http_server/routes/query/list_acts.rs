@@ -59,6 +59,7 @@ pub async fn list_acts(
             view_act.description,
             view_act.song_file_name,
             view_act.song_file_normalized,
+            view_act.use_original_song as "use_original_song!: bool",
             view_act.normalization_status as "normalization_status: NormalizationStatus",
             view_act.song_duration_ms,
             view_act.act_type as "act_type!: ActType",

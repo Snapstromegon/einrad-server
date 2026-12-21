@@ -202,6 +202,14 @@ export class CupDbBackups extends LitElement {
         <span class="material-icon">music_note</span>
         Songs prüfen
       </button>
+      <button
+        class="btn small"
+        ?disabled=${this.busy}
+        @click=${this.onRenormalizeAllSongs}
+      >
+        <span class="material-icon">music_history</span>
+        Lautstärke aller Songs neu angleichen
+      </button>
       <span class="spacer"></span>
       <button
         class="btn small"
@@ -569,6 +577,38 @@ export class CupDbBackups extends LitElement {
       this.missingSongs = await unwrap(client.listMissingSongs());
     } catch (e) {
       this.error = `Songs konnten nicht geprüft werden: ${errorMessage(e)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async onRenormalizeAllSongs() {
+    this.busy = true;
+    // A running timeplan entry is what the live views call "live".
+    const live = await unwrap(client.predictTimeplan())
+      .then((timeplan) => timeplan.items.some((i) => i.status === "Started"))
+      .catch(() => false);
+    const warning = live
+      ? "ACHTUNG: Der Wettkampf läuft gerade. Die angeglichenen Kopien stehen erst nach dem Abgleich bereit, bis dahin wird das Original gespielt. "
+      : "";
+    if (
+      !confirm(
+        `${warning}Die Lautstärke aller Songs mit vorhandener Originaldatei neu angleichen? Songs ohne Originaldatei werden übersprungen.`,
+      )
+    ) {
+      this.busy = false;
+      return;
+    }
+    this.error = null;
+    this.notice = null;
+    try {
+      const { queued_count } = await unwrap(client.renormalizeAllSongs());
+      this.notice =
+        queued_count === 0
+          ? "Keine Songs mit vorhandener Originaldatei gefunden."
+          : `Der Lautstärkeabgleich für ${queued_count} ${queued_count === 1 ? "Song" : "Songs"} wurde gestartet. Songs ohne Originaldatei wurden übersprungen.`;
+    } catch (e) {
+      this.error = `Der Lautstärkeabgleich konnte nicht gestartet werden: ${errorMessage(e)}`;
     } finally {
       this.busy = false;
     }

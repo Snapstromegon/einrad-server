@@ -54,6 +54,7 @@ import {
   TimeplanStatus,
   timeplanStatus,
   songFile,
+  songFileForAct,
   songUrl,
   needsSong,
   shuffledLiveFirst,
@@ -1257,6 +1258,22 @@ describe("songFile", () => {
   test("plays the original when asked or without a copy", () => {
     assert.equal(songFile(act, true), "a.mp3");
     assert.equal(songFile({ ...act, song_file_normalized: null }), "a.mp3");
+  });
+});
+
+describe("songFileForAct", () => {
+  test("uses the act's persisted original-song preference", () => {
+    const act = {
+      song_file: "a.mp3",
+      song_file_normalized: "a.n.mp3",
+      use_original_song: true,
+    };
+
+    assert.equal(songFileForAct(act), "a.mp3");
+    assert.equal(
+      songFileForAct({ ...act, use_original_song: false }),
+      "a.n.mp3",
+    );
   });
 });
 

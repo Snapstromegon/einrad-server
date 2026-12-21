@@ -133,7 +133,8 @@ permissions! {
     /// See users and grant roles.
     ManageUsers,
     /// List, download, create, delete, check and restore database backups;
-    /// the songs a restore leaves missing. System only.
+    /// the songs a restore leaves missing; re-normalize the loudness of all
+    /// songs. System only.
     ManageBackups,
     /// Categories, the timeplan, finals and the order of acts; publishing
     /// the start list and the timeplan.
@@ -172,7 +173,8 @@ permissions! {
     ViewInternalEntries,
     /// The start list and the timeplan before an admin published them.
     ViewUnpublishedStartlist,
-    /// Mark songs as checked.
+    /// Mark songs as checked, choose whether an act plays its original or its
+    /// normalized song, and re-normalize one song.
     CheckSongs,
     /// Send club mails (Rundmail) and read the ones sent.
     MailClubs,
