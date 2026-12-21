@@ -115,6 +115,10 @@ fn spawn_replacement(
                 (e.status(), None)
             }
         };
+        // Unreferenced since queueing; gone before the status says the job ended.
+        if let Some(previous) = previous {
+            remove_file(&normalized_dir.join(previous)).await;
+        }
         let pool = db.get().await.clone();
         let updated = sqlx::query!(
             r#"
@@ -137,9 +141,6 @@ fn spawn_replacement(
                 remove_file(&target_path).await;
             }
             Err(e) => error!("Couldn't save the normalization of act {act_id}: {e}"),
-        }
-        if let Some(previous) = previous {
-            remove_file(&normalized_dir.join(previous)).await;
         }
     });
 }
