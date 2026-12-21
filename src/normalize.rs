@@ -71,32 +71,55 @@ pub fn normalized_file_name(act_id: ActId) -> String {
     format!("{act_id}.{}.normalized.mp3", Uuid::now_v7())
 }
 
-/// Normalizes `source` into `target` in the background and records the
-/// result for `act_id`, unless the act got another upload meanwhile.
-pub fn spawn(
-    db: ReloadableSqlite,
-    data_path: PathBuf,
+/// Queues a fresh normalized copy of the uploaded song `source` of `act_id`
+/// and normalizes it in the background. The act points at the new copy right
+/// away (status `pending`) and the previous copy is deleted: the one rule for
+/// every caller (upload, re-normalization, resume, restore). Returns false
+/// when the act no longer has `source` as its song, e.g. after another upload.
+pub async fn queue(
+    db: &ReloadableSqlite,
+    data_path: &Path,
     act_id: ActId,
     source: String,
-    target: String,
-) {
-    spawn_replacement(db, data_path, act_id, source, target, None);
+) -> sqlx::Result<bool> {
+    let pool = db.get().await.clone();
+    let previous = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT song_file_normalized FROM acts WHERE id = ? AND song_file = ?",
+    )
+    .bind(act_id)
+    .bind(&source)
+    .fetch_optional(&pool)
+    .await?
+    .flatten();
+    let target = normalized_file_name(act_id);
+    let updated = sqlx::query(
+        "UPDATE acts SET song_file_normalized = ?, normalization_status = 'pending', \
+         song_duration_ms = NULL WHERE id = ? AND song_file = ?",
+    )
+    .bind(&target)
+    .bind(act_id)
+    .bind(&source)
+    .execute(&pool)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Ok(false);
+    }
+    if let Some(previous) = previous {
+        remove_file(&song_files::normalized_dir(data_path).join(previous)).await;
+    }
+    spawn(db.clone(), data_path.to_owned(), act_id, source, target);
+    Ok(true)
 }
 
-fn spawn_replacement(
-    db: ReloadableSqlite,
-    data_path: PathBuf,
-    act_id: ActId,
-    source: String,
-    target: String,
-    previous: Option<String>,
-) {
+/// Normalizes `source` into `target` in the background and records the
+/// result for `act_id`, unless the act got another upload meanwhile.
+fn spawn(db: ReloadableSqlite, data_path: PathBuf, act_id: ActId, source: String, target: String) {
     tokio::spawn(async move {
         let _permit = JOBS.acquire().await.expect("semaphore is never closed");
         let normalized_dir = song_files::normalized_dir(&data_path);
         let target_path = normalized_dir.join(&target);
         let started = std::time::Instant::now();
-        let result = match tokio::fs::create_dir_all(song_files::normalized_dir(&data_path)).await {
+        let result = match tokio::fs::create_dir_all(&normalized_dir).await {
             Ok(()) => {
                 normalize(
                     &song_files::uploaded_dir(&data_path).join(&source),
@@ -115,10 +138,6 @@ fn spawn_replacement(
                 (e.status(), None)
             }
         };
-        // Unreferenced since queueing; gone before the status says the job ended.
-        if let Some(previous) = previous {
-            remove_file(&normalized_dir.join(previous)).await;
-        }
         let pool = db.get().await.clone();
         let updated = sqlx::query!(
             r#"
@@ -145,56 +164,25 @@ fn spawn_replacement(
     });
 }
 
-/// Queues a fresh normalized copy for one act, replacing its prior copy after
-/// the attempt finishes. Returns false when the act or its uploaded song is
-/// missing.
+/// Queues a fresh normalized copy for one act. Returns false when the act or
+/// its uploaded song is missing.
 pub async fn queue_replacement(
     db: &ReloadableSqlite,
     data_path: &Path,
     act_id: ActId,
 ) -> sqlx::Result<bool> {
     let pool = db.get().await.clone();
-    let Some((Some(source), previous)) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "SELECT song_file, song_file_normalized FROM acts WHERE id = ?",
-    )
-    .bind(act_id)
-    .fetch_optional(&pool)
-    .await?
-    else {
-        return Ok(false);
-    };
-    let source_path = song_files::uploaded_dir(data_path).join(&source);
-    let metadata = match tokio::fs::metadata(source_path).await {
-        Ok(metadata) => metadata,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(sqlx::Error::Io(e)),
-    };
-    if !metadata.is_file() {
-        return Ok(false);
+    let source = sqlx::query_scalar::<_, Option<String>>("SELECT song_file FROM acts WHERE id = ?")
+        .bind(act_id)
+        .fetch_optional(&pool)
+        .await?
+        .flatten();
+    match source {
+        Some(source) if song_files::uploaded_dir(data_path).join(&source).is_file() => {
+            queue(db, data_path, act_id, source).await
+        }
+        _ => Ok(false),
     }
-
-    let target = normalized_file_name(act_id);
-    let updated = sqlx::query(
-        "UPDATE acts SET song_file_normalized = ?, normalization_status = 'pending', \
-         song_duration_ms = NULL WHERE id = ? AND song_file = ?",
-    )
-    .bind(&target)
-    .bind(act_id)
-    .bind(&source)
-    .execute(&pool)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Ok(false);
-    }
-    spawn_replacement(
-        db.clone(),
-        data_path.to_owned(),
-        act_id,
-        source,
-        target,
-        previous,
-    );
-    Ok(true)
 }
 
 /// Queues a fresh normalized copy for each act whose uploaded original exists.
@@ -236,21 +224,7 @@ pub async fn resume(db: &ReloadableSqlite, data_path: &Path) -> sqlx::Result<()>
         info!("Normalizing {} song(s) in the background", acts.len());
     }
     for act in acts {
-        let target = normalized_file_name(act.id);
-        sqlx::query!(
-            "UPDATE acts SET song_file_normalized = ?, normalization_status = 'pending' WHERE id = ?",
-            target,
-            act.id
-        )
-        .execute(&pool)
-        .await?;
-        spawn(
-            db.clone(),
-            data_path.to_owned(),
-            act.id,
-            act.song_file,
-            target,
-        );
+        queue(db, data_path, act.id, act.song_file).await?;
     }
 
     Ok(())
@@ -277,16 +251,9 @@ pub async fn requeue_missing(db: &ReloadableSqlite, data_path: &Path) -> sqlx::R
         if !original_exists || normalized_exists {
             continue;
         }
-        let target = normalized_file_name(id);
-        sqlx::query(
-            "UPDATE acts SET song_file_normalized = ?, normalization_status = 'pending' WHERE id = ?",
-        )
-        .bind(&target)
-        .bind(id)
-        .execute(&pool)
-        .await?;
-        spawn(db.clone(), data_path.to_owned(), id, song_file, target);
-        queued += 1;
+        if queue(db, data_path, id, song_file).await? {
+            queued += 1;
+        }
     }
     Ok(queued)
 }

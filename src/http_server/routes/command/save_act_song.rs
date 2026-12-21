@@ -177,42 +177,21 @@ pub async fn save_act_song(
     tokio::fs::write(&path, &data)
         .await
         .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
-    let previous_normalized = sqlx::query_scalar!(
-        "SELECT song_file_normalized FROM acts WHERE id = ?",
-        query.act_id
-    )
-    .fetch_optional(&db)
-    .await?
-    .flatten();
-    let normalized = normalize::normalized_file_name(query.act_id);
     sqlx::query!(
-        r#"
-        UPDATE acts
-        SET song_file_name = ?, song_file = ?, song_checked = FALSE,
-            song_file_normalized = ?, normalization_status = 'pending',
-            song_duration_ms = NULL
-        WHERE id = ?
-        "#,
+        "UPDATE acts SET song_file_name = ?, song_file = ?, song_checked = FALSE WHERE id = ?",
         file_name,
         save_file_name,
-        normalized,
         query.act_id,
     )
     .execute(&db)
     .await?;
-    if let Some(previous) = previous_normalized {
-        normalize::remove_file(
-            &crate::song_files::normalized_dir(&http_options.data_path).join(previous),
-        )
-        .await;
-    }
-    normalize::spawn(
-        reloadable_db,
-        http_options.data_path.clone(),
+    normalize::queue(
+        &reloadable_db,
+        &http_options.data_path,
         query.act_id,
         save_file_name,
-        normalized,
-    );
+    )
+    .await?;
 
     Ok(Json(SaveActSongResponse {}))
 }
