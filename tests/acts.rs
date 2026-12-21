@@ -1282,3 +1282,69 @@ async fn club_acts_carry_their_category() {
         app.category_id("EWU13").await.to_string()
     );
 }
+
+#[tokio::test]
+async fn song_commands_answer_404_for_an_unknown_act() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let checker_id = app
+        .create_user_with_roles("Checker", &["music_check"])
+        .await;
+    let checker = app.cookie_for(checker_id);
+    let unknown = einrad_server::ids::ActId::new();
+
+    let response = app
+        .post(
+            "/api/command/set_original_song",
+            json!({ "act_id": unknown, "use_original_song": true }),
+            Some(&checker),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    let response = app
+        .post(
+            "/api/command/renormalize_song",
+            json!({ "act_id": unknown }),
+            Some(&checker),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn renormalizing_a_song_without_its_upload_changes_nothing() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db.clone()).await;
+    let (_, single, _) = club_with_acts(&app).await;
+    let checker_id = app
+        .create_user_with_roles("Max Müller", &["music_check"])
+        .await;
+    let checker = app.cookie_for(checker_id);
+    sqlx::query(
+        "UPDATE acts SET song_file = 'gone.mp3', song_file_name = 'gone.mp3', \
+         song_file_normalized = 'gone.normalized.mp3', normalization_status = 'done' \
+         WHERE id = ?",
+    )
+    .bind(single)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let response = app
+        .post(
+            "/api/command/renormalize_song",
+            json!({ "act_id": single }),
+            Some(&checker),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    let (file, status): (String, String) =
+        sqlx::query_as("SELECT song_file_normalized, normalization_status FROM acts WHERE id = ?")
+            .bind(single)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        (file.as_str(), status.as_str()),
+        ("gone.normalized.mp3", "done")
+    );
+}
