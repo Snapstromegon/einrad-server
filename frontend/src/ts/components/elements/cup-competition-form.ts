@@ -530,6 +530,22 @@ export default class CupCompetitionForm extends LitElement {
             />
             Pokalgewinner der Finals bekommen zusätzlich eine Medaille</label
           >
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="replacements_get_medal"
+              .checked=${c.replacements_get_medal}
+            />
+            Ersatzfahrer bekommen Medaillen</label
+          >
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="finals_get_certificates"
+              .checked=${c.finals_get_certificates}
+            />
+            Finals bekommen Urkunden</label
+          >
           <p class="muted small">
             Gruppen bekommen immer einen Pokal je Gruppe und Medaillen für alle.
           </p>
@@ -834,6 +850,8 @@ export default class CupCompetitionForm extends LitElement {
       secondary_color: this.colors.secondary,
       trophy_places: number("trophy_places"),
       trophy_winners_get_medal: form.has("trophy_winners_get_medal"),
+      replacements_get_medal: form.has("replacements_get_medal"),
+      finals_get_certificates: form.has("finals_get_certificates"),
     };
     const source = text("photos_source");
     const photos = source

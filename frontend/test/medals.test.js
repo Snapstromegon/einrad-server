@@ -16,8 +16,13 @@ const act = (category, regular, replacements = 0) => ({
   ],
 });
 
-const podium = { trophy_places: 3, trophy_winners_get_medal: false };
-const firstOnly = { trophy_places: 1, trophy_winners_get_medal: false };
+const podium = {
+  trophy_places: 3,
+  trophy_winners_get_medal: false,
+  replacements_get_medal: true,
+  finals_get_certificates: true,
+};
+const firstOnly = { ...podium, trophy_places: 1 };
 
 const final = (name, act_type, counts, description = null) => ({
   name,
@@ -49,12 +54,15 @@ describe("medals", () => {
     const [groups, singles, large] = summarizeMedals(categories, acts, podium);
     assert.equal(groups.label, "Kleingruppe U15");
     assert.equal(groups.starts, 4);
-    // Gold, silver and bronze each for the largest start (6 riders), as
-    // any start may win; replacements get no sticker.
-    assert.deepEqual(groups.medals, [6, 6, 6]);
-    assert.equal(groups.minPerStart, 3);
-    assert.equal(groups.maxPerStart, 6);
-    assert.equal(groups.replacements, 3);
+    // Gold, silver and bronze each for the largest start (5 + 2 replacement
+    // riders), as any start may win; replacements get a medal too.
+    assert.deepEqual(groups.medals, [7, 7, 7]);
+    assert.equal(groups.minPerStart, 4);
+    assert.equal(groups.maxPerStart, 7);
+    // A certificate for every rider of every start, replacements included.
+    assert.equal(groups.certificates, 21);
+    assert.equal(large.certificates, 22);
+    assert.equal(singles.certificates, 0);
     assert.equal(singles.label, "EWU11");
     assert.deepEqual(singles.medals, [0, 0, 0]);
     // Group categories are finals themselves: a trophy for each start on
@@ -66,12 +74,20 @@ describe("medals", () => {
     assert.deepEqual(large.trophies, [1, 1, 0]);
 
     // Trophies only for the winner; every podium rider still gets a medal.
-    const [winnerOnly] = summarizeMedals(categories, acts, {
-      trophy_places: 1,
-      trophy_winners_get_medal: false,
-    });
+    const [winnerOnly] = summarizeMedals(categories, acts, firstOnly);
     assert.deepEqual(winnerOnly.trophies, [1, 0, 0]);
-    assert.deepEqual(winnerOnly.medals, [6, 6, 6]);
+    assert.deepEqual(winnerOnly.medals, [7, 7, 7]);
+
+    // Without medals for replacements the largest start has 6 regular
+    // riders; every rider still gets a certificate.
+    const [regularOnly] = summarizeMedals(categories, acts, {
+      ...podium,
+      replacements_get_medal: false,
+    });
+    assert.deepEqual(regularOnly.medals, [6, 6, 6]);
+    assert.equal(regularOnly.minPerStart, 3);
+    assert.equal(regularOnly.maxPerStart, 6);
+    assert.equal(regularOnly.certificates, 21);
   });
 
   test("single and pair categories get no trophies", () => {
@@ -114,14 +130,22 @@ describe("medals", () => {
   });
 
   test("trophy winners can get a medal too", () => {
+    assert.deepEqual(awards({ ...firstOnly, trophy_winners_get_medal: true }), [
+      ["Finale 1 Einzel Weiblich", [1, 0, 0], [1, 1, 1]],
+      ["Finale 2 P", [2, 0, 0], [2, 2, 2]],
+      ["Finale P klein", [2, 0, 0], [2, 2, 0]],
+      ["Leer", [0, 0, 0], [0, 0, 0]],
+    ]);
+  });
+
+  test("finalAwards gives every rider of a final a certificate", () => {
+    const certificates = (settings) =>
+      finalAwards(finals, settings).map((f) => f.certificates);
+    // A pair is two riders per slot.
+    assert.deepEqual(certificates(podium), [5, 16, 4, 0]);
     assert.deepEqual(
-      awards({ trophy_places: 1, trophy_winners_get_medal: true }),
-      [
-        ["Finale 1 Einzel Weiblich", [1, 0, 0], [1, 1, 1]],
-        ["Finale 2 P", [2, 0, 0], [2, 2, 2]],
-        ["Finale P klein", [2, 0, 0], [2, 2, 0]],
-        ["Leer", [0, 0, 0], [0, 0, 0]],
-      ],
+      certificates({ ...podium, finals_get_certificates: false }),
+      [0, 0, 0, 0],
     );
   });
 

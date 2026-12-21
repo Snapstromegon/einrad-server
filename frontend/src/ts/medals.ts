@@ -12,7 +12,10 @@ export const PODIUM = 3;
 /** The competition's settings for which places get a trophy. */
 export type AwardSettings = Pick<
   schemas.Competition,
-  "trophy_places" | "trophy_winners_get_medal"
+  | "trophy_places"
+  | "trophy_winners_get_medal"
+  | "replacements_get_medal"
+  | "finals_get_certificates"
 >;
 
 export interface MedalCategory {
@@ -20,7 +23,10 @@ export interface MedalCategory {
   /** Text on the stickers: the description, or the name without one. */
   label: string;
   starts: number;
-  /** Fewest and most regular riders of one start. */
+  /**
+   * Fewest and most riders of one start with a medal: with
+   * `replacements_get_medal` replacements included.
+   */
   minPerStart: number;
   maxPerStart: number;
   /**
@@ -28,8 +34,8 @@ export interface MedalCategory {
    * color counts the riders of the largest start.
    */
   medals: number[];
-  /** Replacement riders in the category; they get no sticker. */
-  replacements: number;
+  /** One per rider of every start, replacements included. */
+  certificates: number;
   /**
    * Trophies per place. A group category counts its group final's
    * trophies: each start on a trophy place gets one, besides the riders'
@@ -77,22 +83,22 @@ export const summarizeMedals = (
 
   return names.map((name): MedalCategory => {
     const categoryActs = actsByCategory.get(name) ?? [];
-    // Only regular riders get a medal; replacements are listed separately.
-    const regular = categoryActs
-      .map((act) => act.participants.filter((p) => !p.is_replacement).length)
+    const riders = categoryActs
+      .map(
+        (act) =>
+          act.participants.filter(
+            (p) => settings.replacements_get_medal || !p.is_replacement,
+          ).length,
+      )
       .sort((a, b) => b - a);
     return {
       name,
       label: labels.get(name) ?? name,
       starts: categoryActs.length,
-      minPerStart: regular.at(-1) ?? 0,
-      maxPerStart: regular[0] ?? 0,
-      medals: perPlace(categoryActs.length, regular[0] ?? 0),
-      replacements: categoryActs.reduce(
-        (total, act) =>
-          total + act.participants.filter((p) => p.is_replacement).length,
-        0,
-      ),
+      minPerStart: riders.at(-1) ?? 0,
+      maxPerStart: riders[0] ?? 0,
+      medals: perPlace(categoryActs.length, riders[0] ?? 0),
+      certificates: sum(categoryActs.map((act) => act.participants.length)),
       trophies: perPlace(
         groupCategories.has(name)
           ? Math.min(settings.trophy_places, categoryActs.length)
@@ -166,6 +172,8 @@ export interface FinalAwards {
   trophies: number[];
   /** Medals per place (gold, silver, bronze). */
   medals: number[];
+  /** One per rider of every slot, with `finals_get_certificates`. */
+  certificates: number;
 }
 
 /**
@@ -197,5 +205,6 @@ export const finalAwards = (
         medals: settings.trophy_winners_get_medal
           ? medalled
           : medalled.map((n, place) => (place < trophyPlaces ? 0 : n)),
+        certificates: settings.finals_get_certificates ? slots * riders : 0,
       };
     });

@@ -128,15 +128,29 @@ export default class CupViewAdminMedals extends LitElement {
       [
         this.systemStatus?.competition?.trophy_places,
         this.systemStatus?.competition?.trophy_winners_get_medal,
+        this.systemStatus?.competition?.replacements_get_medal,
+        this.systemStatus?.competition?.finals_get_certificates,
       ] as const,
-    task: async ([trophy_places, trophy_winners_get_medal]) => {
+    task: async ([
+      trophy_places,
+      trophy_winners_get_medal,
+      replacements_get_medal,
+      finals_get_certificates,
+    ]) => {
       if (
         trophy_places === undefined ||
-        trophy_winners_get_medal === undefined
+        trophy_winners_get_medal === undefined ||
+        replacements_get_medal === undefined ||
+        finals_get_certificates === undefined
       ) {
         return initialState;
       }
-      const settings = { trophy_places, trophy_winners_get_medal };
+      const settings = {
+        trophy_places,
+        trophy_winners_get_medal,
+        replacements_get_medal,
+        finals_get_certificates,
+      };
       const [categories, startlist, finals] = await Promise.all([
         unwrap(client.listCategories()),
         unwrap(client.startlist()),
@@ -215,8 +229,7 @@ export default class CupViewAdminMedals extends LitElement {
       );
     const medals = byPlace("medals");
     const trophies = byPlace("trophies");
-    const total = (key: "starts" | "replacements") =>
-      sum(summary.map((c) => c[key]));
+    const total = (key: "starts") => sum(summary.map((c) => c[key]));
     const sheetCount = sheets.length;
     return html`<div class="page-pad no-print">
       <div class="toolbar">
@@ -239,9 +252,6 @@ export default class CupViewAdminMedals extends LitElement {
             ${STICKERS_PER_SHEET}</span
           >
           <span class="kpi"><b>${total("starts")}</b> Starts</span>
-          <span class="kpi" title="Ersatzfahrer bekommen keinen Aufkleber"
-            ><b>${total("replacements")}</b> Ersatzfahrer</span
-          >
         </div>
         <span class="spacer"></span>
         <button
@@ -254,7 +264,8 @@ export default class CupViewAdminMedals extends LitElement {
       </div>
       <p class="muted small">
         Je Kategorie bekommen die ${PODIUM} Podestplätze Medaillen für jede
-        Fahrerin und jeden Fahrer, ohne Ersatzfahrer. Jeder Start kann
+        Fahrerin und jeden Fahrer,
+        ${settings.replacements_get_medal ? "auch für" : "ohne"} Ersatzfahrer. Jeder Start kann
         gewinnen, daher zählt jede Farbe die FahrerInnen des größten Starts.
         Gruppen starten direkt im Finale, daher zählt die Gruppenkategorie ihr
         Finale mit: Jeder Gruppenstart auf ${trophyPlacesText(settings)}
@@ -271,12 +282,11 @@ export default class CupViewAdminMedals extends LitElement {
             <th class="num">Starts</th>
             <th
               class="num"
-              title="FahrerInnen je Start (ohne Ersatzfahrer); bei Gruppen kleinster bis größter Start"
+              title="FahrerInnen mit Medaille je Start; bei Gruppen kleinster bis größter Start"
             >
               FahrerInnen/Start
             </th>
             ${repeat(COLORS, (color) => html`<th class="num">${color}</th>`)}
-            <th class="num" title="Ersatzfahrer, ohne Aufkleber">Ersatz</th>
             <th class="num" title="Ein Pokal je Gruppenstart auf einem Pokalplatz">
               Pokale
             </th>
@@ -300,7 +310,6 @@ export default class CupViewAdminMedals extends LitElement {
                   }
                 </td>
                 ${repeat(c.medals, (n) => html`<td class="num">${n || ""}</td>`)}
-                <td class="num">${c.replacements || ""}</td>
                 <td class="num">${sum(c.trophies) || ""}</td>
                 <td class="num">${sheetText(c)}</td>
               </tr>`,
@@ -318,7 +327,6 @@ export default class CupViewAdminMedals extends LitElement {
                   ${sum(summary.map((c) => c.medals[place] ?? 0))}
                 </td>`,
             )}
-            <td class="num">${total("replacements")}</td>
             <td class="num">${sum(summary.map((c) => sum(c.trophies)))}</td>
             <td></td>
           </tr>
@@ -341,6 +349,7 @@ export default class CupViewAdminMedals extends LitElement {
           : nothing
       }
       ${finals.length ? this.renderFinals(settings, finals) : nothing}
+      ${this.renderCertificates(settings, rows)}
       ${this.renderTrophyList(rows)}
     </div>`;
   }
@@ -389,6 +398,51 @@ export default class CupViewAdminMedals extends LitElement {
               </tr>`,
           )}
         </tbody>
+      </table>`;
+  }
+
+  /** A certificate for every rider of every start, replacements included. */
+  private renderCertificates(
+    settings: AwardSettings,
+    rows: { name: string; certificates: number }[],
+  ) {
+    const total = sum(rows.map((row) => row.certificates));
+    if (total === 0) {
+      return nothing;
+    }
+    return html`<h2>Urkunden</h2>
+      <p class="muted small">
+        Eine Urkunde für jede Fahrerin und jeden Fahrer jeder Kür, auch für
+        Ersatzfahrer${
+          settings.finals_get_certificates
+            ? html`, und für jeden Platz der Einzel- und Paarfinals`
+            : nothing
+        }.
+      </p>
+      <table class="dense fit">
+        <thead>
+          <tr>
+            <th>Kategorie / Finale</th>
+            <th class="num">Urkunden</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${repeat(
+            rows.filter((row) => row.certificates > 0),
+            (row) => row.name,
+            (row) =>
+              html`<tr>
+                <td><b>${row.name}</b></td>
+                <td class="num">${row.certificates}</td>
+              </tr>`,
+          )}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td>Summe</td>
+            <td class="num">${total}</td>
+          </tr>
+        </tfoot>
       </table>`;
   }
 
