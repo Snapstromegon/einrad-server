@@ -68,8 +68,6 @@ interface EntryDraft {
   label: string;
   /** Custom entries only: "m:ss" or plain seconds. */
   duration: string;
-  /** Start blocks only: own Einfahrzeit as "m:ss"; "" for the category's. */
-  einfahrzeit: string;
   /** Custom entries only: photos next to the clock on the info board. */
   showPhotos: boolean;
   /** Custom entries only: an internal timeplan entry, for the orga team. */
@@ -1400,7 +1398,11 @@ export default class CupViewAdminTimeplan extends LitElement {
         }
         <button
           class="icon-btn danger"
-          title="Einfahrzeit entfernen"
+          title=${
+            entry.category_id || entry.final_id
+              ? "Einfahrzeit entfernen: der Block teilt sich die der Kategorie davor"
+              : "Einfahrzeit entfernen"
+          }
           aria-label="Einfahrzeit entfernen"
           data-id=${entry.id}
           ?disabled=${disabled || block.einfahrzeit_seconds === 0}
@@ -1724,11 +1726,6 @@ export default class CupViewAdminTimeplan extends LitElement {
             })
           : null;
     const problems = this.draftProblems(editing, index);
-    const defaultWarmup = category
-      ? (data.categories.get(category)?.einfahrzeit_seconds ?? 0)
-      : finalId
-        ? (data.finals.get(finalId)?.einfahrzeit_seconds ?? 0)
-        : 0;
     return html`<tr class="editing" @keydown=${this.onEditKeydown}>
       <td class="num muted">${original ? index + 1 : "neu"}</td>
       <td>${original ? this.renderStatus(original) : nothing}</td>
@@ -1855,27 +1852,9 @@ export default class CupViewAdminTimeplan extends LitElement {
                 .value=${draft.duration}
                 @input=${this.onDraftInput}
               />`
-            : html`<input
-                class=${classMap({
-                  inline: true,
-                  num: true,
-                  dur: true,
-                  invalid: problems.einfahrzeit,
-                })}
-                type="text"
-                placeholder=${formatDuration(defaultWarmup)}
-                title=${`Einfahrzeit des Blocks als m:ss; leer: ${
-                  category
-                    ? "die der Kategorie"
-                    : finalId
-                      ? "die des Finales"
-                      : "keine"
-                } (${formatDuration(defaultWarmup)})`}
-                aria-label="Einfahrzeit"
-                data-field="einfahrzeit"
-                .value=${draft.einfahrzeit}
-                @input=${this.onDraftInput}
-              />`
+            : duration?.seconds == null
+              ? ""
+              : formatDuration(duration.seconds)
         }
       </td>
       <td class="actions">
@@ -1916,10 +1895,6 @@ export default class CupViewAdminTimeplan extends LitElement {
       earliestInvalid,
       label: (custom || draft.category === BLOCK) && !draft.label.trim(),
       duration: custom && !parseDuration(draft.duration),
-      einfahrzeit:
-        !custom &&
-        !!draft.einfahrzeit.trim() &&
-        parseDuration(draft.einfahrzeit) === null,
     };
   }
 
@@ -1955,7 +1930,6 @@ export default class CupViewAdminTimeplan extends LitElement {
         category: "",
         label: "",
         duration: "",
-        einfahrzeit: "",
         showPhotos: true,
         internal: false,
       },
@@ -1972,7 +1946,11 @@ export default class CupViewAdminTimeplan extends LitElement {
     this.startNew(Number((e.currentTarget as HTMLElement).dataset.id));
   }
 
-  private startEditing(entry: Entry) {
+  private onEdit(e: Event) {
+    const entry = this.entryById((e.currentTarget as HTMLElement).dataset.id);
+    if (!entry) {
+      return;
+    }
     this.error = "";
     this.editing = {
       original: entry,
@@ -1991,25 +1969,12 @@ export default class CupViewAdminTimeplan extends LitElement {
           entry.duration_seconds === undefined
             ? ""
             : formatDuration(entry.duration_seconds),
-        einfahrzeit:
-          entry.einfahrzeit_seconds === null ||
-          entry.einfahrzeit_seconds === undefined
-            ? ""
-            : formatDuration(entry.einfahrzeit_seconds),
         showPhotos: entry.show_photos,
         internal: entry.internal,
       },
       earliestChanged: false,
     };
     this.focusEditRow();
-  }
-
-  private onEdit(e: Event) {
-    const entry = this.entryById((e.currentTarget as HTMLElement).dataset.id);
-    if (!entry) {
-      return;
-    }
-    this.startEditing(entry);
   }
 
   private onWarmupEdit(e: Event) {
@@ -2092,19 +2057,8 @@ export default class CupViewAdminTimeplan extends LitElement {
   private async saveWarmup(entry: Entry, seconds: number, failure: string) {
     await this.command(failure, async () => {
       await unwrap(
-        client.editTimeplanEntry({
-          body: {
-            id: entry.id,
-            earliest_start_time: entry.earliest_start_time,
-            category_id: entry.category_id ?? null,
-            final_id: entry.final_id ?? null,
-            label: entry.label ?? null,
-            duration_seconds: entry.duration_seconds ?? null,
-            kind: "acts",
-            einfahrzeit_seconds: seconds,
-            show_photos: entry.show_photos,
-            internal: entry.internal,
-          },
+        client.setBlockWarmup({
+          body: { timeplan_id: entry.id, einfahrzeit_seconds: seconds },
         }),
       );
     });
@@ -2173,8 +2127,6 @@ export default class CupViewAdminTimeplan extends LitElement {
       problems.label && "Bitte eine Bezeichnung eingeben.",
       problems.duration &&
         "Bitte eine Dauer als m:ss (z. B. 15:00) oder in Sekunden eingeben.",
-      problems.einfahrzeit &&
-        "Bitte die Einfahrzeit als m:ss (z. B. 5:00) eingeben oder leer lassen.",
     ].filter(Boolean);
     if (messages.length) {
       this.error = messages.join("\n");
@@ -2200,10 +2152,8 @@ export default class CupViewAdminTimeplan extends LitElement {
       final_id: finalId,
       label: draft.label.trim() || null,
       duration_seconds: custom ? parseDuration(draft.duration) : null,
-      einfahrzeit_seconds:
-        !custom && draft.einfahrzeit.trim()
-          ? parseDuration(draft.einfahrzeit)
-          : null,
+      // Edited in the block's warm-up row only.
+      einfahrzeit_seconds: original?.einfahrzeit_seconds ?? null,
       show_photos: !custom || draft.showPhotos,
       internal: custom && draft.internal,
     };

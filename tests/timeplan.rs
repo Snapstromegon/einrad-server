@@ -155,6 +155,10 @@ async fn timeplan_commands_require_admin() {
             "/api/command/reset_block_order",
             json!({ "timeplan_id": 1 }),
         ),
+        (
+            "/api/command/set_block_warmup",
+            json!({ "timeplan_id": 1, "einfahrzeit_seconds": 60 }),
+        ),
     ] {
         let response = app.post(uri, body.clone(), Some(&user)).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN, "{uri}");
@@ -1758,6 +1762,24 @@ async fn a_block_without_category_warms_up_only_with_its_own_time() {
     // The shared warm-up passes it by.
     assert_eq!(slot_names(&items[2]), [c1.to_string()]);
     assert_eq!(items[2]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
+
+    // Its warm-up is the block's own.
+    let response = set_warmup(&app, &admin, late, 120).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(list_timeplan(&app).await[1]["einfahrzeit_seconds"], 120);
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 120);
+
+    // Without it, the shared warm-up passes it by again.
+    let response = set_warmup(&app, &admin, late, 0).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(
+        list_timeplan(&app).await[1]["einfahrzeit_seconds"],
+        Value::Null
+    );
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 0);
+    assert_eq!(items[2]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
 }
 
 /// The custom entry labelled `label` in the prediction and in the list.
@@ -1926,4 +1948,113 @@ async fn start_blocks_cant_be_internal() {
         )
         .await;
     assert_ne!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+async fn set_warmup(
+    app: &TestApp,
+    admin: &str,
+    timeplan_id: i64,
+    einfahrzeit_seconds: i64,
+) -> TestResponse {
+    app.post(
+        "/api/command/set_block_warmup",
+        json!({ "timeplan_id": timeplan_id, "einfahrzeit_seconds": einfahrzeit_seconds }),
+        Some(admin),
+    )
+    .await
+}
+
+async fn category_warmup(app: &TestApp, admin: &str, category: &str) -> Value {
+    let response = app.get("/api/query/list_categories", Some(admin)).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == category)
+        .unwrap()["einfahrzeit_seconds"]
+        .clone()
+}
+
+#[tokio::test]
+async fn a_category_blocks_warmup_is_the_categorys() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    single(&app, &owner, club_id, "Anna", false, "2015").await;
+    single(&app, &owner, club_id, "Carl", true, "2015").await;
+    let mut overridden = category_entry("EMU13", None);
+    overridden["einfahrzeit_seconds"] = json!(60);
+    replace_timeplan(
+        &app,
+        &admin,
+        &[category_entry("EMU15", Some(START)), overridden],
+    )
+    .await;
+    let blocks = ids(&list_timeplan(&app).await);
+
+    for (block, seconds) in [(blocks[0], 600), (blocks[1], 300)] {
+        let response = set_warmup(&app, &admin, block, seconds).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+    assert_eq!(category_warmup(&app, &admin, "EMU15").await, 600);
+    assert_eq!(category_warmup(&app, &admin, "EMU13").await, 300);
+    assert_eq!(
+        list_timeplan(&app).await[1]["einfahrzeit_seconds"],
+        Value::Null
+    );
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 300);
+
+    // 0: it shares the warm-up of the category before it.
+    let response = set_warmup(&app, &admin, blocks[1], 0).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(category_warmup(&app, &admin, "EMU13").await, 0);
+    let items = predicted_items(&app).await;
+    // The category before is empty, so its shared warm-up comes along.
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
+}
+
+#[tokio::test]
+async fn set_block_warmup_refuses_what_has_no_warmup_to_set() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            category_entry("EMU15", Some(START)),
+            custom_entry("Pause", 900),
+        ],
+    )
+    .await;
+    let entries = ids(&list_timeplan(&app).await);
+    let before = category_warmup(&app, &admin, "EMU15").await;
+
+    rejected(
+        &set_warmup(&app, &admin, entries[0], -1).await,
+        "nicht negativ",
+    );
+    rejected(
+        &set_warmup(&app, &admin, entries[1], 60).await,
+        "Nur Startblöcke",
+    );
+    assert_eq!(
+        set_warmup(&app, &admin, 9999, 60).await.status,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("UPDATE timeplan SET started_at = $1, ended_at = $1 WHERE id = $2")
+        .bind(START)
+        .bind(entries[0])
+        .execute(&app.db)
+        .await
+        .unwrap();
+    rejected(
+        &set_warmup(&app, &admin, entries[0], 60).await,
+        "schon beendet",
+    );
+    assert_eq!(category_warmup(&app, &admin, "EMU15").await, before);
 }

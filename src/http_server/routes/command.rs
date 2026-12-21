@@ -97,6 +97,7 @@ mod set_act_order;
 mod set_act_withdrawn;
 mod set_assignment_absent;
 mod set_block_order;
+mod set_block_warmup;
 mod set_break_image;
 mod set_checked_in;
 mod set_club_group_members;
@@ -209,6 +210,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(move_timeplan_up::move_timeplan_up))
         .routes(routes!(move_timeplan_down::move_timeplan_down))
         .routes(routes!(set_block_order::set_block_order))
+        .routes(routes!(set_block_warmup::set_block_warmup))
         .routes(routes!(reset_block_order::reset_block_order))
         .routes(routes!(reload_db::reload_db))
         .routes(routes!(create_db_backup::create_db_backup))
