@@ -42,8 +42,7 @@ import {
 } from "../../utils";
 
 /** How often the info board asks for new sponsors, in ms. */
-// Just under the slow poll, so it doesn't skip every other run.
-const SPONSORS_RELOAD_MS = 55_000;
+const SPONSORS_RELOAD_MS = 60_000;
 
 type Act = schemas.Act;
 type Timeplan = schemas.Timeplan;
@@ -415,6 +414,8 @@ export default class CupViewInfoBoard extends LitElement {
       return this.refresh(signal);
     },
     1000,
+    // Predicted times move with the clock, without an event.
+    { slowMs: 10_000 },
   );
   // The status also changes with the clock alone, e.g. when judging ends.
   clock = new PollController(this, 1000, () => {
