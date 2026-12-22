@@ -19,9 +19,7 @@ pub struct ActOrderBody {
     order: Option<i64>,
 }
 
-/// EditClubAct a new user.
-///
-/// This endpoint is used to create a new user.
+/// Set an act's position in the start order.
 #[utoipa::path(
     post,
     tags=["command", "club"],

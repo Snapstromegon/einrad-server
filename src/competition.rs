@@ -1,3 +1,12 @@
+//! The competition: one per database (ADR 0001), so "current" is the row with the
+//! latest start date. The database is its source, the competition file only an
+//! import (ADR 0005).
+//!
+//! [`upsert_competition`] writes neither the colors (`crate::colors`) nor the logo,
+//! images and sponsors, which have their own writers. The publication
+//! timestamps have their own commands, but a file import also unpublishes the
+//! jury plan (`crate::seed`).
+
 use time::{Date, OffsetDateTime};
 
 use crate::{
