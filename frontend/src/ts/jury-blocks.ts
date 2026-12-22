@@ -217,24 +217,32 @@ export const rideIndex = (
   return index;
 };
 
+/** The blocks with an act of a heat's categories, or with a final's starts. */
+const sessionBlocks = (
+  unit: { id: string; kind: "heat" | "final" },
+  session: { categories: { id: string }[] },
+  blocks: PlanBlock[],
+) => {
+  const ids = new Set(session.categories.map((c) => c.id));
+  return blocks.filter((b) =>
+    unit.kind === "final"
+      ? b.finalIds.includes(unit.id)
+      : b.categoryIds.some((id) => ids.has(id)),
+  );
+};
+
 /**
- * The block position of a Durchgang, as a list of none or one: the first
- * block with an act of a heat's categories (like the jury plan), or a final's
- * own block.
+ * The block position of a Durchgang, as a list of none or one: the first of
+ * its blocks, like the jury plan.
  */
 export const sessionPositions = (
   unit: { id: string; kind: "heat" | "final" },
   session: { categories: { id: string }[] },
   blocks: PlanBlock[],
-): number[] => {
-  const ids = new Set(session.categories.map((c) => c.id));
-  const block = blocks.find((b) =>
-    unit.kind === "final"
-      ? b.finalIds.includes(unit.id)
-      : b.categoryIds.some((id) => ids.has(id)),
-  );
-  return block ? [block.position] : [];
-};
+): number[] =>
+  sessionBlocks(unit, session, blocks)
+    .slice(0, 1)
+    .map((b) => b.position);
 
 export interface RideConflict {
   level: RideLevel;
@@ -307,8 +315,11 @@ export const judgeConflicts = (
   index: Map<string, RideBlock[]>,
   blocks: PlanBlock[],
 ): Map<string, RideConflict> => {
+  // A link's judges sit through all of its blocks, not only the first ones.
   const positions = sessions.flatMap(({ unit, session }) =>
-    sessionPositions(unit, session, blocks),
+    sessions.length > 1
+      ? sessionBlocks(unit, session, blocks).map((b) => b.position)
+      : sessionPositions(unit, session, blocks),
   );
   const result = new Map<string, RideConflict>();
   for (const judge of judges) {

@@ -573,4 +573,23 @@ describe("judgeConflicts", () => {
     const next = { unit: { id: "g", kind: "heat" }, session: cats("c2") };
     assert.equal(level([next]), "adjacent");
   });
+
+  test("a link counts every block of its sessions, not only the first", () => {
+    const later = planBlocks([
+      start(day1("10:00"), "A", { home_category_id: "c1" }),
+      start(day1("10:30"), "B", { home_category_id: "c2" }),
+      custom(day1("11:00"), "Pause"),
+      start(day1("11:30"), "C", { home_category_id: "c3" }),
+    ]);
+    const idx = rideIndex(later, [actOf("a-C", "c3", member("r1"))], noFinals);
+    const own = { unit: { id: "h", kind: "heat" }, session: cats("c1") };
+    const partner = {
+      unit: { id: "g", kind: "heat" },
+      session: cats("c2", "c3"),
+    };
+    const level = (...members) =>
+      judgeConflicts(judges, members, idx, later).get("j1")?.level;
+    assert.equal(level(own, partner), "same");
+    assert.equal(level(partner), undefined);
+  });
 });
