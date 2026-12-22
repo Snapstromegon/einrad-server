@@ -23,6 +23,7 @@ use tracing::warn;
 
 use super::etag::{fnv1a, if_none_match};
 use crate::{
+    http_server::extractor::display::InfoBoardViewer,
     images::{self, Slot},
     logo::{self, Format},
     reloadable_sqlite::ReloadableSqlite,
@@ -51,8 +52,10 @@ pub async fn competition_logo(
 }
 
 /// The info board's break image: the competition's own, else its logo, else
-/// the one built into the binary (#291).
+/// the one built into the binary (#291). For paired displays and logged-in
+/// users only.
 pub async fn break_image(
+    _: InfoBoardViewer,
     Extension(db): Extension<ReloadableSqlite>,
     request: HeaderMap,
 ) -> Response {
@@ -60,8 +63,10 @@ pub async fn break_image(
     serve(db, request, &[Slot::Break, Slot::Logo], default).await
 }
 
-/// A sponsor's logo; 404 if it has none (a sponsor has no default).
+/// A sponsor's logo; 404 if it has none (a sponsor has no default). For
+/// paired displays and logged-in users only.
 pub async fn sponsor_image(
+    _: InfoBoardViewer,
     Extension(db): Extension<ReloadableSqlite>,
     Path(id): Path<i64>,
     request: HeaderMap,

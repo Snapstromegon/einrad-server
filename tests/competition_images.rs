@@ -106,8 +106,9 @@ async fn state(app: &TestApp, admin: &str) -> Value {
     response.body
 }
 
-async fn served(app: &TestApp, url: &str) -> Vec<u8> {
-    app.get_raw(url, &[]).await.bytes
+/// The info board's images need a login or a paired display.
+async fn served(app: &TestApp, admin: &str, url: &str) -> Vec<u8> {
+    app.get_raw(url, &[(header::COOKIE, admin)]).await.bytes
 }
 
 async fn set_url(app: &TestApp, admin: &str, target: &str, url: &str) -> Value {
@@ -123,7 +124,7 @@ async fn set_url(app: &TestApp, admin: &str, target: &str, url: &str) -> Value {
 #[tokio::test]
 async fn the_break_image_falls_back_to_the_logo_then_the_built_in_image() {
     let (app, admin) = app().await;
-    assert_eq!(served(&app, BREAK_URL).await, DEFAULT_BREAK_SVG);
+    assert_eq!(served(&app, &admin, BREAK_URL).await, DEFAULT_BREAK_SVG);
 
     ok(
         &app,
@@ -132,7 +133,7 @@ async fn the_break_image_falls_back_to_the_logo_then_the_built_in_image() {
         json!({ "target": "logo", "svg": SVG_A }),
     )
     .await;
-    assert_eq!(served(&app, BREAK_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_A.as_bytes());
 
     let response = app
         .post_file(
@@ -143,11 +144,11 @@ async fn the_break_image_falls_back_to_the_logo_then_the_built_in_image() {
         )
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(served(&app, BREAK_URL).await, SVG_B.as_bytes());
-    assert_eq!(served(&app, LOGO_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_A.as_bytes());
 
     ok(&app, &admin, "/api/command/remove_break_image", json!({})).await;
-    assert_eq!(served(&app, BREAK_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_A.as_bytes());
     ok(
         &app,
         &admin,
@@ -155,14 +156,18 @@ async fn the_break_image_falls_back_to_the_logo_then_the_built_in_image() {
         json!({}),
     )
     .await;
-    assert_eq!(served(&app, BREAK_URL).await, DEFAULT_BREAK_SVG);
-    assert_eq!(served(&app, LOGO_URL).await, DEFAULT_LOGO);
+    assert_eq!(served(&app, &admin, BREAK_URL).await, DEFAULT_BREAK_SVG);
+    assert_eq!(served(&app, &admin, LOGO_URL).await, DEFAULT_LOGO);
 }
 
 #[tokio::test]
 async fn the_break_image_etag_names_the_image_that_answers() {
     let (app, admin) = app().await;
-    let default = app.get_raw(BREAK_URL, &[]).await.headers[header::ETAG].clone();
+    let default = app
+        .get_raw(BREAK_URL, &[(header::COOKIE, &admin)])
+        .await
+        .headers[header::ETAG]
+        .clone();
     ok(
         &app,
         &admin,
@@ -170,11 +175,14 @@ async fn the_break_image_etag_names_the_image_that_answers() {
         json!({ "target": "logo", "svg": SVG_A }),
     )
     .await;
-    let logo = app.get_raw(BREAK_URL, &[]).await;
+    let logo = app.get_raw(BREAK_URL, &[(header::COOKIE, &admin)]).await;
     assert_ne!(logo.headers[header::ETAG], default);
     let tag = logo.headers[header::ETAG].to_str().unwrap();
     let again = app
-        .get_raw(BREAK_URL, &[(header::IF_NONE_MATCH, tag)])
+        .get_raw(
+            BREAK_URL,
+            &[(header::COOKIE, &admin), (header::IF_NONE_MATCH, tag)],
+        )
         .await;
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
 }
@@ -257,7 +265,7 @@ async fn a_url_image_is_downloaded_and_served_from_the_local_copy() {
 
     // The origin is gone; the local copy is served, and never redirects.
     origin.fail("/break.svg");
-    let raw = app.get_raw(BREAK_URL, &[]).await;
+    let raw = app.get_raw(BREAK_URL, &[(header::COOKIE, &admin)]).await;
     assert_eq!(raw.status, StatusCode::OK);
     assert_eq!(raw.bytes, SVG_A.as_bytes());
     assert!(!raw.headers.contains_key(header::LOCATION));
@@ -269,7 +277,7 @@ async fn a_failed_download_keeps_the_last_good_copy_and_shows_a_warning() {
     let origin = Origin::start().await;
     origin.put("/logo.svg", SVG_A.as_bytes());
     set_url(&app, &admin, "logo", &origin.url("/logo.svg")).await;
-    assert_eq!(served(&app, LOGO_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_A.as_bytes());
 
     origin.fail("/logo.svg");
     let refreshed = ok(&app, &admin, "/api/command/refresh_images", json!({})).await;
@@ -279,13 +287,13 @@ async fn a_failed_download_keeps_the_last_good_copy_and_shows_a_warning() {
         "{logo}"
     );
     assert_eq!(logo["has_image"], true);
-    assert_eq!(served(&app, LOGO_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_A.as_bytes());
 
     // A later good download clears the warning and takes the new image.
     origin.put("/logo.svg", SVG_B.as_bytes());
     let refreshed = ok(&app, &admin, "/api/command/refresh_images", json!({})).await;
     assert_eq!(refreshed["images"]["logo"]["fetch_error"], Value::Null);
-    assert_eq!(served(&app, LOGO_URL).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_B.as_bytes());
 }
 
 #[tokio::test]
@@ -296,7 +304,7 @@ async fn without_any_good_download_the_default_applies_and_a_warning_shows() {
     let response = set_url(&app, &admin, "logo", &origin.url("/logo.svg")).await;
     assert_eq!(response["images"]["logo"]["has_image"], false);
     assert!(response["images"]["logo"]["fetch_error"].is_string());
-    assert_eq!(served(&app, LOGO_URL).await, DEFAULT_LOGO);
+    assert_eq!(served(&app, &admin, LOGO_URL).await, DEFAULT_LOGO);
 
     // A sponsor without an image isn't listed.
     let id = ok(
@@ -308,12 +316,15 @@ async fn without_any_good_download_the_default_applies_and_a_warning_shows() {
     .await["id"]
         .clone();
     assert_eq!(
-        app.get_raw(&format!("/api/competition/sponsors/{id}/image"), &[])
-            .await
-            .status,
+        app.get_raw(
+            &format!("/api/competition/sponsors/{id}/image"),
+            &[(header::COOKIE, &admin)]
+        )
+        .await
+        .status,
         StatusCode::NOT_FOUND
     );
-    let listed = app.get("/api/query/list_sponsors", None).await;
+    let listed = app.get("/api/query/list_sponsors", Some(&admin)).await;
     assert_eq!(listed.body, json!([]));
 }
 
@@ -335,20 +346,20 @@ async fn startup_downloads_in_the_background_and_survives_unreachable_urls() {
         .execute(&app.db)
         .await
         .unwrap();
-    assert_eq!(served(&app, LOGO_URL).await, DEFAULT_LOGO);
+    assert_eq!(served(&app, &admin, LOGO_URL).await, DEFAULT_LOGO);
 
     let db = ReloadableSqlite::new(app.db.clone(), "sqlite::memory:".to_string());
     ImageFetcher::shared().refresh_in_background(db, None);
     for _ in 0..100 {
-        if served(&app, LOGO_URL).await == SVG_A.as_bytes() {
+        if served(&app, &admin, LOGO_URL).await == SVG_A.as_bytes() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert_eq!(served(&app, LOGO_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_A.as_bytes());
     let images = state(&app, &admin).await;
     assert!(images["break_image"]["fetch_error"].is_string());
-    assert_eq!(served(&app, BREAK_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_A.as_bytes());
 }
 
 #[tokio::test]
@@ -361,7 +372,7 @@ async fn downloads_get_the_checks_of_an_upload() {
     let response = set_url(&app, &admin, "logo", &origin.url("/scripted.svg")).await;
     let error = response["images"]["logo"]["fetch_error"].as_str().unwrap();
     assert!(error.contains("script"), "{error}");
-    assert_eq!(served(&app, LOGO_URL).await, DEFAULT_LOGO);
+    assert_eq!(served(&app, &admin, LOGO_URL).await, DEFAULT_LOGO);
 
     origin.put("/note.txt", b"Kein Bild");
     let response = set_url(&app, &admin, "logo", &origin.url("/note.txt")).await;
@@ -379,7 +390,7 @@ async fn downloads_get_the_checks_of_an_upload() {
         .unwrap();
     origin.put("/large.png", &png);
     set_url(&app, &admin, "logo", &origin.url("/large.png")).await;
-    let scaled = image::load_from_memory(&served(&app, LOGO_URL).await).unwrap();
+    let scaled = image::load_from_memory(&served(&app, &admin, LOGO_URL).await).unwrap();
     assert_eq!((scaled.width(), scaled.height()), (3840, 960));
 }
 
@@ -444,14 +455,14 @@ async fn a_download_that_finishes_after_a_change_is_dropped() {
         .await
         .unwrap();
     assert!(!stored);
-    assert_eq!(served(&app, LOGO_URL).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_B.as_bytes());
 }
 
 #[tokio::test]
 async fn sponsors_are_an_ordered_list_with_names_and_links() {
     let (app, admin) = app().await;
     assert_eq!(
-        app.get("/api/query/list_sponsors", None).await.body,
+        app.get("/api/query/list_sponsors", Some(&admin)).await.body,
         json!([])
     );
 
@@ -483,7 +494,7 @@ async fn sponsors_are_an_ordered_list_with_names_and_links() {
         .as_i64()
         .unwrap();
 
-    let listed = app.get("/api/query/list_sponsors", None).await.body;
+    let listed = app.get("/api/query/list_sponsors", Some(&admin)).await.body;
     let names: Vec<_> = listed
         .as_array()
         .unwrap()
@@ -494,7 +505,12 @@ async fn sponsors_are_an_ordered_list_with_names_and_links() {
     assert_eq!(names, ["Sponsor A", "Sponsor B"]);
     assert_eq!(listed[0]["link"], "https://example.org/a");
     assert_eq!(
-        served(&app, &format!("/api/competition/sponsors/{a}/image")).await,
+        served(
+            &app,
+            &admin,
+            &format!("/api/competition/sponsors/{a}/image")
+        )
+        .await,
         SVG_A.as_bytes()
     );
 
@@ -516,7 +532,7 @@ async fn sponsors_are_an_ordered_list_with_names_and_links() {
         json!({ "ids": [c, a, b] }),
     )
     .await;
-    let listed = app.get("/api/query/list_sponsors", None).await.body;
+    let listed = app.get("/api/query/list_sponsors", Some(&admin)).await.body;
     let names: Vec<_> = listed
         .as_array()
         .unwrap()
@@ -552,7 +568,7 @@ async fn sponsors_are_an_ordered_list_with_names_and_links() {
         json!({ "id": a }),
     )
     .await;
-    let listed = app.get("/api/query/list_sponsors", None).await.body;
+    let listed = app.get("/api/query/list_sponsors", Some(&admin)).await.body;
     let names: Vec<_> = listed
         .as_array()
         .unwrap()
@@ -562,9 +578,12 @@ async fn sponsors_are_an_ordered_list_with_names_and_links() {
     assert_eq!(names, ["Sponsor C", "Sponsor B2"]);
     assert_eq!(listed[1]["link"], Value::Null);
     assert_eq!(
-        app.get_raw(&format!("/api/competition/sponsors/{a}/image"), &[])
-            .await
-            .status,
+        app.get_raw(
+            &format!("/api/competition/sponsors/{a}/image"),
+            &[(header::COOKIE, &admin)]
+        )
+        .await
+        .status,
         StatusCode::NOT_FOUND
     );
 
@@ -598,7 +617,7 @@ async fn the_built_in_sponsor_logos_are_presets_to_add() {
     let (app, admin) = app().await;
     // Nothing by default.
     assert_eq!(
-        app.get("/api/query/list_sponsors", None).await.body,
+        app.get("/api/query/list_sponsors", Some(&admin)).await.body,
         json!([])
     );
     let presets = state(&app, &admin).await["presets"].clone();
@@ -614,7 +633,12 @@ async fn the_built_in_sponsor_logos_are_presets_to_add() {
             .as_i64()
             .unwrap();
         assert_eq!(
-            served(&app, &format!("/api/competition/sponsors/{id}/image")).await,
+            served(
+                &app,
+                &admin,
+                &format!("/api/competition/sponsors/{id}/image")
+            )
+            .await,
             preset.svg.as_bytes()
         );
     }
@@ -689,8 +713,8 @@ async fn a_competition_file_sets_images_and_sponsors_and_a_replace_keeps_them_un
         .await
         .unwrap();
 
-    assert_eq!(served(&app, BREAK_URL).await, SVG_B.as_bytes());
-    assert_eq!(served(&app, LOGO_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_A.as_bytes());
     let images = state(&app, &admin).await;
     assert_eq!(images["logo"]["source"], "url");
     assert_eq!(images["break_image"]["source"], "svg");
@@ -708,14 +732,14 @@ async fn a_competition_file_sets_images_and_sponsors_and_a_replace_keeps_them_un
             .len(),
         2
     );
-    assert_eq!(served(&app, BREAK_URL).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_B.as_bytes());
 
     // An empty sponsors list and an empty break image reset them.
     let reset = insert_competition_lines(COMPETITION, "break_image_svg = \"\"\nsponsors = []\n");
     let replaced = import(&app, &admin, &reset).await;
     assert_eq!(replaced.status, StatusCode::OK, "{:?}", replaced.body);
     assert_eq!(state(&app, &admin).await["sponsors"], json!([]));
-    assert_eq!(served(&app, BREAK_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, BREAK_URL).await, SVG_A.as_bytes());
 }
 
 /// Adds `lines` to the end of the `[competition]` table of the test file's
@@ -862,7 +886,12 @@ async fn images_are_exported_and_imported_again_and_raster_ones_stay() {
         Some(&admin),
     )
     .await;
-    let raster_bytes = served(&app, &format!("/api/competition/sponsors/{raster}/image")).await;
+    let raster_bytes = served(
+        &app,
+        &admin,
+        &format!("/api/competition/sponsors/{raster}/image"),
+    )
+    .await;
 
     let file = export(&app, &admin).await;
     assert!(file.contains("break_image_url = "), "{file}");
@@ -879,7 +908,12 @@ async fn images_are_exported_and_imported_again_and_raster_ones_stay() {
     assert_eq!(sponsors.len(), 2);
     let raster = sponsors[1]["id"].as_i64().unwrap();
     assert_eq!(
-        served(&app, &format!("/api/competition/sponsors/{raster}/image")).await,
+        served(
+            &app,
+            &admin,
+            &format!("/api/competition/sponsors/{raster}/image")
+        )
+        .await,
         raster_bytes
     );
     assert_eq!(export(&app, &admin).await, file);
@@ -912,7 +946,7 @@ async fn a_new_url_keeps_the_old_image_until_its_first_good_download() {
     assert_eq!(response["images"]["logo"]["source"], "url");
     assert_eq!(response["images"]["logo"]["has_image"], true);
     assert!(response["images"]["logo"]["fetch_error"].is_string());
-    assert_eq!(served(&app, LOGO_URL).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_A.as_bytes());
 
     ok(
         &app,
@@ -921,9 +955,9 @@ async fn a_new_url_keeps_the_old_image_until_its_first_good_download() {
         json!({ "target": "sponsor", "sponsor_id": sponsor, "url": origin.url("/new.svg") }),
     )
     .await;
-    assert_eq!(served(&app, &sponsor_url).await, SVG_A.as_bytes());
+    assert_eq!(served(&app, &admin, &sponsor_url).await, SVG_A.as_bytes());
     assert_eq!(
-        app.get("/api/query/list_sponsors", None)
+        app.get("/api/query/list_sponsors", Some(&admin))
             .await
             .body
             .as_array()
@@ -934,8 +968,8 @@ async fn a_new_url_keeps_the_old_image_until_its_first_good_download() {
 
     origin.put("/new.svg", SVG_B.as_bytes());
     ok(&app, &admin, "/api/command/refresh_images", json!({})).await;
-    assert_eq!(served(&app, LOGO_URL).await, SVG_B.as_bytes());
-    assert_eq!(served(&app, &sponsor_url).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, LOGO_URL).await, SVG_B.as_bytes());
+    assert_eq!(served(&app, &admin, &sponsor_url).await, SVG_B.as_bytes());
 }
 
 /// A PNG of noise, which doesn't compress: about 4 MB at 1200 x 1200.
@@ -969,7 +1003,7 @@ async fn a_downloaded_raster_image_may_be_larger_than_1_mib() {
         Value::Null,
         "{response}"
     );
-    let served = image::load_from_memory(&served(&app, BREAK_URL).await).unwrap();
+    let served = image::load_from_memory(&served(&app, &admin, BREAK_URL).await).unwrap();
     assert_eq!((served.width(), served.height()), (1200, 1200));
 }
 
@@ -1024,7 +1058,7 @@ async fn images_have_no_size_limit_only_a_scale() {
         )
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    let stored = image::load_from_memory(&served(&app, BREAK_URL).await).unwrap();
+    let stored = image::load_from_memory(&served(&app, &admin, BREAK_URL).await).unwrap();
     assert_eq!((stored.width(), stored.height()), (100, 50));
 
     origin.put("/big.png", &png);
@@ -1034,7 +1068,7 @@ async fn images_have_no_size_limit_only_a_scale() {
         Value::Null,
         "{response}"
     );
-    let stored = image::load_from_memory(&served(&app, LOGO_URL).await).unwrap();
+    let stored = image::load_from_memory(&served(&app, &admin, LOGO_URL).await).unwrap();
     assert_eq!((stored.width(), stored.height()), (100, 50));
 
     // An image over 4096 px is scaled to 3840, not refused.
@@ -1047,6 +1081,6 @@ async fn images_have_no_size_limit_only_a_scale() {
         .unwrap();
     origin.put("/wide.png", &wide);
     set_url(&app, &admin, "break_image", &origin.url("/wide.png")).await;
-    let stored = image::load_from_memory(&served(&app, BREAK_URL).await).unwrap();
+    let stored = image::load_from_memory(&served(&app, &admin, BREAK_URL).await).unwrap();
     assert_eq!((stored.width(), stored.height()), (3840, 960));
 }

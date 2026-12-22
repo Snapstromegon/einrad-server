@@ -453,4 +453,4 @@ export const ageOnDeterminingDay = (
 
 /** Whole days from `now` until `date` (negative once it has passed). */
 export const daysUntil = (date: string, now = Date.now()) =>
-  Math.ceil((Date.parse(date) - now) / (24 * 60 * 60 * 1000));
+  Math.floor((Date.parse(date) - now) / (24 * 60 * 60 * 1000));

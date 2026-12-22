@@ -97,6 +97,40 @@ async fn list_timeplan_returns_seeded_entries_in_order() {
 }
 
 #[tokio::test]
+async fn editing_timeplan_entry_preserves_its_earliest_start_time() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let entry = list_timeplan(&app).await.remove(0);
+
+    let response = app
+        .post(
+            "/api/command/edit_timeplan_entry",
+            json!({
+                "id": entry["id"],
+                "earliest_start_time": entry["earliest_start_time"],
+                "category_id": entry["category_id"],
+                "final_id": entry["final_id"],
+                "kind": entry["kind"],
+                "label": entry["label"],
+                "duration_seconds": entry["duration_seconds"],
+                "einfahrzeit_seconds": 300,
+                "show_photos": entry["show_photos"],
+                "internal": entry["internal"],
+            }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let entries = list_timeplan(&app).await;
+    assert_eq!(
+        entries[0]["earliest_start_time"],
+        entry["earliest_start_time"]
+    );
+}
+
+#[tokio::test]
 async fn timeplan_commands_require_admin() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
@@ -125,6 +159,10 @@ async fn timeplan_commands_require_admin() {
             "/api/command/combine_blocks",
             json!({ "first_id": 1, "second_id": 2 }),
         ),
+        (
+            "/api/command/set_block_warmup",
+            json!({ "timeplan_id": 1, "einfahrzeit_seconds": 60 }),
+        ),
     ] {
         let response = app.post(uri, body.clone(), Some(&user)).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN, "{uri}");
@@ -152,10 +190,7 @@ async fn add_edit_and_delete_timeplan_entries() {
 
     let entries = list_timeplan(&app).await;
     assert_eq!(labels(&entries), ["EWU13", "Pause"]);
-    assert_eq!(
-        entries[0]["earliest_start_time"],
-        "+002026-04-19T09:00:00.000000000Z"
-    );
+    assert_eq!(entries[0]["earliest_start_time"], "2026-04-19T09:00:00Z");
     assert_eq!(entries[1]["duration_seconds"], 900);
 
     let mut edit = custom_entry("Mittagessen", 1800);
@@ -1832,6 +1867,24 @@ async fn a_block_without_category_warms_up_only_with_its_own_time() {
     // The shared warm-up passes it by.
     assert_eq!(slot_names(&items[2]), [c1.to_string()]);
     assert_eq!(items[2]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
+
+    // Its warm-up is the block's own.
+    let response = set_warmup(&app, &admin, late, 120).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(list_timeplan(&app).await[1]["einfahrzeit_seconds"], 120);
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 120);
+
+    // Without it, the shared warm-up passes it by again.
+    let response = set_warmup(&app, &admin, late, 0).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(
+        list_timeplan(&app).await[1]["einfahrzeit_seconds"],
+        Value::Null
+    );
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 0);
+    assert_eq!(items[2]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
 }
 
 /// The custom entry labelled `label` in the prediction and in the list.
@@ -2201,4 +2254,126 @@ async fn combine_blocks_refuses_invalid_pairs() {
     let items = predicted_items(&app).await;
     assert_eq!(slot_names(&items[0]), names(&[a1, a2, a3]));
     assert_eq!(slot_names(&items[1]), names(&[b1, b2]));
+}
+
+async fn set_warmup(
+    app: &TestApp,
+    admin: &str,
+    timeplan_id: i64,
+    einfahrzeit_seconds: impl Into<Option<i64>>,
+) -> TestResponse {
+    let einfahrzeit_seconds = einfahrzeit_seconds.into();
+    app.post(
+        "/api/command/set_block_warmup",
+        json!({ "timeplan_id": timeplan_id, "einfahrzeit_seconds": einfahrzeit_seconds }),
+        Some(admin),
+    )
+    .await
+}
+
+async fn category_warmup(app: &TestApp, admin: &str, category: &str) -> Value {
+    let response = app.get("/api/query/list_categories", Some(admin)).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == category)
+        .unwrap()["einfahrzeit_seconds"]
+        .clone()
+}
+
+#[tokio::test]
+async fn a_blocks_warmup_is_its_own_and_leaves_the_category_alone() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    single(&app, &owner, club_id, "Anna", false, "2015").await;
+    single(&app, &owner, club_id, "Carl", true, "2015").await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            category_entry("EMU15", Some(START)),
+            category_entry("EMU13", None),
+        ],
+    )
+    .await;
+    let blocks = ids(&list_timeplan(&app).await);
+    let emu15 = category_warmup(&app, &admin, "EMU15").await;
+    let emu13 = category_warmup(&app, &admin, "EMU13").await;
+    assert_ne!(emu13, 300);
+
+    for (block, seconds) in [(blocks[0], 600), (blocks[1], 300)] {
+        let response = set_warmup(&app, &admin, block, seconds).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+    // A category can head several blocks: its own Einfahrzeit stays.
+    assert_eq!(category_warmup(&app, &admin, "EMU15").await, emu15);
+    assert_eq!(category_warmup(&app, &admin, "EMU13").await, emu13);
+    assert_eq!(list_timeplan(&app).await[1]["einfahrzeit_seconds"], 300);
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 300);
+
+    // None: the block takes its category's again.
+    let response = set_warmup(&app, &admin, blocks[1], None).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(
+        list_timeplan(&app).await[1]["einfahrzeit_seconds"],
+        Value::Null
+    );
+    let items = predicted_items(&app).await;
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], emu13);
+
+    // 0: it shares the warm-up of the category before it.
+    let response = set_warmup(&app, &admin, blocks[1], 0).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(list_timeplan(&app).await[1]["einfahrzeit_seconds"], 0);
+    let items = predicted_items(&app).await;
+    // The category before is empty, so its shared warm-up comes along.
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
+}
+
+#[tokio::test]
+async fn set_block_warmup_refuses_what_has_no_warmup_to_set() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            category_entry("EMU15", Some(START)),
+            custom_entry("Pause", 900),
+        ],
+    )
+    .await;
+    let entries = ids(&list_timeplan(&app).await);
+    let before = category_warmup(&app, &admin, "EMU15").await;
+
+    rejected(
+        &set_warmup(&app, &admin, entries[0], -1).await,
+        "nicht negativ",
+    );
+    rejected(
+        &set_warmup(&app, &admin, entries[1], 60).await,
+        "Nur Startblöcke",
+    );
+    assert_eq!(
+        set_warmup(&app, &admin, 9999, 60).await.status,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("UPDATE timeplan SET started_at = $1, ended_at = $1 WHERE id = $2")
+        .bind(START)
+        .bind(entries[0])
+        .execute(&app.db)
+        .await
+        .unwrap();
+    rejected(
+        &set_warmup(&app, &admin, entries[0], 60).await,
+        "schon beendet",
+    );
+    assert_eq!(category_warmup(&app, &admin, "EMU15").await, before);
 }

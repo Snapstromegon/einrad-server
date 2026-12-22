@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "6ad0b473d79de408d07bf60c8dac62ad034f70208a9da1485c7a963dc22fc51a",
+      "hash": "c86906cc1cb2c30bfa9ad32f77280d6137188c550e6a876d54164428e0edac65",
       "sources": [
         "../openapi.json"
       ]
@@ -145,6 +145,10 @@
       "source": "720fa4909337d69cac147db8fc8b9b62fb2c921141506a65746fd4b1d41efea3",
       "output": "93f43ae8225b0aeba63ffba566a33bbfb482ebc2073c827cbebadcbefe572900"
     },
+    "src/ts/gen/clients/deleteDisplay.ts": {
+      "source": "500d89c3d4f6520096a8cd06244f68af56dbea614b553f7f58055a04a485ef56",
+      "output": "ae7f91ec3cae9e070946d8c9b22644d73819ece47a9895e0146534067df10df2"
+    },
     "src/ts/gen/clients/deleteFederationRepresentative.ts": {
       "source": "f51e48dae29b51452475f93e0b9c5a236287a66867ca35cab5f7ed2e89149ac4",
       "output": "196427840fef6fcc849b2ea6d3e02192f37a541f710a3fccef73c516def37ecd"
@@ -270,8 +274,8 @@
       "output": "e07ce3f5c372ed2756ab44e845888c7de43b4f6fb148577ea4cee72d7c072a30"
     },
     "src/ts/gen/clients/getPhotos.ts": {
-      "source": "e2162d65eff7c3a021f69ba2db9cf76b3530e741b8811f4e1bee383dba298052",
-      "output": "41053301e4e9ac34936e4bd1427f26025718f6c5a2264ba7642db83e612fb243"
+      "source": "e52efd0160cef51fc311cf6c8fe20a5dc1fc6d981de6ead2c1ac6aec77cef69c",
+      "output": "f7784ebcb973f639997a90cc5a4f81b84fad4bf8f715768ccb35c22655a0c471"
     },
     "src/ts/gen/clients/getPlayback.ts": {
       "source": "f877d7ed63f1c3d0f1b5f58e6ecec50b3f03de995fc1bac136aee50ea7fadb82",
@@ -330,8 +334,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "dff2d11a559331f04d74bd2e0a040d7d5d5b5fb7eb9ad24d2b6ff8b3bc7eb006",
-      "output": "6d06bf19bd72de1659ccdd64009af4910b1be7d5f702b5375ed2bf5d3866ddfb"
+      "source": "2fa3258c55d9f23a79ddd67d5f897aeb2bbddfa891271b6710acbe919b09efd0",
+      "output": "16ccbef99a3bf8cfc2ba3e2017e95f7516bbf5766afefdd4278c44ae62044254"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -405,6 +409,10 @@
       "source": "557c3bc06421675c926087b830aa7177dda426a90cd892f0e81877752c73a113",
       "output": "70c4d50f5b428b71542f2c7cd5dea2af705dc796cac4acdfb01ae9d30d067571"
     },
+    "src/ts/gen/clients/listDisplays.ts": {
+      "source": "2b547e2aace5d51120589a3d8774a7e042891c80ab0fe25a814ca1ac304ea734",
+      "output": "08c2735b7dfb01bd94119f280cd12564bf4c82e29a9e056d1cd5997db69f23e9"
+    },
     "src/ts/gen/clients/listFinals.ts": {
       "source": "278d6ff9fb3b1f0a6e703e2ba9e0fb2830fe701e70a7d207727a182e7574e69e",
       "output": "d1e9eb13c6a344305d5286ce042757e623a3f2dcd3cccf1be1c8c6d0f8d6e119"
@@ -442,8 +450,8 @@
       "output": "025ec8f178a832f8ba0cc000fd23b45b01ea61381c1d369a37a8b199b45d5494"
     },
     "src/ts/gen/clients/listSponsors.ts": {
-      "source": "1c60123b3c88d2ed5101f3c28649aa1987dff6749c307cf74bb6c7b7f0d2969d",
-      "output": "1e2a452bf6c3bad9b5f1a71781292d9e48a09ac012d2cfc7a0e359b204babbaf"
+      "source": "d7d8d5e05848aa42a86d3593f7c023e572be0da4891000a79d96e93d6ef465e9",
+      "output": "4dc27ca84bc41049aec50639329cfd6ae21b16470d1e1e8609c841a7781c5307"
     },
     "src/ts/gen/clients/listTimeplan.ts": {
       "source": "512437a9e5f30bbdb793e023046fb189b5af092627d0b7332e6e0afdc4ab960e",
@@ -484,6 +492,14 @@
     "src/ts/gen/clients/moveTimeplanUp.ts": {
       "source": "d85429610408f694f05bef8544326455b080f809457bc7e079fac0973d96637c",
       "output": "6936a3bc593f229ad9942760c69af122a6bc31d180bc6f6baa8948c750e54d47"
+    },
+    "src/ts/gen/clients/pairDisplay.ts": {
+      "source": "bc1fbca87f4ab17db75dea110cdb44217bbb287de1570fd6e91ca856ca23ef15",
+      "output": "37cd54b36a0be7b2056448824429e9313eb44927c0742c3083d84e3cd2c4406f"
+    },
+    "src/ts/gen/clients/pollDisplay.ts": {
+      "source": "cbbd456a7c520dfa20b6eb676c71f7137be007ce05f74061e8ca33979994292a",
+      "output": "59531fbd9cf2bab24925940751b9c03b2cc2aa74eafd8fadbc6006dee18b69a2"
     },
     "src/ts/gen/clients/predictTimeplan.ts": {
       "source": "5d80ad09dd982c78b20c1212e79b166092699ad234b94f18c7a66e6f23fa1efd",
@@ -529,6 +545,18 @@
       "source": "a4df104b52eb25ae4e7a5de3d7226bab516f74e9706494a4ed8552f501726fef",
       "output": "e68b2d877dd3b35aa23208da58a96dfff8312ee3404c33f7c4e8acd386d702f9"
     },
+    "src/ts/gen/clients/renameDisplay.ts": {
+      "source": "4ee63a644adf3c4733f7b5f6e0f43b92a50352ca3890f05101a5c7040e6a972a",
+      "output": "5642f6211f04573984c133f03d636d243f04c9a58210f6f0149dc26c5d9fc812"
+    },
+    "src/ts/gen/clients/renormalizeAllSongs.ts": {
+      "source": "f30d24c2c19763f4e91f59fb01905f372723e8bbe9825521ec62fc19e7d10a58",
+      "output": "fbf700c0783cc5026efdf309712c9991fc29f030b2d9822437cdf28bf30b57b6"
+    },
+    "src/ts/gen/clients/renormalizeSong.ts": {
+      "source": "82d7c20d3ee595b267d3e4dc617dbd1b94bf311171385ad4ee59dba284d5392f",
+      "output": "22be869e0d43187d21bbd1a1a086986da4e3f7681c46b129ffd1f5fd9ce4b714"
+    },
     "src/ts/gen/clients/reorderSponsors.ts": {
       "source": "bb479c7a8adb5c3641182c313fd0f5df4a418a2b4cc041f19b7015473d2ae63e",
       "output": "52e0677e57df4f45ae717249c2ff58569a78088a707ac44b488a493c6f67c346"
@@ -540,6 +568,10 @@
     "src/ts/gen/clients/requestPair.ts": {
       "source": "2e5b26d64f735a951dfd3078aa1f04263433d51488b526adc3b1cd3f5ed37fc5",
       "output": "d64f340c840d60838b0ed6a014141103a97809906986f50406909409a2e467f3"
+    },
+    "src/ts/gen/clients/requestPairingCode.ts": {
+      "source": "db6d5568c3c0003e4eb643f600a87e32d00df3c065d051369c5d986e8e3aff7d",
+      "output": "6c670a03f03dd71f571ccf859cb312233a528beb6c48530be24802d023da8672"
     },
     "src/ts/gen/clients/requestPasswordReset.ts": {
       "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
@@ -568,6 +600,10 @@
     "src/ts/gen/clients/retryVideoDownload.ts": {
       "source": "5c78af9111508f6876a299ad76a55a05045f8b118dbd00d8bfbfae0c44ae02cd",
       "output": "a52d9a7eb2b9392d6946673e194b7b20de7cafa90397c07452ce1e7d04917c19"
+    },
+    "src/ts/gen/clients/revokeDisplay.ts": {
+      "source": "2a899c16ba438179bb52f3ce3c08dea6ae52e1e2bf4b7b885ff90ec7a198c78c",
+      "output": "08652f71ccbfcf025af3e5f2ae2f4704b5cbe1c3d56b432676eca472f28afc22"
     },
     "src/ts/gen/clients/saveActSong.ts": {
       "source": "f73a287987c76904eb65aab60966bc7fa4386ada4256469c9dd0c2754ceda294",
@@ -624,6 +660,10 @@
     "src/ts/gen/clients/setBlockOrder.ts": {
       "source": "a0a31a1a4f6c093bcc2c0c708072baa14c48d4b5de148f605371bfa856e93e71",
       "output": "48a2eb932f6b88390a2f26f07797abafe314d2eabe5035e4991f8d67be64e0b0"
+    },
+    "src/ts/gen/clients/setBlockWarmup.ts": {
+      "source": "417f7f59301a877ebe7d7f93d5826f5bb030217eac95ab70b1e56acf80397bb7",
+      "output": "58ccd217eef6f840646718f2254fb6b9c2f657e5b1868a2df97723b114198743"
     },
     "src/ts/gen/clients/setBreakImage.ts": {
       "source": "0917f01ab1c15bd9d9f06a0adf6064a161c90bad929686cac0ec9a37fdaf64cc",
@@ -684,6 +724,10 @@
     "src/ts/gen/clients/setOfficialVideoFormUrl.ts": {
       "source": "306be6f71100c46baa304cd3ee48b83fbaaea86fe27873332c8d30d858f7a419",
       "output": "5166b7ab11596655047b36e4ed0f054c20faa376343debc4594a6256436bad65"
+    },
+    "src/ts/gen/clients/setOriginalSong.ts": {
+      "source": "9cefca1005dc520189c998cb858e6dc79374e97031d1d8de5d345f2508444870",
+      "output": "02b35d81ec2d3524210ed8881ee74b96c825b7e5fcbd84d7bb2f121308d2dd83"
     },
     "src/ts/gen/clients/setPhotoHidden.ts": {
       "source": "d6d1d186742f7cdbe12ffb198d1dc8294c478a7a1daa8bdd572030d783a52418",
@@ -762,12 +806,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "3facb67f94c369ba13c102a53f5cfcc778c8986edae40182d46d9d11c0bd7e8e",
-      "output": "5465f0665a1f4eadc3e5f92f90d53d36d93c9110ee9254280d477c9b7679c344"
+      "source": "5f88011eb3b4d29d8fc5dbcc57a49ec7b123dba1608e08970ac7b62a7ed15423",
+      "output": "aa1d0a620a56c5f81cc5b854784ed5c26e4f27e55088f91b3ad517c93442a7e7"
     },
     "src/ts/gen/types.ts": {
-      "source": "bce32750458d29b60329c66554c11ef51f84c43e6df5c6794d49b32a97d3e3be",
-      "output": "fd74df2f6751974a97a061ffdaa94a8e338f379764f3d6cb7ad26f35b8262d5c"
+      "source": "2738ee79ecedcb917a466adc72807818a170474cb20e02d60e56017b4f9c86ca",
+      "output": "0d8b501739c6cbf7fd4e1612883a167a6ccd0612899ed6bab57f8818df185703"
     }
   }
 }

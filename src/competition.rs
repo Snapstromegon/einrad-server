@@ -68,6 +68,10 @@ pub struct Competition {
     /// Whether the riders of a final's trophy places also get a medal.
     /// Groups always get a trophy per start plus a medal per rider.
     pub trophy_winners_get_medal: bool,
+    /// Whether replacement riders get a medal like the others.
+    pub replacements_get_medal: bool,
+    /// Whether the riders of the single and pair finals get a certificate.
+    pub finals_get_certificates: bool,
 }
 
 /// Features that are still being refined, as a competition sets them: on,
@@ -150,6 +154,16 @@ impl Competition {
         .unwrap_or(false))
     }
 
+    /// The last day of the current competition (the one with the latest start
+    /// date), or `None` without a competition.
+    pub async fn latest_end_date(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<Option<Date>> {
+        sqlx::query_scalar!(
+            r#"SELECT end_date as "end_date!: Date" FROM competition ORDER BY start_date DESC LIMIT 1"#
+        )
+        .fetch_optional(db)
+        .await
+    }
+
     /// The name mails and pages use for the event: the current competition's
     /// name, or a neutral fallback before one is configured.
     pub async fn event_name(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<String> {
@@ -196,7 +210,9 @@ impl Competition {
                 primary_color,
                 secondary_color,
                 trophy_places,
-                trophy_winners_get_medal as "trophy_winners_get_medal: bool"
+                trophy_winners_get_medal as "trophy_winners_get_medal: bool",
+                replacements_get_medal as "replacements_get_medal: bool",
+                finals_get_certificates as "finals_get_certificates: bool"
             FROM competition
             ORDER BY start_date DESC
             LIMIT 1
@@ -256,6 +272,8 @@ impl Competition {
                 secondary_color: row.secondary_color.and_then(|color| color.parse().ok()),
                 trophy_places: row.trophy_places,
                 trophy_winners_get_medal: row.trophy_winners_get_medal,
+                replacements_get_medal: row.replacements_get_medal,
+                finals_get_certificates: row.finals_get_certificates,
             }
         }))
     }
@@ -315,6 +333,8 @@ impl From<&CompetitionConfig> for Competition {
             secondary_color: config.secondary_color.value().cloned(),
             trophy_places: config.trophy_places,
             trophy_winners_get_medal: config.trophy_winners_get_medal,
+            replacements_get_medal: config.replacements_get_medal,
+            finals_get_certificates: config.finals_get_certificates,
         }
     }
 }
@@ -372,6 +392,8 @@ impl From<&Competition> for CompetitionConfig {
                 .map_or(Branding::Keep, Branding::Set),
             trophy_places: competition.trophy_places,
             trophy_winners_get_medal: competition.trophy_winners_get_medal,
+            replacements_get_medal: competition.replacements_get_medal,
+            finals_get_certificates: competition.finals_get_certificates,
         }
     }
 }
@@ -393,10 +415,11 @@ pub async fn upsert_competition(
             payment_deadline, payment_account_holder, payment_iban, payment_bic, payment_reference,
             jury_min_age, jury_deployments_per_two_acts, jury_missing_deployment_fee,
             jury_registration_end, feature_jury_registration, feature_moderation_input,
-            photos_source, photos_user, photos_password, trophy_places, trophy_winners_get_medal
+            photos_source, photos_user, photos_password, trophy_places, trophy_winners_get_medal,
+            replacements_get_medal, finals_get_certificates
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?
+            ?, ?, ?, ?
         )
         ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
@@ -428,7 +451,9 @@ pub async fn upsert_competition(
             photos_user = excluded.photos_user,
             photos_password = excluded.photos_password,
             trophy_places = excluded.trophy_places,
-            trophy_winners_get_medal = excluded.trophy_winners_get_medal
+            trophy_winners_get_medal = excluded.trophy_winners_get_medal,
+            replacements_get_medal = excluded.replacements_get_medal,
+            finals_get_certificates = excluded.finals_get_certificates
         "#,
         config.id,
         config.name,
@@ -461,6 +486,8 @@ pub async fn upsert_competition(
         photos.and_then(|photos| photos.password.as_ref()),
         config.trophy_places,
         config.trophy_winners_get_medal,
+        config.replacements_get_medal,
+        config.finals_get_certificates,
     )
     .execute(db)
     .await?;

@@ -639,6 +639,18 @@ pub struct CompetitionConfig {
     /// Whether the riders of a final's trophy places also get a medal.
     #[serde(default, skip_serializing_if = "is_false")]
     pub trophy_winners_get_medal: bool,
+    /// Whether replacement riders get a medal like the others.
+    #[serde(
+        default = "crate::utils::default_true",
+        skip_serializing_if = "is_true"
+    )]
+    pub replacements_get_medal: bool,
+    /// Whether the riders of the single and pair finals get a certificate.
+    #[serde(
+        default = "crate::utils::default_true",
+        skip_serializing_if = "is_true"
+    )]
+    pub finals_get_certificates: bool,
 }
 
 /// A sponsor of the competition file (#291). The image is an inline `svg` or
@@ -1798,12 +1810,17 @@ music_upload_end = 2027-01-20T23:59:59+01:00";
         let unset = competition(VALID_DATES);
         assert_eq!(unset.trophy_places, 3);
         assert!(!unset.trophy_winners_get_medal);
+        assert!(unset.replacements_get_medal);
+        assert!(unset.finals_get_certificates);
 
         let winner = competition(&format!(
-            "{VALID_DATES}\ntrophy_places = 1\ntrophy_winners_get_medal = true"
+            "{VALID_DATES}\ntrophy_places = 1\ntrophy_winners_get_medal = true\n\
+             replacements_get_medal = false\nfinals_get_certificates = false"
         ));
         assert_eq!(winner.trophy_places, 1);
         assert!(winner.trophy_winners_get_medal);
+        assert!(!winner.replacements_get_medal);
+        assert!(!winner.finals_get_certificates);
         winner.validate().unwrap();
 
         let err = competition(&format!("{VALID_DATES}\ntrophy_places = 2"))

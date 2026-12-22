@@ -153,6 +153,12 @@ export default class CupApp extends LitElement {
         admin(() => html`<cup-view-admin-mails></cup-view-admin-mails>`),
     },
     {
+      path: new URLPattern({ pathname: "/admin-displays" }),
+      load: loadAdmin(() => import("./views/cup-view-admin-displays.js")),
+      render: () =>
+        admin(() => html`<cup-view-admin-displays></cup-view-admin-displays>`),
+    },
+    {
       path: new URLPattern({ pathname: "/admin-backups" }),
       load: loadAdmin(() => import("./views/cup-view-admin-backups.js")),
       render: () =>

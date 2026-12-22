@@ -4,7 +4,7 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
-    http_server::{ClientError, HttpError},
+    http_server::{ClientError, HttpError, extractor::display::InfoBoardViewer},
     images,
     reloadable_sqlite::ReloadableSqlite,
 };
@@ -20,19 +20,21 @@ pub struct Sponsor {
     pub version: i64,
 }
 
-/// The sponsors for the info board's footer, in order (#291). Public. A
-/// sponsor without an image isn't listed.
+/// The sponsors for the info board's footer, in order (#291). For paired
+/// displays and logged-in users only. A sponsor without an image isn't listed.
 #[utoipa::path(
     get,
     tags=["query", "competition"],
     path="/list_sponsors",
     responses(
         (status=200, content_type="application/json", body=Vec<Sponsor>),
+        (status=401, content_type="text/plain", body=String),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
 #[instrument(skip(db))]
 pub async fn list_sponsors(
+    _: InfoBoardViewer,
     Extension(db): Extension<ReloadableSqlite>,
 ) -> Result<Json<Vec<Sponsor>>, HttpError> {
     let db = db.get().await.clone();
