@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "3c03bcb9166ca11b85ee7f410019ee50a509dfd1430ffd50d5b681bedfe92cd1",
+      "hash": "56a5ffec6379ae8d85f48651ad76b8b7eab97896a52e3f75c5ef6fd43daf4bf5",
       "sources": [
         "../openapi.json"
       ]
@@ -94,8 +94,8 @@
       "output": "dac78a6d5d3240160defc8233851f98ea43aa1b754ef7f3849f7e8ac295a70a6"
     },
     "src/ts/gen/clients/combineBlocks.ts": {
-      "source": "9070c353abb7a7ad22a6b92d34fba08083a874d4120124226d5a06c279182d9a",
-      "output": "579cb563291f90ba0116e4bed119ba50874f9b35b91808a947ec1e544420b028"
+      "source": "5c9f00159d1e4fe3748149950b3e7b371603e87ebd34dd0c6080f0757b7d6996",
+      "output": "ac4f3c9f23a8d7744ea710b6a351f26e1edf5ee7947552df34e10812e3d04e95"
     },
     "src/ts/gen/clients/createBooking.ts": {
       "source": "bec7984ae7d7499315466defca876501b39a426b237acc26e47729fd656b7f9b",
@@ -810,8 +810,8 @@
       "output": "aa1d0a620a56c5f81cc5b854784ed5c26e4f27e55088f91b3ad517c93442a7e7"
     },
     "src/ts/gen/types.ts": {
-      "source": "b76acc3eae88fa71c9b2a3c458c86404b30808dbc71a7d6bd107368ae959deb1",
-      "output": "93aae40b4c0209c8b7b120b3460f1a609d37951b88f2908d05d37202d8fca6d6"
+      "source": "d4e9e27b1bfade5f8f94996d37bea38362c1d6f8051f8353a61f0eeca260297b",
+      "output": "98d1abf7c548330ba23eb5e4125154cfc8197741949196739fb3314f8396259f"
     }
   }
 }

@@ -952,11 +952,15 @@ async fn a_final_combines_into_a_vorlauf_block() {
         m.blocks().await,
         [
             vec![],
-            vec![act(m.dora), FINALIST.to_string(), act(m.anna), act(m.berta)],
+            vec![FINALIST.to_string(), act(m.dora), act(m.anna), act(m.berta)],
             vec![],
         ]
     );
-    // It runs there: the warm-up, Dora, her judging, then the finalist.
+    let items = predicted(&m.app, Some(&m.admin), false).await;
+    let combined = &items[1]["timeplan_entry"]["Acts"];
+    assert_eq!(combined["name"], format!("{FINAL} + EWU17"));
+    assert_eq!(items[2]["timeplan_entry"]["Acts"]["merged_into"], m.ewu17);
+    // It runs there: the warm-up, then the finalist.
     for _ in 0..8 {
         m.forward().await;
     }
@@ -964,7 +968,7 @@ async fn a_final_combines_into_a_vorlauf_block() {
     let combined = items[1]["timeplan_entry"]["Acts"]["slots"]
         .as_array()
         .unwrap();
-    assert_eq!(combined[1]["Finalist"]["status"], "Ended");
+    assert_eq!(combined[0]["Finalist"]["status"], "Ended");
     // A started start stays where it is.
     rejected(
         &m.order(&m.final_block, json!([finalist(&m.app, "E EW", 1).await]))

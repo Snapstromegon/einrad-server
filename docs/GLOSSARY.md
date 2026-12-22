@@ -261,7 +261,7 @@ The order of everything on the competition days, from which the expected times a
 _Avoid_: Schedule, Ablaufplan
 
 **Block** (Startblock):
-A timeplan entry that is the home of one **Category** or one **Final**, whose starts run there by default. It can hold any acts and finalist slots, of several categories and finals, and they may interleave (ADR 0036).
+A timeplan entry that is the home of one **Category** or one **Final**, whose starts run there by default. It can hold any acts and finalist slots, of several categories and finals, and they may interleave (ADR 0036). An emptied block whose starts all run in one other block shows as part of it, under both names.
 _Avoid_: Heat, Vorlauf, Vorlaufklasse, Session
 
 **Custom entry** (eigener Eintrag):

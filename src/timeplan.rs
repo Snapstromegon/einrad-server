@@ -36,6 +36,11 @@
 //! so running the Vorlauf again puts everything back where it was. A final
 //! without an own block isn't planned: none of its starts run.
 //!
+//! An empty home block whose starts all run in one other block is *merged*
+//! into it ([`Entry::merged_into`]): that block carries the names of both
+//! ([`Timeplan::parts_of`]) and only it shows. An own earliest start keeps an
+//! empty block visible, as it still shifts what follows.
+//!
 //! A start block is *empty* when it has no acts (or finalist slots) at the
 //! moment of reading. Empty blocks are skipped: they take no time, and
 //! "Weiter" never stops on them. A skipped block is marked as started and
@@ -380,6 +385,9 @@ pub struct Entry {
     /// Category blocks of a heat whose Vorlauf is skipped (see the module
     /// docs): they run none of its acts.
     pub preliminary_skipped: bool,
+    /// Start blocks: the block that runs all of this one's starts and shows
+    /// in its place (see the module docs).
+    pub merged_into: Option<i64>,
     /// The configured warm-up: the override or the home category's (or
     /// final's).
     pub einfahrzeit_seconds: i64,
@@ -464,6 +472,54 @@ impl Timeplan {
         self.entries
             .iter()
             .find(|e| e.final_id == Some(final_id) && Some(e.id) != without)
+    }
+
+    /// The home block of a start; `None` for breaks.
+    fn home_of(&self, slot: &Slot) -> Option<&Entry> {
+        match slot {
+            Slot::Act(act) => match self.direct_acts.get(&act.id) {
+                Some(final_id) => self.final_block(*final_id, None),
+                None => self.home_block(act.category_id, None),
+            },
+            Slot::Finalist(finalist) => self.final_block(finalist.final_id, None),
+            Slot::Break(_) => None,
+        }
+    }
+
+    /// Which empty blocks are merged into which (see the module docs).
+    fn merged_blocks(&self) -> HashMap<i64, i64> {
+        let mut runs_in: HashMap<i64, HashSet<i64>> = HashMap::new();
+        for entry in &self.entries {
+            for home in entry.slots.iter().filter_map(|slot| self.home_of(slot)) {
+                if home.is_empty() && home.earliest_start_time.is_none() {
+                    runs_in.entry(home.id).or_default().insert(entry.id);
+                }
+            }
+        }
+        runs_in
+            .into_iter()
+            .filter_map(|(home, blocks)| match Vec::from_iter(blocks)[..] {
+                [block] => Some((home, block)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The blocks a start block stands for: itself and those merged into it,
+    /// in the order of their first starts.
+    pub fn parts_of(&self, block: &Entry) -> Vec<&Entry> {
+        let mut parts: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|e| e.id == block.id || e.merged_into == Some(block.id))
+            .collect();
+        parts.sort_by_key(|part| {
+            block
+                .slots
+                .iter()
+                .position(|slot| self.home_of(slot).is_some_and(|home| home.id == part.id))
+        });
+        parts
     }
 
     /// Checks that `block` can stop being its final's own block: without one
@@ -927,6 +983,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             slots,
             manually_ordered,
             preliminary_skipped,
+            merged_into: None,
             einfahrzeit_seconds,
             warmup_seconds: 0,
         });
@@ -969,14 +1026,19 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         })
         .collect();
 
-    Ok(Timeplan {
+    let mut timeplan = Timeplan {
         entries,
         categories,
         finals,
         acts,
         block_of_act,
         direct_acts,
-    })
+    };
+    let merged = timeplan.merged_blocks();
+    for entry in &mut timeplan.entries {
+        entry.merged_into = merged.get(&entry.id).copied();
+    }
+    Ok(timeplan)
 }
 
 /// The ids of the timeplan entries in order.
@@ -1000,14 +1062,20 @@ pub async fn set_entry_order(db: &mut SqliteConnection, ids: &[i64]) -> sqlx::Re
     Ok(())
 }
 
-/// Swaps an entry with the one before it (`up`) or after it. Returns
-/// whether there was one.
+/// Swaps an entry with the one that shows before it (`up`) or after it.
+/// Blocks merged into another follow right behind that one. Returns whether
+/// there was one to swap with.
 pub async fn swap_with_neighbour(
     db: &mut SqliteConnection,
     id: i64,
     up: bool,
 ) -> sqlx::Result<bool> {
-    let mut ids = entry_ids(&mut *db).await?;
+    let entries = load(&mut *db).await?.entries;
+    let mut ids: Vec<i64> = entries
+        .iter()
+        .filter(|e| e.merged_into.is_none())
+        .map(|e| e.id)
+        .collect();
     let Some(index) = ids.iter().position(|&e| e == id) else {
         return Ok(false);
     };
@@ -1020,7 +1088,14 @@ pub async fn swap_with_neighbour(
         return Ok(false);
     };
     ids.swap(index, other);
-    set_entry_order(db, &ids).await?;
+    let order: Vec<i64> = ids
+        .into_iter()
+        .flat_map(|id| {
+            let merged = entries.iter().filter(move |e| e.merged_into == Some(id));
+            std::iter::once(id).chain(merged.map(|e| e.id))
+        })
+        .collect();
+    set_entry_order(db, &order).await?;
     Ok(true)
 }
 

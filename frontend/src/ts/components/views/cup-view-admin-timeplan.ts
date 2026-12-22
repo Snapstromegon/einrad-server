@@ -111,7 +111,10 @@ interface Dragging {
 }
 
 interface Data {
+  /** The entries that show. */
   entries: Entry[];
+  /** Emptied blocks that show as part of another one, under both names. */
+  merged: Entry[];
   categories: Map<string, Category>;
   finals: Map<string, Final>;
   heats: Heat[];
@@ -172,9 +175,6 @@ const predictionErrorMessage = (message: string) => {
   }
   return message;
 };
-
-const entryName = (entry: Entry) =>
-  entry.category ?? entry.final_name ?? entry.label ?? "";
 
 /** A slot as `set_block_order` takes it back. */
 const slotInput = (slot: TimeplanSlot): SlotInput => {
@@ -494,7 +494,6 @@ export default class CupViewAdminTimeplan extends LitElement {
             }),
           ),
         ]);
-      const list = entries;
       const allActs = acts;
       const actCounts = new Map<string, number>();
       let uncategorized = 0;
@@ -506,15 +505,21 @@ export default class CupViewAdminTimeplan extends LitElement {
         }
       }
       const { timeplan, error: predictionError } = prediction;
+      const predictions = new Map(
+        timeplan?.items.map((item) => [item.id, item]),
+      );
+      const isMerged = (e: Entry) =>
+        typeof blockOf(predictions.get(e.id))?.merged_into === "number";
       this.last = {
-        entries: list,
+        entries: entries.filter((e) => !isMerged(e)),
+        merged: entries.filter(isMerged),
         categories: new Map(categories.map((c) => [c.name, c])),
         finals: new Map(finals.map((f) => [f.id, f])),
         heats,
         acts: new Map(allActs.map((act) => [act.id, act])),
         actCounts,
         uncategorized,
-        predictions: new Map(timeplan?.items.map((item) => [item.id, item])),
+        predictions,
         offset: timeplan?.offset ?? null,
         predictionError,
       };
@@ -533,6 +538,20 @@ export default class CupViewAdminTimeplan extends LitElement {
       ? undefined
       : this.data.run(),
   );
+
+  /**
+   * What an entry is called; a block that others are merged into has the names
+   * of all of them ("EWU13 + EMU13").
+   */
+  private entryName(entry: Entry) {
+    return (
+      blockOf(this.current?.predictions.get(entry.id))?.name ||
+      entry.label ||
+      entry.category ||
+      entry.final_name ||
+      ""
+    );
+  }
 
   /** The current data, or the last loaded one while a reload failed. */
   private get current() {
@@ -648,7 +667,9 @@ export default class CupViewAdminTimeplan extends LitElement {
     const first = data.entries[0] && data.predictions.get(data.entries[0].id);
     const lastEntry = data.entries.at(-1);
     const last = lastEntry && data.predictions.get(lastEntry.id);
-    const planned = new Set(data.entries.map((e) => e.category));
+    const planned = new Set(
+      [...data.entries, ...data.merged].map((e) => e.category),
+    );
     const missing = [...data.categories.keys()].filter((c) => !planned.has(c));
     const missingFinals = [...data.finals.values()]
       .filter((f) => f.timeplan_id === null || f.timeplan_id === undefined)
@@ -657,7 +678,11 @@ export default class CupViewAdminTimeplan extends LitElement {
     const splitHeats = this.heatsOnSeveralDays(data);
     const unplannedSkips = skippedWithoutPlannedFinal(
       data.heats,
-      new Set(data.entries.flatMap((e) => (e.final_id ? [e.final_id] : []))),
+      new Set(
+        [...data.entries, ...data.merged].flatMap((e) =>
+          e.final_id ? [e.final_id] : [],
+        ),
+      ),
     );
     return html`<div class="kpis">
       <span class="kpi"><b>${data.entries.length}</b> Einträge</span>
@@ -692,7 +717,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       }
       ${
         running
-          ? html`<span class="kpi">läuft: <b>${entryName(running)}</b></span>`
+          ? html`<span class="kpi">läuft: <b>${this.entryName(running)}</b></span>`
           : nothing
       }
       ${
@@ -1038,11 +1063,16 @@ export default class CupViewAdminTimeplan extends LitElement {
         ? data.finals.get(entry.final_id)?.description
         : undefined;
     const home = entry.category ?? entry.final_name;
-    const subtitle = entry.label
-      ? home
-        ? `${home}${description ? ` – ${description}` : ""}`
-        : "Startblock ohne Kategorie"
-      : description;
+    const combined = data.merged.some(
+      (e) => blockOf(data.predictions.get(e.id))?.merged_into === entry.id,
+    );
+    const subtitle = combined
+      ? block?.description
+      : entry.label
+        ? home
+          ? `${home}${description ? ` – ${description}` : ""}`
+          : "Startblock ohne Kategorie"
+        : description;
     const mixed = block && block.categories.length > 1;
     return html`<button
         class="toggle"
@@ -1058,7 +1088,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       >
         <span class="material-icon inline"
           >${open ? "expand_more" : "chevron_right"}</span
-        ><b>${entry.label || home}</b>
+        ><b>${this.entryName(entry)}</b>
       </button>
       ${
         entry.final_name
@@ -1221,7 +1251,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           options,
           (entry) => entry.id,
           (entry) => html`<option value=${entry.id}>
-            ${entry.label || entryName(entry)} (${this.actCount(data, entry)}
+            ${this.entryName(entry)} (${this.actCount(data, entry)}
             Starts)
           </option>`,
         )}
@@ -1277,7 +1307,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       )}
       <button
         class="btn small"
-        title="Die geplanten Küren und Finalplätze beider Blöcke kommen abwechselnd in den ersten Block, beginnend mit seinen; die Pausen beider Blöcke folgen am Ende."
+        title="Die geplanten Küren und Finalplätze beider Blöcke kommen abwechselnd in den ersten Block, beginnend mit denen des größeren; die Pausen beider Blöcke folgen am Ende. Beide stehen dann als ein Eintrag im Zeitplan."
         ?disabled=${
           this.busy ||
           this.editing !== null ||
@@ -1428,7 +1458,7 @@ export default class CupViewAdminTimeplan extends LitElement {
                   @dragover=${this.onSlotDragOver}
                   @drop=${this.onDrop}
                 >
-                  ans Ende von „${entry.label || entry.category}“
+                  ans Ende von „${this.entryName(entry)}“
                 </li>`
               : nothing
           }
@@ -1716,7 +1746,7 @@ export default class CupViewAdminTimeplan extends LitElement {
                 (target) => target.id,
                 (target) =>
                   html`<option value=${target.id}>
-                    ${target.label || entryName(target)}
+                    ${this.entryName(target)}
                   </option>`,
               )}
             </select>`
@@ -1803,7 +1833,7 @@ export default class CupViewAdminTimeplan extends LitElement {
   private renderEditRow(data: Data, editing: Editing, index: number) {
     const { draft, original } = editing;
     const used = new Set(
-      data.entries
+      [...data.entries, ...data.merged]
         .filter((e) => e.id !== original?.id && e.category)
         .map((e) => e.category),
     );
@@ -2353,12 +2383,12 @@ export default class CupViewAdminTimeplan extends LitElement {
     const carry = entry === entries[0] ? carryOver(entries, entries[1]) : null;
     if (
       !confirm(
-        `Zeitplan-Eintrag „${entryName(entry)}“ löschen?` +
+        `Zeitplan-Eintrag „${this.entryName(entry)}“ löschen?` +
           (block?.manually_ordered
             ? "\n\nSeine Pausen werden gelöscht; Küren aus anderen Kategorien gehen zurück in deren Blöcke."
             : "") +
           (carry
-            ? `\n\n„${entryName(carry.entry)}“ wird der erste Eintrag und ` +
+            ? `\n\n„${this.entryName(carry.entry)}“ wird der erste Eintrag und ` +
               `übernimmt die früheste Startzeit ${formatDateTime(carry.start)}.`
             : ""),
       )
@@ -2518,7 +2548,7 @@ export default class CupViewAdminTimeplan extends LitElement {
     if (
       !entry ||
       !confirm(
-        `Reihenfolge von „${entryName(entry)}“ zurücksetzen?\n\n` +
+        `Reihenfolge von „${this.entryName(entry)}“ zurücksetzen?\n\n` +
           "Der Block läuft wieder in der Startreihenfolge seiner Kategorie " +
           "oder seines Finales. Seine Pausen werden gelöscht, Starts aus " +
           "anderen Blöcken gehen dorthin zurück.",

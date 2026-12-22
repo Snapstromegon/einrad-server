@@ -1816,8 +1816,9 @@ mod tests {
             started_at: None,
             ended_at: None,
             timeplan_entry: TimeplanEntry::Acts {
-                label: None,
+                name: String::new(),
                 description: String::new(),
+                merged_into: None,
                 home_category_id: home,
                 home_category: None,
                 final_id,
