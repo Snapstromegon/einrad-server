@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use common::{TestApp, in_memory_migrated, mailpit::free_port, ws::Ws};
 use einrad_server::{
     config::NatsConfig,
+    ids::UserId,
     live::{Event, Topic, nats},
 };
 use futures_util::StreamExt;
@@ -18,7 +19,10 @@ use testcontainers::{
     core::{IntoContainerPort, WaitFor},
     runners::AsyncRunner,
 };
-use tokio::{sync::broadcast::Receiver, time::timeout};
+use tokio::{
+    sync::broadcast::Receiver,
+    time::{interval, timeout},
+};
 
 const IMAGE: &str = "docker.io/library/nats";
 const TAG: &str = "2.15.4-alpine";
@@ -63,12 +67,22 @@ async fn connect(app: &TestApp, url: &str, prefix: &str) {
     wait_for(&mut events, Event::Resync).await;
 }
 
-/// Waits until events cross both ways, and so until all before have arrived.
+/// Waits until events cross both ways. Repeats a topic no socket has, as the
+/// first ones may overtake the other side's subscription at the broker.
 async fn settle(a: &TestApp, b: &TestApp) {
+    let topic = Topic::User(UserId::new());
     for (from, to) in [(a, b), (b, a)] {
         let mut events = to.live.subscribe();
-        from.live.publish(Topic::Startlist);
-        wait_for(&mut events, Event::Changed(Topic::Startlist)).await;
+        let mut again = interval(Duration::from_millis(50));
+        let crossed = async {
+            loop {
+                tokio::select! {
+                    event = events.recv() => if event.unwrap() == Event::Changed(topic) { return },
+                    _ = again.tick() => from.live.publish(topic),
+                }
+            }
+        };
+        timeout(RECONNECT, crossed).await.expect("events cross");
     }
 }
 
