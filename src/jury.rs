@@ -1791,6 +1791,7 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
+            rerun_pending: false,
             predicted_start: at,
             predicted_end: at,
             planned_start: at,

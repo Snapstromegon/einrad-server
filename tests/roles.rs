@@ -373,6 +373,15 @@ async fn each_role_reaches_its_own_commands_only() {
         status(&app, "/api/command/set_checked_in", check_in(), &music).await,
         StatusCode::OK
     );
+    // Permitted, but the act hasn't started yet.
+    let rerun = || json!({ "Act": { "act_id": act_id } });
+    for command in ["/api/command/rerun_start", "/api/command/cancel_rerun"] {
+        assert_ne!(
+            status(&app, command, rerun(), &music).await,
+            StatusCode::FORBIDDEN,
+            "{command}"
+        );
+    }
     assert_eq!(
         status(&app, "/api/command/create_booking", payment(), &music).await,
         StatusCode::FORBIDDEN
@@ -403,6 +412,13 @@ async fn each_role_reaches_its_own_commands_only() {
         .await,
         StatusCode::FORBIDDEN
     );
+    for command in ["/api/command/rerun_start", "/api/command/cancel_rerun"] {
+        assert_eq!(
+            status(&app, command, rerun(), &moderation).await,
+            StatusCode::FORBIDDEN,
+            "{command}"
+        );
+    }
 
     let jury_lead = member(&app, "Jury", &["jury_lead"]).await;
     assert_eq!(

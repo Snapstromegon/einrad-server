@@ -28,6 +28,7 @@ import {
   isSongChecked,
   songProblem,
   needsSong,
+  actParticipantsLabel,
 } from "../../utils";
 
 type Act = schemas.Act;
@@ -310,6 +311,30 @@ export default class CupTimeplan extends LitElement {
         font-weight: 600;
       }
 
+      .dense > .act.ended .time,
+      .dense > .act.ended .who {
+        opacity: 0.6;
+      }
+
+      .dense .rerun {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        /* The smallest target that can still be tapped. */
+        min-width: 24px;
+        min-height: 24px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--color-primary-strong);
+        cursor: pointer;
+      }
+
+      .dense .rerun .material-icon {
+        font-size: 16px;
+      }
+
       .dense > .act.finalist .who {
         font-style: italic;
       }
@@ -391,6 +416,12 @@ export default class CupTimeplan extends LitElement {
   includeOriginalTime = false;
   @property({ attribute: "is-admin", type: Boolean }) isAdmin = false;
   @property({ type: Boolean }) description = false;
+  /**
+   * Dense list: finished starts get a "Wiederholen" button and waiting
+   * reruns one to take them back. Both only fire `rerun` with the
+   * `TimeplanSlot`; the parent asks and sends the command.
+   */
+  @property({ attribute: "rerun-actions", type: Boolean }) rerunActions = false;
   /** Compact light list for admin pages: one line per act. */
   @property({ type: Boolean }) dense = false;
   /**
@@ -555,6 +586,7 @@ export default class CupTimeplan extends LitElement {
       act: this.dense,
       finalist: true,
       current: finalist.status === "Started",
+      ended: finalist.status === "Ended",
     };
     if (this.dense) {
       return html`<div class=${classMap(classes)}>
@@ -562,6 +594,7 @@ export default class CupTimeplan extends LitElement {
         <span class="who" title=${finalist.final_description}
           >${finalist.label}</span
         >
+        ${this.renderRerun({ Finalist: finalist }, finalist.label)}
       </div>`;
     }
     return html`<section class=${classMap(classes)}>
@@ -714,7 +747,7 @@ export default class CupTimeplan extends LitElement {
           .join(" – ")}
       >
         ${
-          item.started_at
+          item.status === "Started"
             ? html`<span class="time">läuft</span>`
             : this.renderDenseTime(item.predicted_start, item.planned_start)
         }
@@ -767,6 +800,7 @@ export default class CupTimeplan extends LitElement {
       class=${classMap({
         act: true,
         current: timeplanAct.status === "Started",
+        ended: timeplanAct.status === "Ended",
         call,
       })}
     >
@@ -792,7 +826,42 @@ export default class CupTimeplan extends LitElement {
           ? html`${this.renderActCheckIns(act)}${this.renderSong(act)}`
           : nothing
       }
+      ${this.renderRerun(
+        finalist ? { Finalist: finalist } : { Act: timeplanAct },
+        (act && actParticipantsLabel(act)) || timeplanAct.name || "Kür",
+      )}
     </div>`;
+  }
+
+  private onRerun(e: Event) {
+    const button = e.currentTarget as HTMLElement & { rerunSlot: TimeplanSlot };
+    this.dispatchEvent(new CustomEvent("rerun", { detail: button.rerunSlot }));
+  }
+
+  private renderRerun(slot: TimeplanSlot, name: string) {
+    const start =
+      "Act" in slot ? slot.Act : "Finalist" in slot && slot.Finalist;
+    if (
+      !this.rerunActions ||
+      !start ||
+      (start.status !== "Ended" && !start.rerun_pending)
+    ) {
+      return nothing;
+    }
+    const label = start.rerun_pending
+      ? "Wiederholung zurücknehmen"
+      : "Wiederholen";
+    return html`<button
+      class="rerun"
+      title=${label}
+      aria-label="${label}: ${name}"
+      .rerunSlot=${slot}
+      @click=${this.onRerun}
+    >
+      <span class="material-icon" aria-hidden="true"
+        >${start.rerun_pending ? "undo" : "replay"}</span
+      >
+    </button>`;
   }
 
   private renderDenseTime(predicted: string, planned: string) {

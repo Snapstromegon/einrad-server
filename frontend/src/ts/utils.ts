@@ -75,6 +75,7 @@ export const finalistAct = (
         started_at: finalist.started_at,
         ended_at: finalist.ended_at,
         music_started_at: finalist.music_started_at,
+        rerun_pending: finalist.rerun_pending,
         predicted_start: finalist.predicted_start,
         predicted_end: finalist.predicted_end,
         planned_start: finalist.planned_start,

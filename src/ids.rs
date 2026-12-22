@@ -75,7 +75,7 @@ macro_rules! typed_ids {
 }
 
 typed_ids! {
-    ActId, BookingId, CategoryId, ClubId, ClubMailId, DisplayId, FinalId, FinalSlotId, HeatId, JudgeId,
+    ActId, ActRerunId, BookingId, CategoryId, ClubId, ClubMailId, DisplayId, FinalId, FinalSlotId, HeatId, JudgeId,
     JuryAssignmentId, JurySessionId, PairingCodeId, RiderId, UserId,
     /// The ID of a jury unit: the ID of a heat (its Vorlauf) or of a final.
     JuryUnitId,

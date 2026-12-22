@@ -148,6 +148,14 @@ async fn timeplan_commands_require_admin() {
         ("/api/command/timeplan_forward", json!(null)),
         ("/api/command/timeplan_backward", json!(null)),
         (
+            "/api/command/rerun_start",
+            json!({ "Act": { "act_id": "00000000-0000-0000-0000-000000000001" } }),
+        ),
+        (
+            "/api/command/cancel_rerun",
+            json!({ "Act": { "act_id": "00000000-0000-0000-0000-000000000001" } }),
+        ),
+        (
             "/api/command/set_block_order",
             json!({ "timeplan_id": 1, "slots": [] }),
         ),
@@ -2513,4 +2521,347 @@ async fn set_block_warmup_refuses_what_has_no_warmup_to_set() {
         "schon beendet",
     );
     assert_eq!(category_warmup(&app, &admin, "EMU15").await, before);
+}
+
+// Reruns (Wiederholung).
+
+async fn rerun_command(app: &TestApp, admin: &str, command: &str, act_id: ActId) -> TestResponse {
+    app.post(&format!("/api/command/{command}"), act(act_id), Some(admin))
+        .await
+}
+
+async fn rerun_ok(app: &TestApp, admin: &str, act_id: ActId) {
+    let response = rerun_command(app, admin, "rerun_start", act_id).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+async fn cancel_ok(app: &TestApp, admin: &str, act_id: ActId) {
+    let response = rerun_command(app, admin, "cancel_rerun", act_id).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+/// The given EWU13 acts, in this order, then a break entry, then the EMU13
+/// block with one act (returned last).
+async fn rerun_setup<const N: usize>(app: &TestApp, admin: &str) -> ([ActId; N], ActId) {
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let mut acts = vec![];
+    for name in ["Anna", "Berta", "Clara", "Dora"].iter().take(N) {
+        acts.push(single(app, &owner, club_id, name, false, "2015").await);
+    }
+    let boy = single(app, &owner, club_id, "Emil", true, "2015").await;
+    set_act_order(app, admin, &acts).await;
+    replace_timeplan(
+        app,
+        admin,
+        &[
+            category_entry("EWU13", Some(START)),
+            custom_entry("Pause", 600),
+            category_entry("EMU13", None),
+        ],
+    )
+    .await;
+    (acts.try_into().unwrap(), boy)
+}
+
+async fn steps(app: &TestApp, admin: &str, count: usize) {
+    for _ in 0..count {
+        step_ok(app, admin, "timeplan_forward").await;
+    }
+}
+
+/// The status of each entry and, per start block, `(act id, status)`.
+type Snapshot = Vec<(String, Vec<(String, String)>)>;
+
+async fn snapshot(app: &TestApp) -> Snapshot {
+    predicted_items(app)
+        .await
+        .iter()
+        .map(|item| {
+            let slots = if item["timeplan_entry"]["Acts"].is_object() {
+                slot_names(item)
+                    .into_iter()
+                    .zip(slot_states(item))
+                    .collect()
+            } else {
+                vec![]
+            };
+            (item["status"].as_str().unwrap().to_string(), slots)
+        })
+        .collect()
+}
+
+fn entry(status: &str, slots: &[(ActId, &str)]) -> (String, Vec<(String, String)>) {
+    (
+        status.to_string(),
+        slots
+            .iter()
+            .map(|(id, status)| (id.to_string(), status.to_string()))
+            .collect(),
+    )
+}
+
+async fn run_times(app: &TestApp, act_id: ActId) -> (Option<String>, Option<String>) {
+    sqlx::query_as("SELECT started_at, ended_at FROM acts WHERE id = ?")
+        .bind(act_id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+}
+
+async fn rerun_rows(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM act_reruns")
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_running_act_runs_again_with_the_next_step() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a, b], boy) = rerun_setup(&app, &admin).await;
+    steps(&app, &admin, 2).await;
+    let first_run = run_times(&app, a).await;
+
+    rerun_ok(&app, &admin, a).await;
+
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry("Started", &[(a, "Planned"), (b, "Planned")])
+    );
+    assert_eq!(
+        block_acts(&predicted_items(&app).await[0])[0]["rerun_pending"],
+        true
+    );
+    let (kept,): (Option<String>,) = sqlx::query_as("SELECT started_at FROM act_reruns")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(kept, first_run.0);
+
+    steps(&app, &admin, 1).await;
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry("Started", &[(a, "Started"), (b, "Planned")])
+    );
+    assert_eq!(
+        block_acts(&predicted_items(&app).await[0])[0]["rerun_pending"],
+        false
+    );
+    rejected(
+        &rerun_command(&app, &admin, "cancel_rerun", a).await,
+        "schon begonnen",
+    );
+    rejected(
+        &rerun_command(&app, &admin, "cancel_rerun", boy).await,
+        "keine Wiederholung",
+    );
+    rejected(
+        &rerun_command(&app, &admin, "rerun_start", b).await,
+        "noch nicht begonnen",
+    );
+    // A second interruption keeps both earlier runs.
+    rerun_ok(&app, &admin, a).await;
+    assert_eq!(rerun_rows(&app).await, 2);
+    // Taking it back restores the latest one.
+    cancel_ok(&app, &admin, a).await;
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry("Started", &[(a, "Started"), (b, "Planned")])
+    );
+    assert_eq!(rerun_rows(&app).await, 1);
+}
+
+#[tokio::test]
+async fn an_older_act_runs_again_next_and_can_be_taken_back() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a, b, c, d], _) = rerun_setup(&app, &admin).await;
+    // Warm-up, then A, B and C run and end.
+    steps(&app, &admin, 7).await;
+    let before = snapshot(&app).await;
+    let times = run_times(&app, a).await;
+    let d_before = time_of(&block_acts(&predicted_items(&app).await[0])[3]["predicted_start"]);
+    let offset = async || {
+        app.get("/api/query/predict_timeplan", None).await.body["offset"]
+            .as_i64()
+            .unwrap()
+    };
+    let offset_before = offset().await;
+    let act_seconds = block_acts(&predicted_items(&app).await[0])[0]["act_duration_seconds"]
+        .as_i64()
+        .unwrap();
+
+    rerun_ok(&app, &admin, a).await;
+
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry(
+            "Started",
+            &[(b, "Ended"), (c, "Ended"), (a, "Planned"), (d, "Planned")]
+        )
+    );
+    // D waits for the rerun.
+    let d_after = time_of(&block_acts(&predicted_items(&app).await[0])[3]["predicted_start"]);
+    assert!(d_after > d_before, "{d_after} {d_before}");
+    // The lost run is delay.
+    assert!(offset().await - offset_before >= act_seconds);
+
+    cancel_ok(&app, &admin, a).await;
+    assert_eq!(snapshot(&app).await, before);
+    assert_eq!(run_times(&app, a).await, times);
+    assert_eq!(rerun_rows(&app).await, 0);
+
+    // Run and judged again, "Zurück" reopens the rerun.
+    rerun_ok(&app, &admin, a).await;
+    steps(&app, &admin, 2).await;
+    step_ok(&app, &admin, "timeplan_backward").await;
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry(
+            "Started",
+            &[(b, "Ended"), (c, "Ended"), (a, "Started"), (d, "Planned")]
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_judged_act_runs_again_before_the_rest_of_its_block() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a, b, c], _) = rerun_setup(&app, &admin).await;
+    // A ran, B is judged.
+    steps(&app, &admin, 5).await;
+
+    rerun_ok(&app, &admin, b).await;
+
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry("Started", &[(a, "Ended"), (b, "Planned"), (c, "Planned")])
+    );
+}
+
+#[tokio::test]
+async fn a_rerun_of_the_last_act_reopens_its_block() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a, b], _) = rerun_setup(&app, &admin).await;
+    // Both ran; the block is over.
+    steps(&app, &admin, 5).await;
+    let before = snapshot(&app).await;
+    assert_eq!(before[0].0, "Ended");
+
+    rerun_ok(&app, &admin, b).await;
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry("Started", &[(a, "Ended"), (b, "Planned")])
+    );
+
+    cancel_ok(&app, &admin, b).await;
+    assert_eq!(snapshot(&app).await, before);
+}
+
+#[tokio::test]
+async fn a_rerun_after_the_block_moves_to_the_next_block() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a, b], boy) = rerun_setup(&app, &admin).await;
+    // The break after the block runs.
+    steps(&app, &admin, 6).await;
+    let before = snapshot(&app).await;
+
+    rerun_ok(&app, &admin, a).await;
+    let after = snapshot(&app).await;
+    assert_eq!(after[0], entry("Ended", &[(b, "Ended")]));
+    assert_eq!(
+        after[2],
+        entry("Planned", &[(a, "Planned"), (boy, "Planned")])
+    );
+
+    cancel_ok(&app, &admin, a).await;
+    let restored = snapshot(&app).await;
+    assert_eq!(restored, before);
+}
+
+#[tokio::test]
+async fn a_rerun_without_a_block_to_go_to_is_refused() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let a = single(&app, &owner, club_id, "Anna", false, "2015").await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            category_entry("EWU13", Some(START)),
+            custom_entry("Pause", 600),
+        ],
+    )
+    .await;
+    // The act ran; the break after it runs.
+    steps(&app, &admin, 4).await;
+    let before = snapshot(&app).await;
+
+    rejected(
+        &rerun_command(&app, &admin, "rerun_start", a).await,
+        "keinen laufenden oder folgenden Startblock",
+    );
+
+    assert_eq!(snapshot(&app).await, before);
+    assert_eq!(rerun_rows(&app).await, 0);
+}
+
+#[tokio::test]
+async fn taking_a_rerun_back_never_leaves_two_running_acts() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a, b], _) = rerun_setup(&app, &admin).await;
+    // A is judged, B runs and is interrupted; "Zurück" reopens A.
+    steps(&app, &admin, 4).await;
+    rerun_ok(&app, &admin, b).await;
+    step_ok(&app, &admin, "timeplan_backward").await;
+
+    cancel_ok(&app, &admin, b).await;
+
+    assert_eq!(
+        snapshot(&app).await[0],
+        entry("Started", &[(a, "Started"), (b, "Ended")])
+    );
+}
+
+#[tokio::test]
+async fn a_rerun_cant_be_taken_back_into_a_block_that_isnt_started() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let ([a], _) = rerun_setup(&app, &admin).await;
+    steps(&app, &admin, 2).await;
+    rerun_ok(&app, &admin, a).await;
+    // Undoes the start of the block.
+    step_ok(&app, &admin, "timeplan_backward").await;
+
+    rejected(
+        &rerun_command(&app, &admin, "cancel_rerun", a).await,
+        "nicht mehr gestartet",
+    );
+
+    // Nor if the block is gone.
+    sqlx::query("UPDATE act_reruns SET from_timeplan_id = NULL")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    rejected(
+        &rerun_command(&app, &admin, "cancel_rerun", a).await,
+        "nicht mehr gestartet",
+    );
+}
+
+#[tokio::test]
+async fn a_rerun_row_names_exactly_one_start() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let result = sqlx::query(
+        "INSERT INTO act_reruns (id, started_at, requested_at) VALUES (x'01', '2027-06-05 10:00:00', '2027-06-05 10:01:00')",
+    )
+    .execute(&app.db)
+    .await;
+    assert!(result.unwrap_err().to_string().contains("CHECK"));
 }

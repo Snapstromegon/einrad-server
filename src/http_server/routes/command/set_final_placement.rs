@@ -76,7 +76,9 @@ pub async fn set_final_placement(
             heats.code as "heat!",
             number,
             act_id as "act_id: ActId",
-            final_slots.started_at IS NOT NULL as "started!: bool"
+            (final_slots.started_at IS NOT NULL
+                OR EXISTS (SELECT 1 FROM act_reruns WHERE final_slot_id = final_slots.id))
+                as "started!: bool"
         FROM final_slots
         JOIN heats ON heats.id = final_slots.heat_id
         WHERE final_id = ?

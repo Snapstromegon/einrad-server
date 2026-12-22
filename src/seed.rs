@@ -1329,6 +1329,7 @@ async fn write(
         "jury_session_categories",
         "jury_sessions",
         "judge_registration",
+        "act_reruns",
         "timeplan_slots",
         "timeplan",
         "final_slots",
@@ -2300,6 +2301,7 @@ mod tests {
             sqlx::query("INSERT INTO timeplan_slots (timeplan_id, position, act_id) VALUES ((SELECT MIN(id) FROM timeplan), 1, ?)")
                 .bind(act),
             sqlx::query("UPDATE final_slots SET act_id = ? WHERE position = 1").bind(act),
+            sqlx::query("INSERT INTO act_reruns (id, act_id, started_at, requested_at) VALUES (x'01', ?, '2027-06-05 09:50:00', '2027-06-05 09:52:00')").bind(act),
             sqlx::query("INSERT INTO bookings (id, amount, date, club_id) VALUES (?, 15, '2027-01-01', ?)")
                 .bind(uuid::Uuid::now_v7())
                 .bind(club),
@@ -2367,6 +2369,7 @@ mod tests {
             ("judge", 1),
             ("bookings", 1),
             ("timeplan_slots", 0),
+            ("act_reruns", 0),
             ("jury_assignments", 0),
             ("judge_registration", 1),
         ] {

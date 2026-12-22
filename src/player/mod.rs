@@ -1210,16 +1210,22 @@ impl PlayerHub {
     /// mid-song, the new song waits until it is stopped or over. Also sends
     /// the songs coming up.
     pub async fn cue_from_timeplan(&self) -> Result<(), sqlx::Error> {
-        self.cue_next(false).await
+        self.cue_next(false, false).await
     }
 
     /// Like [`Self::cue_from_timeplan`] after an act ended: the active player
     /// stops its music first, so the next song needn't wait.
     pub async fn stop_and_cue_from_timeplan(&self) -> Result<(), sqlx::Error> {
-        self.cue_next(true).await
+        self.cue_next(true, false).await
     }
 
-    async fn cue_next(&self, stop: bool) -> Result<(), sqlx::Error> {
+    /// Stops the active player and cues anew, also the song already cued:
+    /// its act runs again, and a player that failed loads it once more.
+    pub async fn recue_from_timeplan(&self) -> Result<(), sqlx::Error> {
+        self.cue_next(true, true).await
+    }
+
+    async fn cue_next(&self, stop: bool, again: bool) -> Result<(), sqlx::Error> {
         if stop {
             self.forward(ToPlayer::Stop);
         }
@@ -1230,7 +1236,7 @@ impl PlayerHub {
         let same_act = |song: &Option<Song>| {
             song.as_ref().map(|s| s.act_id) == next.as_ref().map(|s| s.act_id)
         };
-        if same_act(&inner.cue) {
+        if same_act(&inner.cue) && !again {
             inner.pending_cue = None;
         } else if !stop && Self::active_holds_song(&inner) {
             inner.pending_cue = next;

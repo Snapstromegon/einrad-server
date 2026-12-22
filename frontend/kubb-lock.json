@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "56a5ffec6379ae8d85f48651ad76b8b7eab97896a52e3f75c5ef6fd43daf4bf5",
+      "hash": "92ce12bcffd35c24697ac1ca18df7140dbe31793a489be97bea789f82c726683",
       "sources": [
         "../openapi.json"
       ]
@@ -84,6 +84,10 @@
     "src/ts/gen/clients/assignJudge.ts": {
       "source": "0c74f5dfc5a92620e5ace581c7796ea15efd85885abd40c8b934e03ebb3cc940",
       "output": "091788539cc11fef97cda112ee081bccfc142e957ffd838bfadb8085fa75e89a"
+    },
+    "src/ts/gen/clients/cancelRerun.ts": {
+      "source": "f63ed08fc5586523523335775a37fc51470cec9cfbc7aee5a08f56773937f9ae",
+      "output": "95c4cd89f9d0d3661c03082b740b59c9d266c3c330bcb098fac7f71fa7bda401"
     },
     "src/ts/gen/clients/checkDbBackup.ts": {
       "source": "f09001ee3d6c8b43e35a20ce0633fb3667f2e2780ded47317916c50179bff414",
@@ -334,8 +338,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "2fa3258c55d9f23a79ddd67d5f897aeb2bbddfa891271b6710acbe919b09efd0",
-      "output": "16ccbef99a3bf8cfc2ba3e2017e95f7516bbf5766afefdd4278c44ae62044254"
+      "source": "2763350ff6f2e50999d474f4022176026c0fcab8a65ab0a9ebf6bdb0be1c8b7d",
+      "output": "347fa82d8c3514f21a0b5471c9ded767499c5aa14b8cd91d42f5dee8e208544e"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -577,6 +581,10 @@
       "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
       "output": "647cfa6de2cc231ee0c22a117cb97d8c3d9e037477b49e092dcd046f97cd8e38"
     },
+    "src/ts/gen/clients/rerunStart.ts": {
+      "source": "08fe69fd51f1a1a723655a45dade30c40f627cc647b5f18cc258eb29b7a90b1e",
+      "output": "e7c1bcead135ba96c00bf9cd5edd6794c664e9bceaf1fc7adf23a16cc97f09fb"
+    },
     "src/ts/gen/clients/resendMailValidation.ts": {
       "source": "b8b8093d38cb5cc8cbfc7cb3c3d649b09464356c783ff336179e148eba7cc7f8",
       "output": "b1a1c93a3a972c87948cc398c08da2ec2db0ecd77577e6ae73071b262da02277"
@@ -806,12 +814,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "5f88011eb3b4d29d8fc5dbcc57a49ec7b123dba1608e08970ac7b62a7ed15423",
-      "output": "aa1d0a620a56c5f81cc5b854784ed5c26e4f27e55088f91b3ad517c93442a7e7"
+      "source": "9b4eef08a89309a5762380da25aad0e200aa364436fbdd446a99a42a60831f8a",
+      "output": "97677a8d54bb52739f336f08382f2f7dc1951609aa53e2609e60d969c98e3b89"
     },
     "src/ts/gen/types.ts": {
-      "source": "d4e9e27b1bfade5f8f94996d37bea38362c1d6f8051f8353a61f0eeca260297b",
-      "output": "98d1abf7c548330ba23eb5e4125154cfc8197741949196739fb3314f8396259f"
+      "source": "cefd667c7e29992eb5ba93e97ca533b0450087155a4780440b2043d20ff2bc7d",
+      "output": "9537a51eb11e4bd5895176e71fe6f59ac82f36f9d70cdb12b2cb2c68f7e35569"
     }
   }
 }

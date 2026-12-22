@@ -274,6 +274,10 @@ _Avoid_: Hidden entry, private entry
 **Break** (Pause):
 A pause inside a block, with a planned length.
 
+**Rerun** (Wiederholung):
+An act or finalist that was interrupted starts again, e.g. after a music failure: it goes back to planned and comes next. The times of its first run are kept, and while it hasn't started again it can be taken back. Whether to repeat or continue a routine is the Chief Judge's call.
+_Avoid_: Restart, Neustart
+
 **Warm-up** (Einfahrzeit):
 Time before a block for its riders to warm up; small consecutive categories share one.
 

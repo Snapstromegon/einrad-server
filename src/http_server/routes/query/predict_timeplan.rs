@@ -115,6 +115,8 @@ pub struct TimeplanAct {
     /// from here.
     #[serde(with = "time::serde::iso8601::option")]
     pub music_started_at: Option<time::OffsetDateTime>,
+    /// Interrupted and waiting to run again.
+    pub rerun_pending: bool,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: time::OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
@@ -177,6 +179,8 @@ pub struct TimeplanFinalist {
     /// timer counts from here.
     #[serde(with = "time::serde::iso8601::option")]
     pub music_started_at: Option<time::OffsetDateTime>,
+    /// Interrupted and waiting to run again.
+    pub rerun_pending: bool,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: time::OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
@@ -541,6 +545,7 @@ pub fn predict_from(
                                 started_at: act.started_at,
                                 ended_at: act.ended_at,
                                 music_started_at: act.music_started_at,
+                                rerun_pending: act.rerun_pending,
                                 predicted_start,
                                 predicted_end: act
                                     .ended_at
@@ -620,6 +625,7 @@ pub fn predict_from(
                                 started_at: finalist.started_at,
                                 ended_at: finalist.ended_at,
                                 music_started_at: finalist.music_started_at,
+                                rerun_pending: finalist.rerun_pending,
                                 predicted_start,
                                 predicted_end: finalist
                                     .ended_at
@@ -733,6 +739,7 @@ mod tests {
             ended_at: None,
             music_started_at: None,
             stored: true,
+            rerun_pending: false,
         })
     }
 
@@ -758,6 +765,7 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
+            rerun_pending: false,
         })
     }
 

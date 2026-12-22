@@ -9,6 +9,7 @@ mod add_rider;
 mod add_sponsor;
 mod add_timeplan_entry;
 mod assign_judge;
+mod cancel_rerun;
 mod clear_act_song;
 mod combine_blocks;
 mod create_booking;
@@ -79,6 +80,7 @@ mod replace_act_rider;
 mod request_pair;
 mod request_pairing_code;
 mod request_password_reset;
+mod rerun_start;
 mod resend_mail_validation;
 mod reset_block_order;
 mod reset_password;
@@ -214,6 +216,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_checked_in::set_checked_in))
         .routes(routes!(timeplan_forward::timeplan_forward))
         .routes(routes!(timeplan_backward::timeplan_backward))
+        .routes(routes!(rerun_start::rerun_start))
+        .routes(routes!(cancel_rerun::cancel_rerun))
         .routes(routes!(move_timeplan_up::move_timeplan_up))
         .routes(routes!(move_timeplan_down::move_timeplan_down))
         .routes(routes!(set_block_order::set_block_order))

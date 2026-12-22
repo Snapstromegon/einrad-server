@@ -591,6 +591,56 @@ async fn a_skipped_heat_without_a_planned_final_keeps_its_vorlauf() {
     assert_eq!(slots(&items[0]), [act(anna)]);
 }
 
+#[tokio::test]
+async fn a_rerun_of_a_direct_act_stays_in_the_final() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let anna = app.add_single_act(&owner, club_id, "Anna").await;
+    let berta = app.add_single_act(&owner, club_id, "Berta").await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[block(&app, None, Some(FINAL), Some(START)).await],
+    )
+    .await;
+    ok(&set_skip(&app, &admin, "JE EW", true).await);
+    let anna_status = async || {
+        let item = predicted(&app, Some(&admin), false).await.remove(0);
+        item["timeplan_entry"]["Acts"]["slots"][1]["Act"]["status"].clone()
+    };
+    for _ in 0..8 {
+        if anna_status().await == "Started" {
+            break;
+        }
+        ok(&app
+            .post("/api/command/timeplan_forward", json!(null), Some(&admin))
+            .await);
+    }
+    assert_eq!(anna_status().await, "Started");
+
+    ok(&app
+        .post(
+            "/api/command/rerun_start",
+            json!({ "Act": { "act_id": anna } }),
+            Some(&admin),
+        )
+        .await);
+
+    let in_final: bool = sqlx::query_scalar("SELECT in_final FROM timeplan_slots WHERE act_id = ?")
+        .bind(anna)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert!(in_final);
+    let items = predicted(&app, Some(&admin), false).await;
+    assert_eq!(
+        slots(&items[0]),
+        ["1. Finalist (E EW)".to_string(), act(anna), act(berta)]
+    );
+    assert_eq!(anna_status().await, "Planned");
+}
+
 async fn set_order(app: &TestApp, admin: &str, timeplan_id: &Value, slots: Value) -> TestResponse {
     app.post(
         "/api/command/set_block_order",

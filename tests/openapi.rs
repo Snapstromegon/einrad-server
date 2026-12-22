@@ -118,6 +118,8 @@ const COMMANDS: &[&str] = &[
     "set_act_format",
     "set_act_withdrawn",
     "timeplan_backward",
+    "rerun_start",
+    "cancel_rerun",
     "timeplan_forward",
     "verify_email",
     "edit_jury_unit",

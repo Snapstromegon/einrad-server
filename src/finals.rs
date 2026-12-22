@@ -295,7 +295,9 @@ pub async fn has_started(conn: &mut SqliteConnection, final_id: FinalId) -> sqlx
         r#"
         SELECT
             EXISTS (
-                SELECT 1 FROM final_slots WHERE final_id = ?1 AND started_at IS NOT NULL
+                SELECT 1 FROM final_slots WHERE final_id = ?1
+                    AND (started_at IS NOT NULL
+                        OR id IN (SELECT final_slot_id FROM act_reruns WHERE final_slot_id IS NOT NULL))
             )
             OR EXISTS (
                 SELECT 1 FROM timeplan WHERE final_id = ?1 AND started_at IS NOT NULL
@@ -305,7 +307,9 @@ pub async fn has_started(conn: &mut SqliteConnection, final_id: FinalId) -> sqlx
                 JOIN view_act ON view_act.id = acts.id
                 JOIN categories ON categories.id = view_act.category_id
                 JOIN heats ON heats.id = categories.heat_id
-                WHERE heats.skip AND acts.started_at IS NOT NULL
+                WHERE heats.skip
+                    AND (acts.started_at IS NOT NULL
+                        OR acts.id IN (SELECT act_id FROM act_reruns WHERE act_id IS NOT NULL))
                     AND view_act.withdrawn_at IS NULL
                     AND heats.id IN (SELECT heat_id FROM final_slots WHERE final_id = ?1)
             ) as "started!: bool"
