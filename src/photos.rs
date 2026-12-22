@@ -28,7 +28,7 @@ use axum::body::Bytes;
 use percent_encoding::percent_decode_str;
 use reqwest::{
     Method,
-    header::{CONTENT_TYPE, HeaderValue},
+    header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc2822};
@@ -261,7 +261,14 @@ impl Photos {
     pub fn new() -> Result<Arc<Self>, String> {
         // reqwest uses rustls without a crypto provider of its own.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        // Nextcloud answers a public share's WebDAV only with this header;
+        // other servers ignore it.
+        let headers = HeaderMap::from_iter([(
+            HeaderName::from_static("x-requested-with"),
+            HeaderValue::from_static("XMLHttpRequest"),
+        )]);
         let http = reqwest::Client::builder()
+            .default_headers(headers)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .build()
