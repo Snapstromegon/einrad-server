@@ -96,6 +96,8 @@ pub struct TimeplanAct {
     pub status: TimeplanItemStatus,
     pub id: ActId,
     pub name: String,
+    /// Event-wide, `null` until the start list was first published.
+    pub start_number: Option<i64>,
     /// The final it starts in directly, as its heat's Vorlauf is skipped.
     pub final_id: Option<FinalId>,
     /// The act's own category; in a mixed block it differs from the block's.
@@ -192,6 +194,8 @@ pub struct TimeplanFinalist {
 pub struct TimeplanFinalistAct {
     pub id: ActId,
     pub name: String,
+    /// Event-wide, `null` until the start list was first published.
+    pub start_number: Option<i64>,
     /// The act's category, from its heat.
     pub category_id: CategoryId,
     pub category: String,
@@ -527,6 +531,7 @@ pub fn predict_from(
                                 status: TimeplanItemStatus::of(act.started_at, act.ended_at)?,
                                 id: act.id,
                                 name: act.name.clone(),
+                                start_number: act.start_number,
                                 final_id: direct_final,
                                 category_id: act.category_id,
                                 category: act.category.clone(),
@@ -597,6 +602,7 @@ pub fn predict_from(
                                 act: finalist.act.as_ref().map(|act| TimeplanFinalistAct {
                                     id: act.id,
                                     name: act.name.clone(),
+                                    start_number: act.start_number,
                                     category_id: act.category_id,
                                     category: act.category.clone(),
                                     category_description: loaded
@@ -729,6 +735,7 @@ mod tests {
             name: "Max Müller".into(),
             category_id,
             category: "EWU11".into(),
+            start_number: None,
             started_at: None,
             ended_at: None,
             music_started_at: None,

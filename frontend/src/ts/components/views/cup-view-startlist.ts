@@ -239,6 +239,16 @@ export default class CupViewStartlist extends LitElement {
         width: 50%;
       }
 
+      th {
+        text-align: left;
+      }
+
+      td.number {
+        font-weight: bold;
+        font-variant-numeric: tabular-nums;
+      }
+
+      th.time,
       td.time {
         white-space: nowrap;
         text-align: right;
@@ -306,18 +316,28 @@ export default class CupViewStartlist extends LitElement {
             : nothing
         }
         <table>
+          <thead>
+            <tr>
+              <th title="Startnummer">Nr.</th>
+              <th>Kür</th>
+              <th>Wer</th>
+              <th class="time">Start</th>
+            </tr>
+          </thead>
+          <tbody>
           ${repeat(
             acts,
             ({ act }) => act.id,
             ({ act, start }) => html`
               <tr>
-                <td>${act.act_order || "⌛"}</td>
+                <td class="number">${act.start_number ?? "⌛"}</td>
                 <td>${act.name}</td>
                 <td>${performers(act)}</td>
                 <td class="time">${formatTime(start)}</td>
               </tr>
             `,
           )}
+          </tbody>
         </table>
       </section>
     `;

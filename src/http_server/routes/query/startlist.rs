@@ -33,6 +33,8 @@ pub struct StartlistAct {
     under_age: Option<f64>,
     act_order: Option<i64>,
     category_order: Option<i64>,
+    /// Event-wide, `null` until the start list was first published.
+    start_number: Option<i64>,
 }
 
 /// The public startlist: all acts with a category, in start order.
@@ -67,6 +69,7 @@ pub async fn startlist(
         under_age: Option<f64>,
         act_order: Option<i64>,
         category_order: Option<i64>,
+        start_number: Option<i64>,
     }
     impl From<DBStartlistAct> for StartlistAct {
         fn from(db_act: DBStartlistAct) -> Self {
@@ -82,6 +85,7 @@ pub async fn startlist(
                 under_age: db_act.under_age,
                 act_order: db_act.act_order,
                 category_order: db_act.category_order,
+                start_number: db_act.start_number,
             }
         }
     }
@@ -100,8 +104,10 @@ pub async fn startlist(
             view_act.category_id as "category_id: CategoryId",
             view_act.category,
             categories.min_age,
-            categories.under_age
+            categories.under_age,
+            start_numbers.number as "start_number?"
         FROM view_act JOIN categories ON view_act.category_id = categories.id
+        LEFT JOIN start_numbers ON start_numbers.act_id = view_act.id
         WHERE view_act.withdrawn_at IS NULL
         ORDER BY categories."order", view_act."order" ASC
         "#

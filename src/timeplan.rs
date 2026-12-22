@@ -256,6 +256,8 @@ pub struct ActSlot {
     pub category_id: CategoryId,
     /// Its name, for messages.
     pub category: String,
+    /// Event-wide, once the start list was published.
+    pub start_number: Option<i64>,
     pub started_at: Option<OffsetDateTime>,
     pub ended_at: Option<OffsetDateTime>,
     pub music_started_at: Option<OffsetDateTime>,
@@ -688,8 +690,9 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             category as "category!",
             started_at as "started_at: OffsetDateTime",
             ended_at as "ended_at: OffsetDateTime",
-            music_started_at as "music_started_at: OffsetDateTime"
-        FROM view_act
+            music_started_at as "music_started_at: OffsetDateTime",
+            start_numbers.number as "start_number?"
+        FROM view_act LEFT JOIN start_numbers ON start_numbers.act_id = view_act.id
         WHERE category_id IS NOT NULL AND withdrawn_at IS NULL
         ORDER BY "order"
         "#
@@ -702,6 +705,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         name: row.name,
         category_id: row.category_id,
         category: row.category,
+        start_number: row.start_number,
         started_at: row.started_at,
         ended_at: row.ended_at,
         music_started_at: row.music_started_at,

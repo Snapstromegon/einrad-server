@@ -83,6 +83,16 @@ pub async fn get_startlist_csv(
             .format(&TIME_FORMAT)
             .unwrap()
     };
+    // Once start numbers exist they are the column; before, it just counts.
+    let numbered = timeplan
+        .items
+        .iter()
+        .any(|item| match &item.timeplan_entry {
+            TimeplanEntry::Acts { slots, .. } => slots
+                .iter()
+                .any(|slot| matches!(slot, TimeplanSlot::Act(act) if act.start_number.is_some())),
+            TimeplanEntry::Custom { .. } => false,
+        });
     let mut counter = 1;
     for entry in timeplan.items {
         match entry.timeplan_entry {
@@ -153,7 +163,13 @@ pub async fn get_startlist_csv(
                         "{};{};{};{};{};{};{};{}\n",
                         csv_field(&timeplan_act.category_description),
                         rider_count,
-                        counter,
+                        if numbered {
+                            timeplan_act
+                                .start_number
+                                .map_or_else(String::new, |n| n.to_string())
+                        } else {
+                            counter.to_string()
+                        },
                         "Deutschland",
                         csv_field(&timeplan_act.name),
                         csv_field(&names),
