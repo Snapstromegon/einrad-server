@@ -71,8 +71,9 @@ pub async fn verify_email(
     .filter(|token| time::OffsetDateTime::now_utc() - token.created_at < LINK_LIFETIME)
     .ok_or_else(|| {
         HttpError::NotFoundMessage(
-            "Der Link ist ungültig oder abgelaufen. Melde dich an und fordere auf der \
-             Startseite eine neue Bestätigungsmail an."
+            "Der Link wurde schon verwendet oder ist abgelaufen. Falls deine Adresse noch \
+             nicht bestätigt ist, melde dich an und fordere auf der Startseite eine neue \
+             Bestätigungsmail an."
                 .to_string(),
         )
     })?;

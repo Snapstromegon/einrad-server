@@ -61,7 +61,7 @@ export default class CupViewVerifyEmail extends LitElement {
       const url = new URL(window.location.href);
       const token = url.searchParams.get("token");
       if (!token) {
-        throw new Error("No token provided.");
+        throw new Error("Kein Token gefunden.");
       }
       const resp = await client.verifyEmail({
         body: { token },
@@ -85,7 +85,7 @@ export default class CupViewVerifyEmail extends LitElement {
           complete: () => html`<p>Email erfolgreich verifiziert!</p>`,
           pending: () => html`<p>Verifiziere Email...</p>`,
           error: () =>
-            html`<p id="error">Fehler: ${this.verificationTask.error}</p>`,
+            html`<p id="error">Fehler: ${(this.verificationTask.error as Error).message}</p>`,
         })}
         <a href="/">Zurück zur Startseite</a>
       </div>
