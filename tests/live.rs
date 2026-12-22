@@ -1,0 +1,356 @@
+//! Integration tests for the live events (ADR 0038) over the websocket
+//! `/api/ws/live`, and which commands publish them.
+
+mod common;
+
+use std::{collections::BTreeSet, time::Duration};
+
+use axum::http::StatusCode;
+use common::{TestApp, in_memory_migrated, set_startlist_published, ws::Ws};
+use einrad_server::{
+    ids::UserId,
+    jwt::JWTClaims,
+    live::{CAPACITY, Event, Topic},
+};
+use serde_json::{Value, json};
+use tokio::sync::broadcast::error::TryRecvError;
+
+const PATH: &str = "/api/ws/live";
+
+async fn app() -> TestApp {
+    TestApp::new(in_memory_migrated().await).await
+}
+
+/// A socket with `topics` subscribed; anonymous without a cookie.
+async fn subscribe(app: &TestApp, cookie: Option<&str>, topics: &[Topic]) -> Ws {
+    let address = app.serve().await;
+    let mut ws = Ws::try_connect(address, PATH, cookie)
+        .await
+        .unwrap_or_else(|status| panic!("upgrade refused with {status}"));
+    let names: Vec<_> = topics.iter().map(Topic::to_string).collect();
+    ws.send(json!({ "topics": names })).await;
+    assert_eq!(ws.next().await["type"], "subscribed");
+    ws
+}
+
+fn changed(topic: Topic) -> Value {
+    json!({ "type": "changed", "topic": topic.to_string() })
+}
+
+async fn assert_delivered(app: &TestApp, ws: &mut Ws, topic: Topic) {
+    app.live.publish(topic);
+    assert_eq!(ws.next().await, changed(topic));
+}
+
+/// A socket handles the events in order, so a `resync`, which everyone gets,
+/// arriving next means the event before it was withheld.
+async fn assert_withheld(app: &TestApp, ws: &mut Ws, topic: Topic) {
+    app.live.publish(topic);
+    app.live.publish(Event::Resync);
+    assert_eq!(ws.next().await, json!({ "type": "resync" }));
+}
+
+async fn command(app: &TestApp, cookie: &str, name: &str, body: Value) {
+    let response = app
+        .post(&format!("/api/command/{name}"), body, Some(cookie))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+fn entry() -> Value {
+    json!({ "kind": "custom", "label": "Pause", "duration_seconds": 60 })
+}
+
+async fn set_roles(app: &TestApp, admin: &str, user: UserId, roles: &[&str]) {
+    let body = json!({ "user_id": user, "roles": roles });
+    command(app, admin, "set_user_roles", body).await;
+}
+
+#[tokio::test]
+async fn a_published_timeplan_reaches_anonymous_viewers() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+
+    command(&app, &admin, "add_timeplan_entry", entry()).await;
+
+    assert_eq!(ws.next().await, changed(Topic::Timeplan));
+    // Not subscribed.
+    assert_withheld(&app, &mut ws, Topic::Startlist).await;
+}
+
+#[tokio::test]
+async fn subscriptions_can_change() {
+    let app = app().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+
+    ws.send(json!({ "topics": ["startlist"] })).await;
+    assert_eq!(
+        ws.next().await,
+        json!({ "type": "subscribed", "topics": ["startlist"] })
+    );
+
+    assert_delivered(&app, &mut ws, Topic::Startlist).await;
+    assert_withheld(&app, &mut ws, Topic::Timeplan).await;
+}
+
+#[tokio::test]
+async fn an_unpublished_start_list_is_for_those_who_may_see_it() {
+    let app = app().await;
+    set_startlist_published(&app.db, false).await;
+    let speaker = app.create_user_with_roles("Max", &["moderation"]).await;
+    let other = app.create_user_with_roles("Erika", &["treasurer"]).await;
+    let topics = [Topic::Timeplan, Topic::Startlist];
+    let mut anonymous = subscribe(&app, None, &topics).await;
+    let mut speaker = subscribe(&app, Some(&app.cookie_for(speaker)), &topics).await;
+    let mut other = subscribe(&app, Some(&app.cookie_for(other)), &topics).await;
+
+    for topic in topics {
+        app.live.publish(topic);
+    }
+    app.live.publish(Event::Resync);
+    for topic in topics {
+        assert_eq!(speaker.next().await, changed(topic));
+    }
+    for withheld in [&mut anonymous, &mut other] {
+        assert_eq!(withheld.next().await, json!({ "type": "resync" }));
+    }
+}
+
+#[tokio::test]
+async fn roles_count_as_they_are_now() {
+    let app = app().await;
+    set_startlist_published(&app.db, false).await;
+    let admin = app.create_admin().await;
+    let max = app.create_user_with_roles("Max", &["moderation"]).await;
+    let erika = app.create_user("Erika", false).await;
+    let topics = [Topic::Timeplan, Topic::User(max), Topic::User(erika)];
+    let mut ws = subscribe(&app, Some(&app.cookie_for(max)), &topics).await;
+    assert_delivered(&app, &mut ws, Topic::Timeplan).await;
+
+    set_roles(&app, &admin, max, &[]).await;
+    // Max hears of it, though the timeplan is no longer for Max.
+    assert_eq!(ws.next().await, changed(Topic::User(max)));
+    assert_withheld(&app, &mut ws, Topic::Timeplan).await;
+
+    set_roles(&app, &admin, max, &["moderation"]).await;
+    assert_eq!(ws.next().await, changed(Topic::User(max)));
+    assert_delivered(&app, &mut ws, Topic::Timeplan).await;
+
+    // Someone else's events, even when asked for.
+    set_roles(&app, &admin, erika, &["check_in"]).await;
+    assert_withheld(&app, &mut ws, Topic::User(erika)).await;
+}
+
+#[tokio::test]
+async fn a_deleted_user_gets_nothing_protected() {
+    let app = app().await;
+    set_startlist_published(&app.db, false).await;
+    let max = app.create_user_with_roles("Max", &["moderation"]).await;
+    let topics = [Topic::Timeplan, Topic::User(max)];
+    let mut ws = subscribe(&app, Some(&app.cookie_for(max)), &topics).await;
+    assert_delivered(&app, &mut ws, Topic::Timeplan).await;
+
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(max)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    assert_withheld(&app, &mut ws, Topic::Timeplan).await;
+    assert_withheld(&app, &mut ws, Topic::User(max)).await;
+}
+
+#[tokio::test]
+async fn an_expired_login_gets_nothing_protected() {
+    let app = app().await;
+    set_startlist_published(&app.db, false).await;
+    let max = app.create_user_with_roles("Max", &["moderation"]).await;
+    // Tokens count for 60 s past their expiry: this one for two more.
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let claims = JWTClaims::new(max, u64::try_from(now - 58).unwrap());
+    let token =
+        jsonwebtoken::encode(&app.jwt.get_header(), &claims, app.jwt.encoding_key()).unwrap();
+    let mut ws = subscribe(&app, Some(&format!("jwt={token}")), &[Topic::Timeplan]).await;
+    assert_delivered(&app, &mut ws, Topic::Timeplan).await;
+
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+
+    assert_withheld(&app, &mut ws, Topic::Timeplan).await;
+}
+
+#[tokio::test]
+async fn publishing_and_unpublishing_apply_to_open_sockets() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+    assert_delivered(&app, &mut ws, Topic::Timeplan).await;
+
+    let publish = |published: bool| json!({ "published": published });
+    command(&app, &admin, "set_startlist_published", publish(false)).await;
+    // The command's own notice is already withheld.
+    assert_withheld(&app, &mut ws, Topic::Timeplan).await;
+
+    command(&app, &admin, "set_startlist_published", publish(true)).await;
+    assert_eq!(ws.next().await, changed(Topic::Timeplan));
+}
+
+#[tokio::test]
+async fn a_socket_that_lagged_is_told_to_resync() {
+    let app = app().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+
+    // Without yielding, so the socket's task can't keep up.
+    for _ in 0..=CAPACITY {
+        app.live.publish(Topic::Timeplan);
+    }
+
+    assert_eq!(ws.next().await, json!({ "type": "resync" }));
+}
+
+#[tokio::test]
+async fn unknown_topics_are_refused_and_the_socket_stays() {
+    let app = app().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+
+    ws.send(json!({ "topics": ["startlist", "secrets"] })).await;
+    let refused = ws.next().await;
+    assert_eq!(refused["type"], "error", "{refused}");
+    ws.send_text("not json").await;
+    assert_eq!(ws.next().await["type"], "error");
+
+    // The subscription is as before.
+    assert_delivered(&app, &mut ws, Topic::Timeplan).await;
+    assert_withheld(&app, &mut ws, Topic::Startlist).await;
+}
+
+#[tokio::test]
+async fn an_oversized_message_closes_the_socket() {
+    let app = app().await;
+    let mut ws = subscribe(&app, None, &[]).await;
+
+    ws.send(json!({ "topics": ["x".repeat(5000)] })).await;
+
+    ws.closed().await;
+}
+
+#[tokio::test]
+async fn a_failed_command_publishes_nothing() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    sqlx::query(
+        "CREATE TRIGGER fail BEFORE INSERT ON timeplan BEGIN SELECT RAISE(ABORT, 'no'); END",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let mut events = app.live.subscribe();
+
+    let response = app
+        .post("/api/command/add_timeplan_entry", entry(), Some(&admin))
+        .await;
+
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
+}
+
+#[tokio::test]
+async fn reloading_the_database_tells_everyone_to_resync() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let mut events = app.live.subscribe();
+
+    command(&app, &admin, "reload_db", json!({})).await;
+
+    assert_eq!(events.try_recv(), Ok(Event::Resync));
+}
+
+const TIMEPLAN: &[&str] = &["Topic::Timeplan"];
+const BOTH: &[&str] = &["Topic::Timeplan", "Topic::Startlist"];
+const RESYNC: &[&str] = &["Event::Resync"];
+
+/// What each command publishes; every other command is in [`SILENT`].
+const PUBLISHING: &[(&[&str], &str)] = &[
+    (
+        TIMEPLAN,
+        "add_timeplan_entry edit_timeplan_entry delete_timeplan_entry move_timeplan_up
+         move_timeplan_down timeplan_forward timeplan_backward set_block_order
+         reset_block_order combine_blocks set_block_warmup set_act_music_started add_heat
+         edit_heat delete_heat set_heat_skip add_final edit_final delete_final
+         set_final_placement set_final_published",
+    ),
+    (
+        BOTH,
+        "set_startlist_published add_category edit_category delete_category move_category_up
+         move_category_down create_club_group delete_club_group rename_club_group
+         set_club_group_members set_club_group_type edit_club_act set_act_order
+         set_act_withdrawn delete_rider edit_rider replace_act_rider leave_pair link_pair
+         dissolve_pair request_pair set_single rename_club import_competition
+         create_competition edit_competition decide_video_application",
+    ),
+    (&["Topic::User"], "set_user_roles"),
+    (RESYNC, "restore_db_backup reload_db"),
+];
+
+/// Commands that change nothing a topic stands for.
+const SILENT: &str = "
+    add_club_judge add_rider add_sponsor assign_judge clear_act_song create_booking create_club
+    create_db_backup delete_all_video_downloads delete_booking delete_club_judge
+    delete_db_backups delete_display delete_federation_representative
+    delete_federation_representative_group delete_nextcloud_profile
+    delete_video_application_pdf delete_video_download delete_video_share_root edit_booking
+    edit_club_judge edit_jury_session edit_jury_unit edit_video_qualification_settings
+    image_support import_federation_representative_preset login logout move_judge_registrations
+    pair_display poll_display preview_club_mail preview_competition_import refresh_images
+    register remove_break_image remove_competition_logo remove_sponsor rename_display
+    renormalize_all_songs renormalize_song reorder_sponsors request_pairing_code
+    request_password_reset resend_mail_validation reset_password resolve_unmapped_registration
+    retry_video_download revoke_display save_act_song save_federation_representative
+    save_federation_representative_group save_nextcloud_profile save_video_application
+    save_video_share_root seat_judge send_club_mail set_act_format set_assignment_absent
+    set_break_image set_checked_in set_club_responsible set_competition_logo set_fee_waived
+    set_image_source set_jury_deployments_override set_jury_plan_published set_jury_sessions
+    set_official_video_form_url set_original_song set_photo_hidden set_song_checked
+    set_video_downloads set_video_form_pdf set_video_size_limits substitute_reserve
+    test_nextcloud_profile test_video_share_root unassign_judge update_sponsor
+    upload_sponsor_image verify_email";
+
+/// A new command has to be listed above: does it change something a topic
+/// stands for?
+#[test]
+fn every_command_publishes_what_the_table_says() {
+    let directory = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/http_server/routes/command"
+    );
+    let mut unlisted: BTreeSet<String> = std::fs::read_dir(directory)
+        .unwrap()
+        .map(|file| {
+            let path = file.unwrap().path();
+            path.file_stem().unwrap().to_str().unwrap().to_owned()
+        })
+        .collect();
+    let silent = [(&[][..], SILENT)];
+    for (published, commands) in PUBLISHING.iter().chain(&silent) {
+        for command in commands.split_whitespace() {
+            assert!(
+                unlisted.remove(command),
+                "{command}: missing or listed twice"
+            );
+            let source = std::fs::read_to_string(format!("{directory}/{command}.rs")).unwrap();
+            for event in [
+                "Topic::Timeplan",
+                "Topic::Startlist",
+                "Topic::User",
+                "Event::Resync",
+            ] {
+                assert_eq!(
+                    source.contains(&format!("live.publish({event}")),
+                    published.contains(&event),
+                    "{command} and {event}"
+                );
+            }
+        }
+    }
+    assert!(unlisted.is_empty(), "not in the table: {unlisted:?}");
+}

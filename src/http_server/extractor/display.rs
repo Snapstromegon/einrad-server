@@ -26,21 +26,14 @@ pub struct PairedDisplay {
     pub id: DisplayId,
 }
 
-impl<S: Send + Sync> OptionalFromRequestParts<S> for PairedDisplay {
-    type Rejection = Error;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &S,
-    ) -> Result<Option<Self>, Self::Rejection> {
-        let cookies = CookieJar::from_request_parts(parts, state)
-            .await
-            .or(Err(Error::CookiesMissing))?;
+impl PairedDisplay {
+    /// The display of the device cookie as the database knows it now, for
+    /// long-lived connections to ask again.
+    pub async fn lookup(cookies: &CookieJar, db: &ReloadableSqlite) -> Result<Option<Self>, Error> {
         let Some(token) = cookies.get(DEVICE_COOKIE) else {
             return Ok(None);
         };
         let token = token.value_trimmed();
-        let db = parts.extensions.get::<ReloadableSqlite>().unwrap();
         let row = sqlx::query!(
             r#"
             SELECT
@@ -64,6 +57,21 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for PairedDisplay {
                     .is_some_and(|end| displays::now() < displays::valid_until(end, local_offset()))
             })
             .map(|row| Self { id: row.id }))
+    }
+}
+
+impl<S: Send + Sync> OptionalFromRequestParts<S> for PairedDisplay {
+    type Rejection = Error;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> Result<Option<Self>, Self::Rejection> {
+        let cookies = CookieJar::from_request_parts(parts, state)
+            .await
+            .or(Err(Error::CookiesMissing))?;
+        let db = parts.extensions.get::<ReloadableSqlite>().unwrap();
+        PairedDisplay::lookup(&cookies, db).await
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -32,10 +33,11 @@ pub struct SetTimeplanBackwardResponse {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn timeplan_backward(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::ControlMusic>,
 ) -> Result<Json<SetTimeplanBackwardResponse>, HttpError> {
@@ -82,6 +84,7 @@ pub async fn timeplan_backward(
                 .rposition(|e| e.ended_at.is_some() && !e.is_skipped())
             else {
                 tx.commit().await?;
+                live.publish(Topic::Timeplan);
                 return Ok(Json(SetTimeplanBackwardResponse {}));
             };
             let entry = &entries[index];
@@ -105,6 +108,7 @@ pub async fn timeplan_backward(
     }
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     // A remote player gets the song of the act now due; it doesn't start.
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");

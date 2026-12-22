@@ -1,4 +1,5 @@
 use crate::ids::{CategoryId, HeatId};
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -50,10 +51,11 @@ pub struct EditHeatBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn edit_heat(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<EditHeatBody>,
 ) -> Result<Json<EditHeatResponse>, HttpError> {
@@ -103,5 +105,6 @@ pub async fn edit_heat(
     .await?;
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     Ok(Json(EditHeatResponse {}))
 }

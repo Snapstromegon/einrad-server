@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -62,10 +63,11 @@ fn find_start_block(entries: &[Entry], id: i64) -> Result<&Entry, HttpError> {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn combine_blocks(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<CombineBlocksBody>,
@@ -204,6 +206,7 @@ pub async fn combine_blocks(
         .await?;
     }
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     // The next act may be another one now.
     if let Err(e) = player_hub.cue_from_timeplan().await {

@@ -1,4 +1,5 @@
 use crate::ids::FinalId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -43,10 +44,11 @@ pub struct AddFinalBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn add_final(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<AddFinalBody>,
 ) -> Result<Json<AddFinalResponse>, HttpError> {
@@ -95,5 +97,6 @@ pub async fn add_final(
     finals::replace_slots(&mut tx, id, &fields.slot_groups).await?;
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     Ok(Json(AddFinalResponse {}))
 }

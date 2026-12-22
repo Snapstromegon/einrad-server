@@ -1,4 +1,5 @@
 use crate::ids::ActId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -33,15 +34,17 @@ pub struct ActMusicStartedBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn set_act_music_started(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::ControlMusic>,
     Json(body): Json<ActMusicStartedBody>,
 ) -> Result<Json<SetActMusicStartedResponse>, HttpError> {
     let db = db.get().await.clone();
     if mark_music_started(&db, body.act_id, 0.0).await? {
+        live.publish(Topic::Timeplan);
         info!("Music of act {} started", body.act_id);
     }
     Ok(Json(SetActMusicStartedResponse {}))

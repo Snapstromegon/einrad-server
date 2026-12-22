@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -50,10 +51,11 @@ pub struct ImportCompetitionResponse {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, photos, body))]
+#[instrument(skip(db, photos, body, live))]
 #[axum::debug_handler]
 pub async fn import_competition(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(photos): Extension<Arc<Photos>>,
     auth: Granted<permit::ManageCompetition>,
     Json(body): Json<CompetitionFileBody>,
@@ -76,6 +78,8 @@ pub async fn import_competition(
     // New URL images are downloaded in the background: the import doesn't
     // wait for other servers (#291).
     if !matches!(outcome, ImportOutcome::Unchanged) {
+        live.publish(Topic::Timeplan);
+        live.publish(Topic::Startlist);
         ImageFetcher::shared().refresh_in_background(reloadable, None);
     }
     // The poller would notice within seconds; the info board shouldn't wait.

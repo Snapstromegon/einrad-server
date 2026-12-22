@@ -1,4 +1,5 @@
 use crate::ids::CategoryId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -32,10 +33,11 @@ pub struct MoveCategoryDownBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn move_category_down(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<MoveCategoryDownBody>,
 ) -> Result<Json<MoveCategoryDownResponse>, HttpError> {
@@ -134,6 +136,8 @@ pub async fn move_category_down(
         .await?;
 
         tx.commit().await?;
+        live.publish(Topic::Timeplan);
+        live.publish(Topic::Startlist);
     } else {
         // No next entry, can't move down
         return Err(HttpError::StatusCode(StatusCode::BAD_REQUEST));

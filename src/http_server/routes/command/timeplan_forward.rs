@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -33,10 +34,11 @@ pub struct SetTimeplanForwardResponse {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn timeplan_forward(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::ControlMusic>,
 ) -> Result<Json<SetTimeplanForwardResponse>, HttpError> {
@@ -85,6 +87,7 @@ pub async fn timeplan_forward(
     }
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     // A remote player gets the song of the act now due; it doesn't start.
     // Judging starts in silence.
     let cued = if ended_act {

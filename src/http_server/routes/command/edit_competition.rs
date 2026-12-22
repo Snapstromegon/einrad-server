@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -51,10 +52,11 @@ fn filled(text: Option<String>) -> Option<String> {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, photos, body))]
+#[instrument(skip(db, photos, body, live))]
 #[axum::debug_handler]
 pub async fn edit_competition(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(photos): Extension<Arc<Photos>>,
     _: Granted<permit::ManageCompetition>,
     Json(body): Json<EditCompetitionBody>,
@@ -100,6 +102,8 @@ pub async fn edit_competition(
     )
     .await?;
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     info!("Edited competition {}", competition.id);
     photos.configure(competition.photos.as_ref());
 

@@ -1,3 +1,4 @@
+use crate::live::{Event, LiveBus};
 use std::sync::Arc;
 
 use axum::{Extension, Json, extract::Query, http::StatusCode};
@@ -49,10 +50,11 @@ pub struct Upload {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn reload_db(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     // A login is needed even with the token.
     _: Auth,
     system_admin: Option<Granted<permit::ManageSystem>>,
@@ -71,6 +73,7 @@ pub async fn reload_db(
     }
 
     db.reload().await?;
+    live.publish(Event::Resync);
 
     Ok(Json(ReloadDBResponse {}))
 }

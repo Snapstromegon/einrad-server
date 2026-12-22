@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod mailpit;
+pub mod ws;
 
 /// Just enough of an mp3 to pass the upload check: an MPEG audio frame
 /// header (sync, MPEG-1 layer III, 128 kbit/s, 44.1 kHz) and some payload.
@@ -40,6 +41,7 @@ use einrad_server::{
     config::CompetitionFile,
     http_server::{HttpServerOptions, routes::get_api_router},
     jwt::JWTConfig,
+    live::LiveBus,
     photos::{Photos, PhotosSettings},
     player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
@@ -71,6 +73,7 @@ pub struct TestApp {
     router: Router,
     pub player_hub: Arc<PlayerHub>,
     pub photos: Arc<Photos>,
+    pub live: LiveBus,
     pub video_downloads: Arc<VideoDownloads>,
 }
 
@@ -381,7 +384,8 @@ impl TestApp {
             .await
             .unwrap();
         let reloadable = ReloadableSqlite::new(db.clone(), db_url.to_string());
-        let player_hub = PlayerHub::new(reloadable.clone());
+        let live = LiveBus::default();
+        let player_hub = PlayerHub::new(reloadable.clone(), live.clone());
         let photos = Photos::new().unwrap();
         let router = get_api_router(
             Arc::new(options),
@@ -389,6 +393,7 @@ impl TestApp {
             jwt.clone(),
             player_hub.clone(),
             photos.clone(),
+            live.clone(),
         );
         Self {
             db,
@@ -398,6 +403,7 @@ impl TestApp {
             router,
             player_hub,
             photos,
+            live,
             video_downloads,
         }
     }

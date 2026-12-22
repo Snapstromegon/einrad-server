@@ -1,4 +1,5 @@
 use crate::ids::FinalId;
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -42,10 +43,11 @@ pub struct SetFinalPublishedBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn set_final_published(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::ManageResults>,
     Json(body): Json<SetFinalPublishedBody>,
@@ -74,6 +76,7 @@ pub async fn set_final_published(
     }
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     // The final's songs may be coming up now (or no longer).
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");
