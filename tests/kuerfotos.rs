@@ -406,6 +406,16 @@ async fn a_photo_from_the_source_is_linked_by_its_location() {
     let original = std::fs::read(setup.folder("original").join(original.unwrap())).unwrap();
     assert_eq!(original, std::fs::read(path).unwrap());
 
+    let again = setup
+        .app
+        .post(
+            "/api/command/link_kuerfoto_from_source",
+            json!({ "act_id": setup.act, "photo_id": photo_id }),
+            Some(&setup.admin),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{:?}", again.body);
+
     let unknown = setup
         .app
         .post(
@@ -442,9 +452,11 @@ async fn the_same_photo_on_two_acts_is_stored_twice() {
         .await;
     assert_eq!(all.body.as_array().unwrap().len(), 2, "{:?}", all.body);
 
-    // An act's Kürfotos are a set: the same photo twice is two rows.
-    setup.link_url_ok(&remote.url("/small.png")).await;
-    assert_eq!(setup.list(setup.act).await.len(), 2);
+    // An act's Kürfotos are a set.
+    let again = setup.link_url(setup.act, &remote.url("/small.png")).await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{:?}", again.body);
+    assert_eq!(setup.list(setup.act).await.len(), 1);
+    assert_eq!(setup.files("original").len(), 2);
 }
 
 #[tokio::test]
@@ -902,7 +914,8 @@ async fn who_may_do_what() {
     };
     let link = |cookie: Option<String>| {
         let setup = &setup;
-        let url = remote.url("/small.png");
+        // Another address each time: an act has a photo once.
+        let url = remote.url(&format!("/small.png?{}", Uuid::new_v4()));
         async move {
             setup
                 .app

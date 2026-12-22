@@ -24,7 +24,9 @@ CREATE TABLE "kuerfotos" (
   CHECK ("status" = 'unreachable' OR "error" IS NULL)
 );
 
-CREATE INDEX "kuerfotos_act" ON "kuerfotos" ("act_id");
+-- An act has a photo once. IFNULL, as NULLs would count as different. Also
+-- finds an act's Kürfotos.
+CREATE UNIQUE INDEX "kuerfotos_act_photo" ON "kuerfotos" ("act_id", "source", IFNULL("photo_source", ''));
 
 -- Files of deleted Kürfotos, waiting to be removed from disk. A trigger
 -- fills it, so deleting an act (which cascades to its Kürfotos) leaves no

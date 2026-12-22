@@ -40,6 +40,7 @@ pub struct LinkKuerfotoUrlBody {
         (status=401, content_type="application/json", body=ClientError),
         (status=403, content_type="application/json", body=ClientError),
         (status=404, content_type="application/json", body=ClientError),
+        (status=409, content_type="application/json", body=ClientError),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
@@ -82,6 +83,9 @@ pub async fn link_kuerfoto_url(
     .await
     .map_err(|e| match e.as_database_error() {
         Some(db_error) if db_error.is_foreign_key_violation() => HttpError::NotFound,
+        Some(db_error) if db_error.is_unique_violation() => {
+            HttpError::Conflict("Das Foto ist schon mit dieser Kür verknüpft.".to_owned())
+        }
         _ => e.into(),
     })?;
 
