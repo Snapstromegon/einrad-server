@@ -213,11 +213,15 @@ pub enum TimeplanEntry {
     /// A start block: acts (of any category) and breaks, or a final's
     /// reserved slots.
     Acts {
-        /// The block's own name, e.g. "Nachstarter"; usually none.
-        label: Option<String>,
-        /// What to show: the label, otherwise the home category's (or
-        /// final's) description.
+        /// The short name: the block's own label, e.g. "Nachstarter",
+        /// otherwise the home category's (or final's) name. With other blocks
+        /// merged into it, all their names: "EWU13 + EMU13".
+        name: String,
+        /// What to show: like `name`, with the home's description.
         description: String,
+        /// The id of the block that runs all of this one's starts and shows
+        /// in its place, under both names.
+        merged_into: Option<i64>,
         /// The category whose acts run here by default, by id and name.
         home_category_id: Option<CategoryId>,
         home_category: Option<String>,
@@ -377,12 +381,38 @@ pub async fn predict(db: &sqlx::SqlitePool, audience: Audience) -> Result<Timepl
     predict_from(loaded, time::OffsetDateTime::now_utc())
 }
 
+/// The name and description of a start block, joined with those of the blocks
+/// merged into it.
+fn block_names(loaded: &timeplan::Timeplan, block: &timeplan::Entry) -> (String, String) {
+    let (names, descriptions): (Vec<_>, Vec<_>) = loaded
+        .parts_of(block)
+        .into_iter()
+        .map(|part| {
+            let home = part
+                .category_id
+                .and_then(|id| loaded.categories.get(&id))
+                .or_else(|| part.final_id.and_then(|id| loaded.finals.get(&id)));
+            let label = part.label.as_deref().filter(|l| !l.trim().is_empty());
+            let name = label
+                .or(part.category.as_deref())
+                .or(part.final_name.as_deref())
+                .unwrap_or("Startblock");
+            let description = label
+                .or(home.map(|h| h.description.as_str()))
+                .unwrap_or(name);
+            (name, description)
+        })
+        .unzip();
+    (names.join(" + "), descriptions.join(" + "))
+}
+
 /// The prediction for a loaded timeplan at `now`.
 pub fn predict_from(
     loaded: timeplan::Timeplan,
     now: time::OffsetDateTime,
 ) -> Result<Timeplan, HttpError> {
-    let Some(first_entry) = loaded.entries.first() else {
+    // A merged block doesn't show, so it needs no start.
+    let Some(first_entry) = loaded.entries.iter().find(|e| e.merged_into.is_none()) else {
         return Ok(Timeplan {
             offset: 0,
             items: vec![],
@@ -409,7 +439,12 @@ pub fn predict_from(
     let mut next_offset = None;
     let mut last_offset = None;
 
-    for entry in loaded.entries {
+    let names: Vec<(String, String)> = loaded
+        .entries
+        .iter()
+        .map(|entry| block_names(&loaded, entry))
+        .collect();
+    for (entry, (name, description)) in loaded.entries.into_iter().zip(names) {
         if let Some(earliest_start_time) = entry.earliest_start_time {
             next_planned_start_time = earliest_start_time.max(next_planned_start_time);
             next_predicted_start_time = entry
@@ -603,21 +638,10 @@ pub fn predict_from(
                 next_planned_start_time = planned.all_free();
                 next_predicted_start_time = predicted.all_free();
 
-                let home = entry
-                    .category_id
-                    .and_then(|id| loaded.categories.get(&id))
-                    .or_else(|| entry.final_id.as_ref().and_then(|id| loaded.finals.get(id)));
-                let description = entry
-                    .label
-                    .clone()
-                    .filter(|label| !label.trim().is_empty())
-                    .or_else(|| home.map(|c| c.description.clone()))
-                    .or_else(|| entry.category.clone())
-                    .or_else(|| entry.final_name.clone())
-                    .unwrap_or_else(|| "Startblock".to_string());
                 TimeplanEntry::Acts {
-                    label: entry.label,
+                    name,
                     description,
+                    merged_into: entry.merged_into,
                     home_category_id: entry.category_id,
                     home_category: entry.category,
                     final_id: entry.final_id,
@@ -766,6 +790,7 @@ mod tests {
             slots,
             manually_ordered: true,
             preliminary_skipped: false,
+            merged_into: None,
             einfahrzeit_seconds: WARMUP * 60,
             warmup_seconds: WARMUP * 60,
         }

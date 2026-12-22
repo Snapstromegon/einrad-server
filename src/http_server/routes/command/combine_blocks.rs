@@ -10,7 +10,7 @@ use crate::{
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{Entry, EntryKind, Slot, load},
+    timeplan::{Entry, EntryKind, Slot, load, set_entry_order},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -18,11 +18,10 @@ pub struct CombineBlocksResponse {}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CombineBlocksBody {
-    /// The start block that receives everything ("Erste Gruppe"); its
-    /// starts begin the alternation.
+    /// The start block that receives everything ("Erster Block").
     first_id: i64,
     /// The start block whose planned starts and breaks move to the first
-    /// ("Zweite Gruppe"). It stays as an empty entry.
+    /// ("Zweiter Block"). It is merged into the first.
     second_id: i64,
 }
 
@@ -43,14 +42,14 @@ fn find_start_block(entries: &[Entry], id: i64) -> Result<&Entry, HttpError> {
 
 /// Combines two start blocks in one, whatever their homes are (categories or
 /// finals): the first receives the planned starts of both, alternating A1, B1,
-/// A2, B2, … starting with the first block's; the longer one's remaining
-/// starts follow. The planned
-/// breaks of both blocks follow at the end, the first block's before the
-/// second's. The first block's started and ended slots stay first, as they
-/// are.
+/// A2, B2, … beginning with the block that has more of them (with as many: the
+/// first), whose remaining starts follow. The planned breaks of both blocks
+/// follow at the end, the first block's before the second's. The first block's
+/// started and ended slots stay first, as they are.
 ///
-/// The second block stays as an empty entry. It mustn't have started, and
-/// the first mustn't have ended. All or nothing.
+/// The second block no longer shows; the first carries both names. A second
+/// block's own earliest start goes to the entry that showed after it. It
+/// mustn't have started, and the first mustn't have ended. All or nothing.
 #[utoipa::path(
     post,
     tags=["command", "timeplan"],
@@ -97,10 +96,15 @@ pub async fn combine_blocks(
     let (starts_first, breaks_first) = split(planned_first);
     let (starts_second, breaks_second) = split(&second.slots);
     let mut order: Vec<&Slot> = kept.iter().collect();
-    let mut starts_first = starts_first.into_iter();
-    let mut starts_second = starts_second.into_iter();
+    let (bigger, smaller) = if starts_second.len() > starts_first.len() {
+        (starts_second, starts_first)
+    } else {
+        (starts_first, starts_second)
+    };
+    let mut bigger = bigger.into_iter();
+    let mut smaller = smaller.into_iter();
     loop {
-        let (a, b) = (starts_first.next(), starts_second.next());
+        let (a, b) = (bigger.next(), smaller.next());
         if a.is_none() && b.is_none() {
             break;
         }
@@ -162,6 +166,42 @@ pub async fn combine_blocks(
                 .await?;
             }
         }
+    }
+    if let Some(start) = second.earliest_start_time {
+        // An own start would keep the second block visible. It goes on to the
+        // next entry, and the block behind the first: it may have been the
+        // timeplan's first entry, which needs a start.
+        let mut ids: Vec<i64> = timeplan.entries.iter().map(|e| e.id).collect();
+        ids.retain(|&id| id != second.id);
+        if let Some(index) = ids.iter().position(|&id| id == first.id) {
+            ids.insert(index + 1, second.id);
+        }
+        set_entry_order(&mut tx, &ids).await?;
+        let next = timeplan
+            .entries
+            .iter()
+            .skip_while(|e| e.id != second.id)
+            .skip(1)
+            .find(|e| e.merged_into.is_none());
+        if let Some(next) = next
+            && next.earliest_start_time.is_none_or(|own| own < start)
+        {
+            sqlx::query!(
+                "UPDATE timeplan SET earliest_start_time =
+                    (SELECT earliest_start_time FROM timeplan WHERE id = ?)
+                WHERE id = ?",
+                second.id,
+                next.id
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query!(
+            "UPDATE timeplan SET earliest_start_time = NULL WHERE id = ?",
+            second.id
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
 

@@ -51,13 +51,6 @@ const slotKey = (slot: TimeplanSlot) =>
       ? `break:${slot.Break.id}`
       : `finalist:${slot.Finalist.id}`;
 
-/** A block's short name, e.g. "EMU13": its label, home category or final. */
-const blockShortName = (block: ActsEntry) =>
-  block.label ||
-  block.home_category ||
-  block.final_name ||
-  block.categories.join(", ");
-
 /**
  * The (upcoming) timeplan: start blocks with their acts and breaks, and
  * custom entries. Acts in a block with several categories show their own.
@@ -727,8 +720,8 @@ export default class CupTimeplan extends LitElement {
         }
         <span class="who"
           ><span class="long"
-            >${block.description || blockShortName(block)}</span
-          ><span class="short">${blockShortName(block)}</span></span
+            >${block.description}</span
+          ><span class="short">${block.name}</span></span
         >
         ${
           block.final_name
