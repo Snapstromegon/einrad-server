@@ -1331,7 +1331,10 @@ pub async fn unit_of_session(
 
 /// The effective seat count (needed or reserve) of every (session, task) of
 /// a unit, taken before an edit.
-pub struct NeededSnapshot(Vec<(JurySessionId, JudgeTask, bool, i64)>);
+pub struct NeededSnapshot {
+    unit: JuryUnitId,
+    counts: Vec<(JurySessionId, JudgeTask, bool, i64)>,
+}
 
 /// Takes the unit's [`NeededSnapshot`].
 pub async fn needed_snapshot(
@@ -1361,7 +1364,7 @@ pub async fn needed_snapshot(
             }
         }
     }
-    Ok(NeededSnapshot(counts))
+    Ok(NeededSnapshot { unit, counts })
 }
 
 /// A split unit's Durchgang as people read it: its categories' names, `None`
@@ -1399,7 +1402,7 @@ async fn session_label(
 }
 
 /// After an edit, in the same transaction: refuses (409) when two sessions of
-/// a Double jury now share a seat number, or when an effective needed or
+/// a Double jury with a session of the unit now share a seat number, or when an effective needed or
 /// reserve count went down to below its highest occupied seat. Only
 /// a real lowering counts, so saving other fields of a unit whose migrated
 /// seats already exceed its count still works. Absent rows occupy nothing.
@@ -1407,7 +1410,7 @@ pub async fn ensure_seats_fit(
     conn: &mut SqliteConnection,
     before: NeededSnapshot,
 ) -> Result<(), HttpError> {
-    for (session, task, reserve, old) in before.0 {
+    for (session, task, reserve, old) in before.counts {
         let new = session_seat_count(conn, session, task, reserve).await?;
         if new >= old {
             continue;
@@ -1447,7 +1450,16 @@ pub async fn ensure_seats_fit(
     }
     // A raised count can grow into the next session of a Double jury.
     let overlap = sqlx::query_scalar!(
-        r#"SELECT task as "task!: JudgeTask" FROM view_double_jury_overlap LIMIT 1"#
+        r#"
+        SELECT task as "task!: JudgeTask" FROM view_double_jury_overlap
+        WHERE double_jury_id IN (
+            SELECT d.double_jury_id FROM double_jury_sessions d
+            JOIN jury_sessions s ON s.id = d.session_id
+            WHERE s.unit_id = ?
+        )
+        LIMIT 1
+        "#,
+        before.unit
     )
     .fetch_optional(conn)
     .await?;

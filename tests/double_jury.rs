@@ -385,6 +385,33 @@ async fn overlapping_seat_numbers_are_refused() {
 }
 
 #[tokio::test]
+async fn an_overlap_in_another_link_blocks_no_edit() {
+    let s = setup().await;
+    let [a, b, _] = &s.split;
+    link(&s, &[a, b]).await;
+    // No command leaves an overlap behind, so force one.
+    sqlx::query("UPDATE double_jury_sessions SET offset_technical = 0")
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    ok(
+        &s.app,
+        &s.admin,
+        "edit_jury_session",
+        json!({ "id": s.other, "needed_technical": 6 }),
+    )
+    .await;
+    let response = post(
+        &s.app,
+        &s.admin,
+        "edit_jury_session",
+        json!({ "id": a, "needed_technical": 6 }),
+    )
+    .await;
+    refused(&response, StatusCode::CONFLICT, "Technik");
+}
+
+#[tokio::test]
 async fn a_judge_sits_in_one_session_of_a_link() {
     let s = setup().await;
     let [a, b, c] = &s.split;
