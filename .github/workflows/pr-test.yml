@@ -9,7 +9,10 @@ on:
 jobs:
   test-build:
     runs-on: ubuntu-latest
-    
+    env:
+      # Less to compile and link; backtraces keep file and line.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
