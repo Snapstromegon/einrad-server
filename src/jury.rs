@@ -1792,6 +1792,8 @@ mod tests {
             ended_at: None,
             music_started_at: None,
             rerun_pending: false,
+            act_format: crate::act_format::ActFormat::Live,
+            has_video: false,
             predicted_start: at,
             predicted_end: at,
             planned_start: at,

@@ -50,6 +50,7 @@
 //! "Weiter" never stops on them. A skipped block is marked as started and
 //! ended at the same time, so "ended and empty" means "skipped".
 
+use crate::act_format::ActFormat;
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
 use std::collections::{HashMap, HashSet};
 
@@ -263,6 +264,9 @@ pub struct ActSlot {
     pub started_at: Option<OffsetDateTime>,
     pub ended_at: Option<OffsetDateTime>,
     pub music_started_at: Option<OffsetDateTime>,
+    pub act_format: ActFormat,
+    /// Whether the server has a downloaded copy of its video.
+    pub has_video: bool,
     /// Whether it sits in its block's stored slots, rather than coming from
     /// the block's home category.
     pub stored: bool,
@@ -786,7 +790,12 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             category as "category!",
             started_at as "started_at: OffsetDateTime",
             ended_at as "ended_at: OffsetDateTime",
-            music_started_at as "music_started_at: OffsetDateTime"
+            music_started_at as "music_started_at: OffsetDateTime",
+            act_format as "act_format!: ActFormat",
+            EXISTS (
+                SELECT 1 FROM video_applications
+                WHERE act_id = view_act.id AND download_state = 'ready'
+            ) as "has_video!: bool"
         FROM view_act
         WHERE category_id IS NOT NULL AND withdrawn_at IS NULL
         ORDER BY "order"
@@ -803,6 +812,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         started_at: row.started_at,
         ended_at: row.ended_at,
         music_started_at: row.music_started_at,
+        act_format: row.act_format,
+        has_video: row.has_video,
         stored: false,
         rerun_pending: row.started_at.is_none() && rerun_acts.contains(&row.id),
     })

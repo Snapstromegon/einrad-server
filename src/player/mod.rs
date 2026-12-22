@@ -19,6 +19,7 @@
 //! The queue is stored in the database and read back at startup; the hub
 //! only holds the last copy it read.
 
+use crate::act_format::ActFormat;
 use crate::ids::{ActId, PlayerId, QueueEntryId};
 use std::{
     collections::BTreeMap,
@@ -986,12 +987,22 @@ impl PlayerHub {
                 }
             }
             ControllerMessage::Cue { act_id, original } => {
+                let db = self.db.get().await.clone();
+                let video = sqlx::query_scalar!(
+                    "SELECT act_format = 'video' FROM acts WHERE id = ?",
+                    act_id
+                )
+                .fetch_optional(&db)
+                .await
+                .map_err(|e| e.to_string())?;
+                if video == Some(1) {
+                    return Err("Eine Videokür spielt keine Musik.".into());
+                }
                 let song = self
                     .song(act_id, original)
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or("Für diese Kür gibt es keine Musik.")?;
-                let db = self.db.get().await.clone();
                 sqlx::query("UPDATE acts SET use_original_song = ? WHERE id = ?")
                     .bind(original)
                     .bind(act_id)
@@ -1225,12 +1236,17 @@ impl PlayerHub {
         self.cue_next(true, true).await
     }
 
-    async fn cue_next(&self, stop: bool, again: bool) -> Result<(), sqlx::Error> {
+    async fn cue_next(&self, mut stop: bool, again: bool) -> Result<(), sqlx::Error> {
+        let Upcoming {
+            songs,
+            next,
+            video_runs,
+        } = self.upcoming_songs().await?;
+        // The hall plays no song while a video act runs.
+        stop |= video_runs;
         if stop {
             self.forward(ToPlayer::Stop);
         }
-        let songs = self.upcoming_songs().await?;
-        let next = songs.first().cloned();
         let mut inner = self.lock();
         Self::set_prefetch(&mut inner, songs);
         let same_act = |song: &Option<Song>| {
@@ -1260,7 +1276,7 @@ impl PlayerHub {
             return;
         }
         match self.upcoming_songs().await {
-            Ok(songs) => {
+            Ok(Upcoming { songs, .. }) => {
                 let mut inner = self.lock();
                 // Unless a timeplan step was quicker.
                 if inner.prefetch.is_none() {
@@ -1271,12 +1287,33 @@ impl PlayerHub {
         }
     }
 
-    /// The songs of the running act (if any) and the acts after it, as many
-    /// as the players load in advance. The original where a controller chose
-    /// it, otherwise the normalized copy.
-    async fn upcoming_songs(&self) -> Result<Vec<Song>, sqlx::Error> {
+    /// The songs of the running act (if any) and the live acts after it, as
+    /// many as the players load in advance, and the one to cue. The original
+    /// where a controller chose it, otherwise the normalized copy.
+    async fn upcoming_songs(&self) -> Result<Upcoming, sqlx::Error> {
         let acts = self.upcoming_acts().await?;
-        self.songs_of(&acts).await
+        let live: Vec<ActId> = acts
+            .iter()
+            .filter(|(_, format, _)| *format == ActFormat::Live)
+            .map(|(id, ..)| *id)
+            .collect();
+        let songs = self.songs_of(&live).await?;
+        // Nothing is cued past a video act: its turn comes first.
+        let before_video: Vec<ActId> = acts
+            .iter()
+            .take_while(|(_, format, _)| *format == ActFormat::Live)
+            .map(|(id, ..)| *id)
+            .collect();
+        let next = songs
+            .first()
+            .filter(|song| before_video.contains(&song.act_id))
+            .cloned();
+        let video_runs = matches!(acts.first(), Some((_, ActFormat::Video, true)));
+        Ok(Upcoming {
+            songs,
+            next,
+            video_runs,
+        })
     }
 
     /// The songs of the first acts, as many as the players load in advance.
@@ -1292,7 +1329,7 @@ impl PlayerHub {
 
     /// The running act (if any) and the acts after it, in timeplan order.
     /// Acts placed in a published final play there again.
-    async fn upcoming_acts(&self) -> Result<Vec<ActId>, sqlx::Error> {
+    async fn upcoming_acts(&self) -> Result<Vec<(ActId, ActFormat, bool)>, sqlx::Error> {
         let db = self.db.get().await.clone();
         let Ok(timeplan) = predict(&db, Audience::OrganizerTeam).await else {
             // An incomplete timeplan has no order to follow.
@@ -1302,9 +1339,9 @@ impl PlayerHub {
             .items
             .iter()
             .filter(|item| item.status != TimeplanItemStatus::Ended)
-            .flat_map(|item| item.timeplan_entry.songs())
-            .filter(|(_, status)| **status != TimeplanItemStatus::Ended)
-            .map(|(act_id, _)| act_id)
+            .flat_map(|item| item.timeplan_entry.acts())
+            .filter(|(.., status)| **status != TimeplanItemStatus::Ended)
+            .map(|(id, format, status)| (id, format, *status == TimeplanItemStatus::Started))
             .collect())
     }
 
@@ -1360,6 +1397,15 @@ impl PlayerHub {
             original,
         }))
     }
+}
+
+/// What the timeplan has coming up for the players.
+struct Upcoming {
+    /// The songs to load in advance.
+    songs: Vec<Song>,
+    /// The one to cue: none before a video act.
+    next: Option<Song>,
+    video_runs: bool,
 }
 
 #[cfg(test)]

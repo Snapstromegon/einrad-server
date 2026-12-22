@@ -126,6 +126,7 @@ mod set_startlist_published;
 mod set_user_roles;
 mod set_video_downloads;
 pub mod set_video_form_pdf;
+mod set_video_playback;
 mod set_video_size_limits;
 mod substitute_reserve;
 mod test_nextcloud_profile;
@@ -213,6 +214,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_act_format::set_act_format))
         .routes(routes!(set_act_order::set_act_order))
         .routes(routes!(set_act_music_started::set_act_music_started))
+        .routes(routes!(set_video_playback::set_video_playback))
         .routes(routes!(set_checked_in::set_checked_in))
         .routes(routes!(timeplan_forward::timeplan_forward))
         .routes(routes!(timeplan_backward::timeplan_backward))

@@ -185,6 +185,9 @@ _Avoid_: Routine, performance, Start
 How an act is performed: `live` (rides on the floor to its uploaded song, the default) or `video` (a video is played back instead; no song is missing). Not the act type (single, pair, group). A confirmed **Video qualification application** sets the format to `video` and moves the act behind the other acts of its category; a rejection sets it back to `live` and keeps the position. Organizers can switch it by hand. Shuffling keeps video acts behind the live acts. (#590)
 _Avoid_: Act type (for this meaning)
 
+**Hall video** (Saalvideo):
+The video of the running video act as the music control plays it, always muted; the info boards mirror it. Its playback (playing or paused, and where) is in the database until the act ends. Only the downloaded copy is played. (#413)
+
 **Music length** (Musiklänge):
 How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.
 
@@ -306,7 +309,7 @@ The screen for the announcer with the current and next act and the delay.
 A screen in the hall that shows the event and isn't operated: the info board and the moderation screen. The info board is only for a **Paired display** or a logged-in browser.
 
 **Paired display** (gekoppelte Anzeige):
-A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. A logged-in browser showing the board is not a paired display.
+A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. It may also load every downloaded video. A logged-in browser showing the board is not a paired display.
 
 **Pairing code** (Kopplungscode):
 What an unpaired board shows, as a 6-digit PIN and a QR code, until a user confirms it. It is one-time, and ends after 24 hours; a board then asks for a new one by itself. The board proves it is the one that asked with a pairing secret it keeps to itself.

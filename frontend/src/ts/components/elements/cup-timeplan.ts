@@ -422,6 +422,12 @@ export default class CupTimeplan extends LitElement {
    * `TimeplanSlot`; the parent asks and sends the command.
    */
   @property({ attribute: "rerun-actions", type: Boolean }) rerunActions = false;
+  /**
+   * Dense admin list: the music icon of a start that hasn't ended switches
+   * its format. It only fires `format` with `{ id, format }`.
+   */
+  @property({ attribute: "format-actions", type: Boolean })
+  formatActions = false;
   /** Compact light list for admin pages: one line per act. */
   @property({ type: Boolean }) dense = false;
   /**
@@ -823,7 +829,7 @@ export default class CupTimeplan extends LitElement {
       >
       ${
         this.isAdmin && act
-          ? html`${this.renderActCheckIns(act)}${this.renderSong(act)}`
+          ? html`${this.renderActCheckIns(act)}${this.renderFormatSwitch(timeplanAct, act)}`
           : nothing
       }
       ${this.renderRerun(
@@ -998,12 +1004,38 @@ export default class CupTimeplan extends LitElement {
     >`;
   }
 
-  private renderSong(act: Act) {
+  private renderFormatSwitch(start: TimeplanAct, act: Act) {
+    if (!this.formatActions || start.status === "Ended") {
+      return this.renderSong(start, act);
+    }
+    const format = start.act_format === "video" ? "live" : "video";
+    const label = `Auf ${format === "video" ? "Video" : "Live"} umstellen`;
+    return html`<button
+      class="rerun"
+      title=${label}
+      aria-label="${label}: ${actParticipantsLabel(act)}"
+      data-id=${start.id}
+      data-format=${format}
+      @click=${this.onFormat}
+    >
+      ${this.renderSong(start, act)}
+    </button>`;
+  }
+
+  private onFormat(e: Event) {
+    const { id, format } = (e.currentTarget as HTMLElement).dataset;
+    this.dispatchEvent(new CustomEvent("format", { detail: { id, format } }));
+  }
+
+  private renderSong(start: TimeplanAct, act: Act) {
     const problem = songProblem(act);
-    const [tone, icon, label] = needsSong(act)
-      ? ["bad", "music_off", "Keine Musik hochgeladen"]
-      : !act.song_file
+    const video = start.act_format === "video";
+    const [tone, icon, label] = video
+      ? start.has_video
         ? ["muted", "videocam", "Video-Kür"]
+        : ["bad", "videocam_off", "Video-Kür: kein Video auf dem Server"]
+      : needsSong(act)
+        ? ["bad", "music_off", "Keine Musik hochgeladen"]
         : problem
           ? [
               problem.tone,

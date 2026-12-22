@@ -130,6 +130,12 @@ pub async fn rerun_start(
             .await?;
         }
     }
+    // Its video starts from the beginning again.
+    if let Some(act) = slot.act() {
+        sqlx::query!("DELETE FROM video_playback WHERE act_id = ?", act.id)
+            .execute(&mut *tx)
+            .await?;
+    }
     unstart_slot(&mut tx, slot).await?;
     reopen_slot(&mut tx, slot).await?;
     if reopen {
