@@ -23,6 +23,7 @@ import {
   actParticipantsLabel,
   blockOf,
   blockStarts,
+  startCountLabel,
   dayKey,
   formatDateTime,
   formatDay,
@@ -196,13 +197,6 @@ const slotInput = (slot: TimeplanSlot): SlotInput => {
     },
   };
 };
-
-/**
- * Whether acts can move into a block: not a final's, which takes only the
- * acts of its skipped heats (and keeps them).
- */
-const replannable = (entry: Entry) =>
-  entry.kind === "acts" && !entry.final_name;
 
 /** The started and ended slots: they come first and stay where they are. */
 const lockedCount = (block: ActsEntry) => {
@@ -462,7 +456,7 @@ export default class CupViewAdminTimeplan extends LitElement {
   /** The start blocks whose slots are shown, by entry id. */
   @state() private expanded = new Set<number>();
   @state() private dragging: Dragging | null = null;
-  /** The two age groups to combine, by entry id. */
+  /** The two start blocks to combine, by entry id. */
   @state() private combineFirst: number | null = null;
   @state() private combineSecond: number | null = null;
   @state() private warmupEdit: WarmupEdit | null = null;
@@ -816,14 +810,11 @@ export default class CupViewAdminTimeplan extends LitElement {
         (sum, b) => sum + b.duration_seconds,
         0,
       );
-      const startsLabel = block.final_name
-        ? `${acts.length} ${acts.length === 1 ? "Finalplatz" : "Finalplätze"}`
-        : `${acts.length} ${acts.length === 1 ? "Kür" : "Küren"}`;
       return {
         seconds: prediction.planned_duration,
         title:
           `${formatDuration(block.warmup_seconds)} Einfahren + ` +
-          `${startsLabel} mit Bewertung ` +
+          `${startCountLabel(block)} mit Bewertung ` +
           `(${formatDuration(actSeconds)})` +
           (breaks.length
             ? ` + ${breaks.length} ${breaks.length === 1 ? "Pause" : "Pausen"} (${formatDuration(breakSeconds)})`
@@ -1057,13 +1048,9 @@ export default class CupViewAdminTimeplan extends LitElement {
         class="toggle"
         aria-expanded=${open ? "true" : "false"}
         title=${
-          entry.final_name
-            ? open
-              ? "Finalplätze verbergen"
-              : "Finalplätze zeigen und umsortieren"
-            : open
-              ? "Küren und Pausen verbergen"
-              : "Küren und Pausen zeigen und umplanen"
+          open
+            ? "Starts und Pausen verbergen"
+            : "Starts und Pausen zeigen und umplanen"
         }
         ?disabled=${this.warmupEdit !== null}
         data-id=${entry.id}
@@ -1126,8 +1113,8 @@ export default class CupViewAdminTimeplan extends LitElement {
         "drop-into": dropInto,
       })}
       data-id=${entry.id}
-      @dragover=${replannable(entry) ? this.onRowDragOver : nothing}
-      @drop=${replannable(entry) ? this.onDrop : nothing}
+      @dragover=${entry.kind === "acts" ? this.onRowDragOver : nothing}
+      @drop=${entry.kind === "acts" ? this.onDrop : nothing}
     >
       <td class="num muted">${index + 1}</td>
       <td>${this.renderStatus(entry, empty)}</td>
@@ -1229,13 +1216,13 @@ export default class CupViewAdminTimeplan extends LitElement {
         }
         @change=${change}
       >
-        <option value="">Gruppe auswählen …</option>
+        <option value="">Block auswählen …</option>
         ${repeat(
           options,
           (entry) => entry.id,
           (entry) => html`<option value=${entry.id}>
-            ${entry.label || entry.category} (${this.actCount(data, entry)}
-            Küren)
+            ${entry.label || entryName(entry)} (${this.actCount(data, entry)}
+            Starts)
           </option>`,
         )}
       </select>
@@ -1256,7 +1243,7 @@ export default class CupViewAdminTimeplan extends LitElement {
   }
 
   /**
-   * The controls to combine two age groups in one block (`combine_blocks`):
+   * The controls to combine two start blocks in one (`combine_blocks`):
    * the first can't have ended, the second can't have started.
    */
   private renderCombine(data: Data) {
@@ -1264,7 +1251,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       return nothing;
     }
     const combinable = data.entries.filter(
-      (entry) => replannable(entry) && (this.actCount(data, entry) ?? 0) > 0,
+      (entry) => entry.kind === "acts" && (this.actCount(data, entry) ?? 0) > 0,
     );
     const firsts = combinable.filter((entry) => !entry.ended_at);
     const seconds = combinable.filter(
@@ -1276,21 +1263,21 @@ export default class CupViewAdminTimeplan extends LitElement {
     return html`<div class="combine-controls">
       ${this.renderCombineSelect(
         data,
-        "Erste Gruppe",
+        "Erster Block",
         firsts,
         this.combineFirst,
         this.onCombineFirst,
       )}
       ${this.renderCombineSelect(
         data,
-        "Zweite Gruppe",
+        "Zweiter Block",
         seconds,
         this.combineSecond,
         this.onCombineSecond,
       )}
       <button
         class="btn small"
-        title="Die geplanten Küren beider Gruppen kommen abwechselnd in den Block der ersten Gruppe, beginnend mit ihr; die Pausen beider Blöcke folgen am Ende."
+        title="Die geplanten Küren und Finalplätze beider Blöcke kommen abwechselnd in den ersten Block, beginnend mit seinen; die Pausen beider Blöcke folgen am Ende."
         ?disabled=${
           this.busy ||
           this.editing !== null ||
@@ -1301,7 +1288,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         @click=${this.combineSelected}
       >
         <span class="material-icon">playlist_add</span>
-        Altersgruppen kombinieren
+        Blöcke kombinieren
       </button>
     </div>`;
   }
@@ -1311,7 +1298,7 @@ export default class CupViewAdminTimeplan extends LitElement {
     return data.entries.filter((e) => {
       const item = data.predictions.get(e.id);
       return (
-        replannable(e) && e.id !== blockId && item && item.status !== "Ended"
+        e.kind === "acts" && e.id !== blockId && item && item.status !== "Ended"
       );
     });
   }
@@ -1330,12 +1317,10 @@ export default class CupViewAdminTimeplan extends LitElement {
         </td>
       </tr>`;
     }
-    const final = !!block.final_name;
     const ended = item.status === "Ended";
     const locked = lockedCount(block);
     const editable = !ended && !this.busy && !this.editing && !this.warmupEdit;
-    // A final's starts stay in it.
-    const targets = final ? [] : this.moveTargets(data, entry.id);
+    const targets = this.moveTargets(data, entry.id);
     const draft =
       this.breakDraft?.blockId === entry.id ? this.breakDraft : null;
     const drop = this.dropTarget?.blockId === entry.id ? this.dropTarget : null;
@@ -1363,17 +1348,15 @@ export default class CupViewAdminTimeplan extends LitElement {
               ? html`<span class="muted small"
                   >Der Block ist beendet; seine Reihenfolge bleibt.</span
                 >`
-              : final
-                ? html`<span class="muted small"
-                    >Finalplätze und Küren, deren Vorlauf entfällt, ziehen oder
-                    mit den Pfeilen umsortieren. Die Finalplätze selbst ändern
-                    sich unter
-                    <a href="/admin-categories">Kategorien → Finals</a>.${locked ? " Gestartete Einträge bleiben, wo sie sind." : ""}</span
-                  >`
-                : html`<span class="muted small"
-                    >Ziehen oder mit den Pfeilen umsortieren; Küren auch in
-                    andere Blöcke.${locked ? " Gestartete Einträge bleiben, wo sie sind." : ""}</span
-                  >`
+              : html`<span class="muted small"
+                  >Ziehen oder mit den Pfeilen umsortieren; Küren und Finalplätze
+                  auch in andere Blöcke.${
+                    block.final_name
+                      ? html` Wie viele Finalplätze es gibt, steht unter
+                          <a href="/admin-categories">Kategorien → Finals</a>.`
+                      : nothing
+                  }${locked ? " Gestartete Einträge bleiben, wo sie sind." : ""}</span
+                >`
           }
           <span class="spacer"></span>
           ${
@@ -1396,8 +1379,8 @@ export default class CupViewAdminTimeplan extends LitElement {
               ? html`<button
                   class="btn small"
                   title=${
-                    final
-                      ? "Zurück zur Reihenfolge der Finalplätze, danach die Küren, deren Vorlauf entfällt: Pausen werden gelöscht"
+                    block.final_name
+                      ? "Zurück zur Reihenfolge der Finalplätze, danach die Küren, deren Vorlauf entfällt: Pausen werden gelöscht, Starts aus anderen Blöcken gehen zurück"
                       : "Zurück zur Startreihenfolge der Kategorie: Pausen werden gelöscht, Küren aus anderen Blöcken gehen zurück"
                   }
                   data-block=${entry.id}
@@ -1717,12 +1700,8 @@ export default class CupViewAdminTimeplan extends LitElement {
         vertical_align_bottom
       </button>
       ${
-        "Finalist" in slot
-          ? nothing
-          : "Act" in slot
-            ? targets.length === 0 && entry.final_name
-              ? nothing
-              : html`<select
+        !("Break" in slot)
+          ? html`<select
               class="inline"
               aria-label="In einen anderen Block verschieben"
               title="In einen anderen Block verschieben (ans Ende)"
@@ -1737,11 +1716,11 @@ export default class CupViewAdminTimeplan extends LitElement {
                 (target) => target.id,
                 (target) =>
                   html`<option value=${target.id}>
-                    ${target.label || target.category}
+                    ${target.label || entryName(target)}
                   </option>`,
               )}
             </select>`
-            : html`<button
+          : html`<button
                 class="icon-btn primary"
                 title="Pause bearbeiten"
                 aria-label="Pause bearbeiten"
@@ -2454,7 +2433,7 @@ export default class CupViewAdminTimeplan extends LitElement {
     return { blockId: Number(block), index: Number(index) };
   }
 
-  /** Combines the two selected age groups; see `combine_blocks`. */
+  /** Combines the two selected blocks; see `combine_blocks`. */
   private async combineSelected() {
     const { combineFirst: first_id, combineSecond: second_id } = this;
     if (first_id === null || second_id === null) {
@@ -2504,9 +2483,9 @@ export default class CupViewAdminTimeplan extends LitElement {
       await this.setOrder(target, slots);
       return;
     }
-    // Only acts change blocks; they leave the old one by themselves.
+    // Breaks stay in their block; starts leave the old one by themselves.
     const destination = this.block(target);
-    if (!("Act" in slot) || !destination) {
+    if ("Break" in slot || !destination) {
       return;
     }
     const slots = destination.slots.map(slotInput);
@@ -2540,9 +2519,9 @@ export default class CupViewAdminTimeplan extends LitElement {
       !entry ||
       !confirm(
         `Reihenfolge von „${entryName(entry)}“ zurücksetzen?\n\n` +
-          "Der Block läuft wieder in der Startreihenfolge seiner Kategorie. " +
-          "Seine Pausen werden gelöscht, Küren aus anderen Kategorien gehen " +
-          "zurück in deren Blöcke.",
+          "Der Block läuft wieder in der Startreihenfolge seiner Kategorie " +
+          "oder seines Finales. Seine Pausen werden gelöscht, Starts aus " +
+          "anderen Blöcken gehen dorthin zurück.",
       )
     ) {
       return;
@@ -2691,13 +2670,7 @@ export default class CupViewAdminTimeplan extends LitElement {
     if (!dragging || !item || !block || !slot || item.status === "Ended") {
       return null;
     }
-    // Only acts change blocks, and none into or out of a final's.
-    if (
-      blockId !== dragging.blockId &&
-      (!("Act" in slot) ||
-        !!block.final_name ||
-        !!blockOf(this.current?.predictions.get(dragging.blockId))?.final_name)
-    ) {
+    if (blockId !== dragging.blockId && "Break" in slot) {
       return null;
     }
     return Math.max(index, lockedCount(block));

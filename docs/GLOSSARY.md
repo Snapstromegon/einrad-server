@@ -251,7 +251,7 @@ _Avoid_: Finalrunde
 A reserved start in a final, named after the **code** of the heat that fills it, e.g. "1. Finalist (JE EM)", filled with an act of that heat once the heats are ranked. A heat whose preliminary round is skipped leaves its slots unused; a group final has one such slot for its heat.
 
 **Direct act** (direkt im Finale startende Kür):
-An act of a heat whose preliminary round is skipped: it starts in the final as an act, with its own progress and its category's times, in the start order the organizer sets among the finalist slots.
+An act of a heat whose preliminary round is skipped: it starts in the final as an act, with its own progress and its category's times, judged by the final's jury, in the start order the organizer sets among the finalist slots.
 _Avoid_: Finalist (it fills no slot)
 
 ### Timeplan and event day
@@ -261,7 +261,7 @@ The order of everything on the competition days, from which the expected times a
 _Avoid_: Schedule, Ablaufplan
 
 **Block** (Startblock):
-A timeplan entry that has one home **Category** (whose acts run there by default) or runs one **Final**. Its acts may be of any category and interleave.
+A timeplan entry that is the home of one **Category** or one **Final**, whose starts run there by default. It can hold any acts and finalist slots, of several categories and finals, and they may interleave (ADR 0036).
 _Avoid_: Heat, Vorlauf, Vorlaufklasse, Session
 
 **Custom entry** (eigener Eintrag):

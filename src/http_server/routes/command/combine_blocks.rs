@@ -1,4 +1,3 @@
-use crate::ids::ActId;
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -19,32 +18,16 @@ pub struct CombineBlocksResponse {}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CombineBlocksBody {
-    /// The start block that receives everything ("Erste Gruppe"); its acts
-    /// start the alternation.
+    /// The start block that receives everything ("Erste Gruppe"); its
+    /// starts begin the alternation.
     first_id: i64,
-    /// The start block whose planned acts and breaks move to the first
+    /// The start block whose planned starts and breaks move to the first
     /// ("Zweite Gruppe"). It stays as an empty entry.
     second_id: i64,
 }
 
 fn invalid(message: &str) -> HttpError {
     HttpError::ErrorMessages(message.to_string())
-}
-
-/// What a block's slots hold, by id.
-#[derive(Clone, Copy)]
-enum Placed {
-    Act(ActId),
-    Break(i64),
-}
-
-fn placed(slots: &[Slot]) -> impl Iterator<Item = Placed> {
-    slots.iter().filter_map(|slot| match slot {
-        Slot::Act(act) => Some(Placed::Act(act.id)),
-        Slot::Break(pause) => Some(Placed::Break(pause.id)),
-        // Only a final's block has finalists, and those are refused.
-        Slot::Finalist(_) => None,
-    })
 }
 
 fn find_start_block(entries: &[Entry], id: i64) -> Result<&Entry, HttpError> {
@@ -55,17 +38,13 @@ fn find_start_block(entries: &[Entry], id: i64) -> Result<&Entry, HttpError> {
     if block.kind != EntryKind::Acts {
         return Err(invalid("Nur Startblöcke lassen sich kombinieren."));
     }
-    if let Some(name) = &block.final_name {
-        return Err(invalid(&format!(
-            "Der Block des Finales „{name}“ nimmt keine anderen Küren auf und lässt sich nicht kombinieren."
-        )));
-    }
     Ok(block)
 }
 
-/// Combines two age groups in one start block: the first block receives the
-/// planned acts of both, alternating A1, B1, A2, B2, … starting with the
-/// first block's; the longer group's remaining acts follow. The planned
+/// Combines two start blocks in one, whatever their homes are (categories or
+/// finals): the first receives the planned starts of both, alternating A1, B1,
+/// A2, B2, … starting with the first block's; the longer one's remaining
+/// starts follow. The planned
 /// breaks of both blocks follow at the end, the first block's before the
 /// second's. The first block's started and ended slots stay first, as they
 /// are.
@@ -105,22 +84,23 @@ pub async fn combine_blocks(
     }
     if second.started_at.is_some() {
         return Err(invalid(
-            "Der zweite Block hat schon begonnen, nur geplante Küren lassen sich kombinieren.",
+            "Der zweite Block hat schon begonnen, nur geplante Starts lassen sich kombinieren.",
         ));
     }
 
     // The started slots come first (see `timeplan::load`) and stay.
     let started = first.slots.iter().take_while(|s| s.is_started()).count();
     let (kept, planned_first) = first.slots.split_at(started);
-    let (acts_first, breaks_first): (Vec<_>, Vec<_>) =
-        placed(planned_first).partition(|p| matches!(p, Placed::Act(_)));
-    let (acts_second, breaks_second): (Vec<_>, Vec<_>) =
-        placed(&second.slots).partition(|p| matches!(p, Placed::Act(_)));
-    let mut order: Vec<Placed> = placed(kept).collect();
-    let mut acts_first = acts_first.into_iter();
-    let mut acts_second = acts_second.into_iter();
+    let split = |slots| -> (Vec<&Slot>, Vec<&Slot>) {
+        <[Slot]>::iter(slots).partition(|slot| slot.is_start())
+    };
+    let (starts_first, breaks_first) = split(planned_first);
+    let (starts_second, breaks_second) = split(&second.slots);
+    let mut order: Vec<&Slot> = kept.iter().collect();
+    let mut starts_first = starts_first.into_iter();
+    let mut starts_second = starts_second.into_iter();
     loop {
-        let (a, b) = (acts_first.next(), acts_second.next());
+        let (a, b) = (starts_first.next(), starts_second.next());
         if a.is_none() && b.is_none() {
             break;
         }
@@ -134,33 +114,49 @@ pub async fn combine_blocks(
         second.id,
         order.len()
     );
-    // The acts get fresh stored slots in the first block; the breaks move.
-    for slot in first.slots.iter().chain(&second.slots) {
-        if let Slot::Act(act) = slot {
-            sqlx::query!("DELETE FROM timeplan_slots WHERE act_id = ?", act.id)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
-    for (position, item) in order.iter().enumerate() {
+    // The starts get fresh stored slots in the first block; the breaks move.
+    for (position, slot) in order.into_iter().enumerate() {
         let position = position as i64;
-        match item {
-            Placed::Act(act_id) => {
+        match slot {
+            Slot::Act(act) => {
+                let in_final = timeplan.direct_acts.contains_key(&act.id);
+                sqlx::query!("DELETE FROM timeplan_slots WHERE act_id = ?", act.id)
+                    .execute(&mut *tx)
+                    .await?;
                 sqlx::query!(
-                    "INSERT INTO timeplan_slots (timeplan_id, position, act_id) VALUES (?, ?, ?)",
+                    "INSERT INTO timeplan_slots (timeplan_id, position, act_id, in_final) VALUES (?, ?, ?, ?)",
                     first.id,
                     position,
-                    act_id
+                    act.id,
+                    in_final
                 )
                 .execute(&mut *tx)
                 .await?;
             }
-            Placed::Break(id) => {
+            Slot::Finalist(finalist) => {
+                sqlx::query!(
+                    "DELETE FROM timeplan_slots WHERE heat_id = ? AND number = ?",
+                    finalist.heat_id,
+                    finalist.number
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "INSERT INTO timeplan_slots (timeplan_id, position, heat_id, number) VALUES (?, ?, ?, ?)",
+                    first.id,
+                    position,
+                    finalist.heat_id,
+                    finalist.number
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            Slot::Break(pause) => {
                 sqlx::query!(
                     "UPDATE timeplan_slots SET timeplan_id = ?, position = ? WHERE id = ?",
                     first.id,
                     position,
-                    id
+                    pause.id
                 )
                 .execute(&mut *tx)
                 .await?;

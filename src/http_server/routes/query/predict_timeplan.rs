@@ -23,11 +23,16 @@ enum JuryKey {
     Final(FinalId),
 }
 
-/// The jury of an act: its heat's, or its category's if it has no heat.
+/// The jury of an act: the final's if it starts directly in one (`final_id`),
+/// else its heat's, or its category's if it has no heat.
 fn act_jury(
     categories: &HashMap<CategoryId, timeplan::CategoryInfo>,
     act: &timeplan::ActSlot,
+    final_id: Option<FinalId>,
 ) -> JuryKey {
+    if let Some(final_id) = final_id {
+        return JuryKey::Final(final_id);
+    }
     categories
         .get(&act.category_id)
         .and_then(|c| c.heat_id)
@@ -91,6 +96,8 @@ pub struct TimeplanAct {
     pub status: TimeplanItemStatus,
     pub id: ActId,
     pub name: String,
+    /// The final it starts in directly, as its heat's Vorlauf is skipped.
+    pub final_id: Option<FinalId>,
     /// The act's own category; in a mixed block it differs from the block's.
     pub category_id: CategoryId,
     pub category: String,
@@ -214,8 +221,8 @@ pub enum TimeplanEntry {
         /// The category whose acts run here by default, by id and name.
         home_category_id: Option<CategoryId>,
         home_category: Option<String>,
-        /// The final running here instead of a category (by id and name);
-        /// its slots are `Finalist` slots.
+        /// The final whose starts run here by default instead of a
+        /// category's, by id and name.
         final_id: Option<FinalId>,
         final_name: Option<String>,
         /// The categories of the block's acts, in order of appearance.
@@ -451,8 +458,11 @@ pub fn predict_from(
                         continue;
                     }
 
+                    let direct_final = slot
+                        .act()
+                        .and_then(|act| loaded.direct_acts.get(&act.id).copied());
                     let jury = match slot {
-                        Slot::Act(act) => Some(act_jury(&loaded.categories, act)),
+                        Slot::Act(act) => Some(act_jury(&loaded.categories, act, direct_final)),
                         Slot::Finalist(finalist) => Some(JuryKey::Final(finalist.final_id)),
                         Slot::Break(_) => None,
                     };
@@ -482,6 +492,7 @@ pub fn predict_from(
                                 status: TimeplanItemStatus::of(act.started_at, act.ended_at)?,
                                 id: act.id,
                                 name: act.name.clone(),
+                                final_id: direct_final,
                                 category_id: act.category_id,
                                 category: act.category.clone(),
                                 category_description: category.map_or_else(
@@ -502,7 +513,7 @@ pub fn predict_from(
                                 planned_start,
                                 planned_end: planned_start + act_duration,
                             }));
-                            let jury = act_jury(&loaded.categories, act);
+                            let jury = act_jury(&loaded.categories, act, direct_final);
                             planned.ride(jury, planned_start, act_duration, judge_duration);
                             predicted.ride(jury, predicted_start, act_duration, judge_duration);
                         }
@@ -923,6 +934,31 @@ mod tests {
         let result = predict_from(loaded, early()).unwrap();
         // F1 10-15 (judged until 17), A1 15-16, F2 waits for the final's jury.
         assert_eq!(starts(&result.items[0]), same(&[10, 15, 17]));
+    }
+
+    #[test]
+    fn the_direct_acts_of_a_final_share_its_jury() {
+        let (a, b) = (CategoryId::new(), CategoryId::new());
+        let final_id = FinalId::new();
+        let (anna, berta) = (act(a), act(b));
+        let mut loaded = plan(
+            &[
+                (a, info(3, 2, Some(HeatId::new()))),
+                (b, info(3, 2, Some(HeatId::new()))),
+            ],
+            &[(final_id, info(5, 2, None))],
+            vec![block(
+                1,
+                Some(START),
+                vec![anna.clone(), berta.clone(), finalist(final_id)],
+            )],
+        );
+        loaded.direct_acts = [&anna, &berta]
+            .map(|slot| (slot.act().unwrap().id, final_id))
+            .into();
+        let result = predict_from(loaded, early()).unwrap();
+        // Two skipped heats, one final: one jury. 10-13 (15), 15-18 (20), 20.
+        assert_eq!(starts(&result.items[0]), same(&[10, 15, 20]));
     }
 
     #[test]
