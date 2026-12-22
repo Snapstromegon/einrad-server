@@ -6,7 +6,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
 import { client } from "../../apiClient";
 import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
-import { thumbnailUrl } from "../../kuerfotos";
+import { boardAction, thumbnailUrl } from "../../kuerfotos";
 import type { schemas } from "../../apiClient";
 import {
   type ControllerMessage,
@@ -27,6 +27,8 @@ import {
   actParticipantsLabel,
   songFile,
   songUrl,
+  TimeplanStatus,
+  timeplanStatus,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
 import "../elements/cup-waveform.js";
@@ -201,6 +203,8 @@ export default class CupViewAdminAwards extends LitElement {
   /** The entry playing in this browser, and when it started (to restart it). */
   @state() private playingHere?: { id: string; start: number };
   @state() private volumeDraft?: number;
+  /** Kürfotos can only be shown on the info board while this is true. */
+  @state() private atAward = false;
   /** The active player's last status and when it came, for the playhead. */
   private anchor?: { json: string; status: PlayerStatus; at: number };
 
@@ -219,6 +223,12 @@ export default class CupViewAdminAwards extends LitElement {
   photosPoll = new PollController(this, 10_000, (signal) =>
     kuerfotoStore.load(signal),
   );
+  timeplanPoll = new PollController(this, 2000, async (signal) => {
+    const timeplan = await unwrap(
+      client.predictTimeplan({ signal, query: { public: true } }),
+    );
+    this.atAward = timeplanStatus(timeplan) === TimeplanStatus.Award;
+  });
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());
 
@@ -233,6 +243,7 @@ export default class CupViewAdminAwards extends LitElement {
     // The poll's first run is only after its interval.
     void this.actsPoll.runNow();
     void this.photosPoll.runNow();
+    void this.timeplanPoll.runNow();
   }
 
   override disconnectedCallback() {
@@ -375,6 +386,19 @@ export default class CupViewAdminAwards extends LitElement {
           >${queue.length ? `${open} von ${queue.length} offen` : ""}</span
         >
         <span class="spacer"></span>
+        ${
+          // Also without its row, e.g. after "Leeren", it can be hidden.
+          this.hub?.shown_kuerfotos &&
+          !queue.some((entry) => entry.act_id === this.hub?.shown_kuerfotos)
+            ? html`<button
+                class="btn"
+                ?disabled=${!connected}
+                @click=${this.onShowPhotos}
+              >
+                Fotos ausblenden
+              </button>`
+            : nothing
+        }
         <button
           class="btn primary"
           ?disabled=${!connected || !open}
@@ -392,6 +416,14 @@ export default class CupViewAdminAwards extends LitElement {
           Leeren
         </button>
       </div>
+      ${
+        this.atAward
+          ? nothing
+          : html`<span class="muted small"
+              >Kürfotos lassen sich nur während der Siegerehrung im Zeitplan
+              zeigen.</span
+            >`
+      }
       ${
         queue.length
           ? html`<ol aria-label="Songs der Siegerehrung">
@@ -418,6 +450,7 @@ export default class CupViewAdminAwards extends LitElement {
                   </button>
                   <span class="label">${entry.label}</span>
                   ${this.renderPhotos(entry.act_id)}
+                  ${this.renderBoardButton(entry, connected)}
                   ${songDurationChip(
                     this.acts.find((a) => a.id === entry.act_id) ?? {},
                     this.categories,
@@ -485,6 +518,38 @@ export default class CupViewAdminAwards extends LitElement {
           />`,
       )}<span class="chip info">${label}</span></span
     >`;
+  }
+
+  private renderBoardButton(
+    { act_id, label }: schemas.QueueEntry,
+    connected: boolean,
+  ) {
+    const action = boardAction(
+      act_id,
+      this.hub?.shown_kuerfotos,
+      this.atAward,
+      kuerfotoStore.of(act_id).filter((photo) => photo.status === "available")
+        .length,
+    );
+    if (!action) {
+      return nothing;
+    }
+    const hide = action === "hide";
+    const text = hide ? "Fotos ausblenden" : "Fotos zeigen";
+    return html`<button
+      class=${classMap({ btn: true, small: true, primary: hide })}
+      aria-label="${text}: ${label}"
+      title=${
+        action === "blocked"
+          ? "Nur während der Siegerehrung im Zeitplan"
+          : "Kürfotos auf dem Info-Board"
+      }
+      data-act=${hide ? nothing : act_id}
+      ?disabled=${!connected || action === "blocked"}
+      @click=${this.onShowPhotos}
+    >
+      ${text}
+    </button>`;
   }
 
   /** What plays now: on the active player, or in this browser. */
@@ -591,6 +656,12 @@ export default class CupViewAdminAwards extends LitElement {
     if (id) {
       this.send({ type: "queue_add", act_id: id });
     }
+  }
+
+  /** A button without an act hides them. */
+  private onShowPhotos(e: Event) {
+    const act_id = (e.currentTarget as HTMLElement).dataset.act ?? null;
+    this.send({ type: "show_kuerfotos", act_id });
   }
 
   private onPlay(e: Event) {

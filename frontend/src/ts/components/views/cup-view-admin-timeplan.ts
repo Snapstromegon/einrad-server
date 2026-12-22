@@ -71,7 +71,7 @@ interface EntryDraft {
   label: string;
   /** Custom entries only: "m:ss" or plain seconds. */
   duration: string;
-  /** Custom entries only: photos next to the clock on the info board. */
+  /** Custom entries only: the break image next to the clock on the info board. */
   showPhotos: boolean;
   /** Custom entries only: an internal timeplan entry, for the orga team. */
   internal: boolean;
@@ -1050,7 +1050,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           ? nothing
           : html`<span
               class="chip"
-              title="Das Info-Board zeigt währenddessen nur die Uhr, ohne Fotos"
+              title="Das Info-Board zeigt währenddessen nur die Uhr, außer von Hand gezeigten Kürfotos"
               >nur Uhr</span
             >`
       }`;

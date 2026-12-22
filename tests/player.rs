@@ -480,6 +480,7 @@ async fn controller_sees_players_come_and_go() {
             "pending_cue": null,
             "volume": 1.0,
             "queue": [],
+            "shown_kuerfotos": null,
         })
     );
 
@@ -1600,4 +1601,60 @@ async fn a_published_final_plays_the_songs_of_its_placed_acts() {
     forward(&app, &admin).await;
     let message = tonpult.wait_for("Anna's cue", |m| m["type"] == "cue").await;
     assert_eq!(message, cue(original_song(anna, "Anna")));
+}
+
+#[tokio::test]
+async fn only_music_controls_show_kuerfotos_and_all_of_them_see_it() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let user = |name: &'static str, role: &'static str| {
+        let app = &app;
+        async move {
+            let user = app.create_user_with_roles(name, &[role]).await;
+            app.cookie_for(user)
+        }
+    };
+    let photographer = user("Fotograf", "photographer").await;
+    let music = user("Musik", "music_control").await;
+    let address = app.serve().await;
+    let refused = Ws::try_connect(address, "mode=controller", Some(&photographer)).await;
+    assert_eq!(refused.err(), Some(StatusCode::FORBIDDEN));
+
+    let response = app
+        .post(
+            "/api/command/add_timeplan_entry",
+            json!({
+                "kind": "custom", "label": "Siegerehrung", "duration_seconds": 600,
+                "earliest_start_time": START,
+            }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let (mut first, _) = controller(address, &music).await;
+    let (mut second, _) = controller(address, &admin).await;
+    let act = ActId::new();
+    first
+        .send(json!({ "type": "show_kuerfotos", "act_id": act }))
+        .await;
+    let error = first.next().await;
+    assert_eq!(error["type"], "error", "no award entry yet: {error}");
+
+    let response = app
+        .post("/api/command/timeplan_forward", json!(null), Some(&admin))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    first
+        .send(json!({ "type": "show_kuerfotos", "act_id": act }))
+        .await;
+    second
+        .wait_state("the shown act", |s| s["shown_kuerfotos"] == json!(act))
+        .await;
+    second
+        .send(json!({ "type": "show_kuerfotos", "act_id": null }))
+        .await;
+    first
+        .wait_state("nothing shown", |s| s["shown_kuerfotos"].is_null())
+        .await;
 }

@@ -18,6 +18,12 @@
 //! its own browser.
 //! The queue is stored in the database and read back at startup; the hub
 //! only holds the last copy it read.
+//!
+//! The controllers also choose by hand whose Kürfotos the info board shows,
+//! for as long as the timeplan stays at the custom entry (the award ceremony)
+//! it was chosen in. The choice is only in memory: it has to move to the
+//! database with the rest of the hub before several server instances can run
+//! (#630, step 6).
 
 use crate::ids::{ActId, PlayerId, QueueEntryId};
 use std::{
@@ -260,6 +266,8 @@ pub struct HubState {
     pub volume: f64,
     /// The award ceremony queue, in order.
     pub queue: Vec<QueueEntry>,
+    /// The act whose Kürfotos the info board shows.
+    pub shown_kuerfotos: Option<ActId>,
 }
 
 /// Controller → server.
@@ -320,6 +328,11 @@ pub enum ControllerMessage {
         id: QueueEntryId,
     },
     QueueClear,
+    /// Shows this act's Kürfotos on the info board instead of any others;
+    /// `None` hides them. Showing needs a running custom timeplan entry.
+    ShowKuerfotos {
+        act_id: Option<ActId>,
+    },
 }
 
 /// Server → controller.
@@ -404,6 +417,8 @@ struct Inner {
     /// The award ceremony queue as last read from the database, which holds
     /// it (see [`PlayerHub::refresh_queue`]).
     queue: Vec<QueueEntry>,
+    /// The custom timeplan entry and the act whose Kürfotos were chosen in it.
+    shown_kuerfotos: Option<(i64, ActId)>,
     next_serial: u64,
     timing: Timing,
 }
@@ -438,6 +453,7 @@ impl PlayerHub {
                 music_start: None,
                 local_playback: BTreeMap::new(),
                 queue: vec![],
+                shown_kuerfotos: None,
                 next_serial: 0,
                 timing: Timing::default(),
             }),
@@ -523,6 +539,7 @@ impl PlayerHub {
             pending_cue: inner.pending_cue.clone(),
             volume: inner.volume,
             queue: inner.queue.clone(),
+            shown_kuerfotos: inner.shown_kuerfotos.map(|(_, act_id)| act_id),
         }
     }
 
@@ -913,6 +930,7 @@ impl PlayerHub {
             inner.pending_cue = None;
             inner.music_start = None;
             inner.local_playback.clear();
+            inner.shown_kuerfotos = None;
             Self::send_active(&inner, ToPlayer::Clear);
             Self::set_prefetch(&mut inner, vec![]);
             self.publish(&inner);
@@ -1135,6 +1153,22 @@ impl PlayerHub {
                 })
                 .await?;
             }
+            ControllerMessage::ShowKuerfotos { act_id } => {
+                let shown = match act_id {
+                    None => None,
+                    Some(act_id) => {
+                        let entry = self
+                            .running_custom_entry()
+                            .await
+                            .map_err(|e| e.to_string())?
+                            .ok_or("Fotos lassen sich nur während der Siegerehrung zeigen.")?;
+                        Some((entry, act_id))
+                    }
+                };
+                let mut inner = self.lock();
+                inner.shown_kuerfotos = shown;
+                self.publish(&inner);
+            }
             ControllerMessage::LocalPlayback(_) => {
                 return Err("Die eigene Wiedergabe gilt nur mit einer Verbindung".into());
             }
@@ -1223,6 +1257,7 @@ impl PlayerHub {
         if stop {
             self.forward(ToPlayer::Stop);
         }
+        self.drop_stale_kuerfotos().await?;
         let songs = self.upcoming_songs().await?;
         let next = songs.first().cloned();
         let mut inner = self.lock();
@@ -1243,6 +1278,40 @@ impl PlayerHub {
             }
         }
         self.publish(&inner);
+        Ok(())
+    }
+
+    async fn running_custom_entry(&self) -> Result<Option<i64>, sqlx::Error> {
+        let db = self.db.get().await.clone();
+        sqlx::query_scalar(
+            "SELECT id FROM timeplan
+            WHERE kind = 'custom' AND started_at IS NOT NULL AND ended_at IS NULL",
+        )
+        .fetch_optional(&db)
+        .await
+    }
+
+    /// The act whose Kürfotos the info board shows right now. Asked of the
+    /// database each time, so a choice never outlives its timeplan entry.
+    pub async fn shown_kuerfotos(&self) -> Result<Option<ActId>, sqlx::Error> {
+        let Some((entry, act_id)) = self.lock().shown_kuerfotos else {
+            return Ok(None);
+        };
+        Ok((self.running_custom_entry().await? == Some(entry)).then_some(act_id))
+    }
+
+    /// Forgets the choice once the timeplan left its entry, so stepping back
+    /// doesn't bring the photos back, and tells the controllers.
+    async fn drop_stale_kuerfotos(&self) -> Result<(), sqlx::Error> {
+        let running = self.running_custom_entry().await?;
+        let mut inner = self.lock();
+        if inner
+            .shown_kuerfotos
+            .is_some_and(|(entry, _)| Some(entry) != running)
+        {
+            inner.shown_kuerfotos = None;
+            self.publish(&inner);
+        }
         Ok(())
     }
 

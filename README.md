@@ -160,7 +160,7 @@ still contains competition sections is rejected.
 - `[[categories]]`, `[[finals]]` and `[[timeplan]]`. A final reserves slots for
   the best riders of the heats ("1. Finalist (U11–U15)") before the results are
   known; a `[[timeplan]]` entry with `final = "…"` plans it. Custom entries
-  can leave out the photos on the info board (`show_photos = false`) or be
+  can leave out the picture on the info board (`show_photos = false`) or be
   internal (`internal = true`, see [Info board](#info-board-moderation-screen-and-photos)).
 - `[competition.jury]`: the clubs' jury obligation (minimum age of judges,
   Einsätze per two Küren, fee per missing Einsatz, optional judge deadline).
@@ -361,8 +361,10 @@ Event day setup:
 - **Info board** (`/info-board`, public): the big screen in the hall. After an
   act it shows the newest photo, in breaks random recent ones, and a QR code
   to the photos if `[competition] photos_url` is set. During a custom
-  timeplan entry it shows the entry's name and the clock, with photos unless
-  the entry turns them off ("Fotos" in the admin timeplan).
+  timeplan entry it shows the entry's name and the clock, with the break image
+  unless the entry turns it off ("Fotos" in the admin timeplan). There the
+  music control can show an act's Kürfotos by hand ("Fotos zeigen" on the
+  Siegerehrung page), each for 5 s in a loop.
 - **Internal timeplan entries** ("intern" in the admin timeplan): custom
   entries only the organizer team sees, e.g. a jury meeting. Veranstalter, Systemadmin,
   Juryleitung, Moderation and Musiksteuerung see them, marked "intern";

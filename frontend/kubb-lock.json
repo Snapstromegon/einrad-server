@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "65ef93cd5a897d65fe7f8f8aa244c02156903e0e3fcd2b5f38f5bf9ee03213c5",
+      "hash": "4a97941b5e875cc186ef8010c1bd2144fd46b35aa4a88345243bf69bd04776e3",
       "sources": [
         "../openapi.json"
       ]
@@ -274,8 +274,8 @@
       "output": "e07ce3f5c372ed2756ab44e845888c7de43b4f6fb148577ea4cee72d7c072a30"
     },
     "src/ts/gen/clients/getKuerfotoImage.ts": {
-      "source": "7f22352df3f1726fd00096141f1ab476a9377d2ece64db5b5ad9f675c621439b",
-      "output": "3853fd0aa812f943bd167d4347d2760e8f31f4c3ef6dfb8c0e98eb9caad3abc3"
+      "source": "5cb5dd49d368c8bd43c2c5d876f6b25c5901c62a872b1a52a1a3cbdad2591763",
+      "output": "5663236f7ee5bd239a7d328cf5a4d53dca6546f10f6f53f125c97ca668dde6ba"
     },
     "src/ts/gen/clients/getPhotos.ts": {
       "source": "e52efd0160cef51fc311cf6c8fe20a5dc1fc6d981de6ead2c1ac6aec77cef69c",
@@ -288,6 +288,10 @@
     "src/ts/gen/clients/getRiderDeleteImpact.ts": {
       "source": "6cb90b9ebc95dee9269392d3d233c3d646837582f3c2f25194cf185e0d8e438a",
       "output": "5665e0c11c69bdc6dacd4b17b0669f1a9390210fdc1ded94a4320566b60c1271"
+    },
+    "src/ts/gen/clients/getShownKuerfotos.ts": {
+      "source": "3c53fac1af63049ef09d3318cab1dc844ff292fef8216c1b364617cda2894622",
+      "output": "560df6b376613664c41401c6d903dfce58dd564b3c2b277cba2463f11ff58ebb"
     },
     "src/ts/gen/clients/getSong.ts": {
       "source": "9931a904b15c0bb76220df54e52f9669897aa5d96d82210e60292b4bf6cd7353",
@@ -338,8 +342,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "2d65e409a48fbc86b3b08f40a1045d4abb33d24f0430843b73a70276552f704f",
-      "output": "08fdcc6c508b03b0105ade2ae0e99ae24754ce63b8980cf33719749344aa116a"
+      "source": "91d621c3cabe6c0e28ede7a5209742adb6525c7b9ca7cefc175953fc49979011",
+      "output": "ab6d80c430414320435a8622195b0126e738550c81fe53ae51ac44c6017d4dff"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -834,12 +838,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "cf88cf93177fe9e111edc3d9bcb3cc9978f2dd504fd1268dcdd859356175bd95",
-      "output": "169fd70f7ad0a94b2b239e8801c073c0a8419b949929aeaa82e96a3faec537f6"
+      "source": "4965f9085217c829f2e2bb9eb5253a4337073b388d68aff8fb3d4e815d10ca19",
+      "output": "62bde8bbb2548ba1e5f3b84da0f7cb9e7c9ea10e0b0135404c5aff59a59776b2"
     },
     "src/ts/gen/types.ts": {
-      "source": "5c9d7346c8a7b3ed0272612e088fcb6c22b4c61e776021ce5bec6424bf64b2e4",
-      "output": "c641000418aa22d004032147ec3903b55f3ea685979264684c84f62a20c888d5"
+      "source": "f2280b07cab7dfe8533059cc8613901d947a755b6a4141d3d302b8d6be25f263",
+      "output": "b4dc2a55a6316e35b47aec103ab0f4f0f06576c64e157b46341651396dd0711f"
     }
   }
 }
