@@ -68,9 +68,6 @@ export default class CupViewVerifyEmail extends LitElement {
         // Errors are shown below, not thrown.
         throwOnError: false,
       });
-      if (resp.response.status === 404) {
-        throw new Error("Token wurde schon verwendet oder ist abgelaufen.");
-      }
       if (resp.error) {
         throw new Error((resp.error as { message?: string }).message || "");
       }
