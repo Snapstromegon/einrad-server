@@ -413,7 +413,7 @@ async fn berta_waiting(app: &TestApp, admin: &str, state: &str) -> BertaWaiting 
         .await;
     // Her song again, meanwhile.
     controller
-        .send(json!({ "type": "cue", "act_id": anna, "original": false }))
+        .send(json!({ "type": "cue", "act_id": anna }))
         .await;
     tonpult
         .wait_for("Anna's cue", |m| m == &cue(original_song(anna, "Anna")))
@@ -1119,22 +1119,20 @@ async fn the_controller_can_cue_an_act() {
     select(&mut controller, &id).await;
     tonpult.wait_for("Anna's cue", |m| m["type"] == "cue").await;
 
-    // The normalized copy by default, the original on request.
+    // The normalized copy by default, the original where chosen.
     controller
-        .send(json!({ "type": "cue", "act_id": berta, "original": false }))
+        .send(json!({ "type": "cue", "act_id": berta }))
         .await;
     assert_eq!(
         tonpult.next().await,
         cue(normalized_song(berta, "Berta", &normalized))
     );
-    controller
-        .send(json!({ "type": "cue", "act_id": berta, "original": true }))
-        .await;
-    assert_eq!(tonpult.next().await, cue(original_song(berta, "Berta")));
     // The songs coming up have the original now, too.
+    choose_original(&app, &admin, berta, true).await;
     let prefetch = tonpult.next().await;
     assert_eq!(prefetch["type"], "prefetch");
     assert_eq!(prefetch["songs"][1], original_song(berta, "Berta"));
+    assert_eq!(tonpult.next().await, cue(original_song(berta, "Berta")));
     let state = controller
         .wait_state("state with Berta's original", |s| {
             s["cue"]["original"] == true && s["cue"]["act_id"] == berta.to_string()
@@ -1144,7 +1142,7 @@ async fn the_controller_can_cue_an_act() {
 
     // An act without music can't be cued.
     controller
-        .send(json!({ "type": "cue", "act_id": Uuid::now_v7(), "original": false }))
+        .send(json!({ "type": "cue", "act_id": Uuid::now_v7() }))
         .await;
     let error = controller
         .wait_for("an error", |m| m["type"] == "error")
@@ -1288,7 +1286,7 @@ async fn the_active_player_reconnects_with_its_id() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     controller
-        .send(json!({ "type": "cue", "act_id": anna, "original": false }))
+        .send(json!({ "type": "cue", "act_id": anna }))
         .await;
     select(&mut controller, &tonpult_id).await;
     tonpult
@@ -1460,24 +1458,18 @@ async fn the_original_choice_is_remembered_per_act() {
     assert_eq!(message, cue(anna_normalized.clone()));
 
     // Berta's original, chosen ahead; Anna stays cued.
-    controller
-        .send(json!({ "type": "cue", "act_id": berta, "original": true }))
-        .await;
-    assert_eq!(tonpult.next().await, cue(original_song(berta, "Berta")));
+    choose_original(&app, &admin, berta, true).await;
     let prefetch = tonpult.next().await;
     assert_eq!(
         prefetch["songs"],
         json!([anna_normalized, original_song(berta, "Berta")])
     );
     controller
-        .send(json!({ "type": "cue", "act_id": anna, "original": false }))
+        .send(json!({ "type": "cue", "act_id": anna }))
         .await;
     assert_eq!(tonpult.next().await, cue(anna_normalized.clone()));
-    // Only the choice for Berta is remembered.
     controller
-        .wait_state("state with Anna cued after Berta", |s| {
-            s["cue"] == anna_normalized
-        })
+        .wait_state("state with Anna cued", |s| s["cue"] == anna_normalized)
         .await;
 
     // Warm-up, Anna starts, Anna ends: Berta's original is cued.
@@ -1496,20 +1488,144 @@ async fn the_original_choice_is_remembered_per_act() {
     assert_eq!(state["cue"], original_song(berta, "Berta"));
 
     // Back to the normalized copy, also for the songs coming up.
-    controller
-        .send(json!({ "type": "cue", "act_id": berta, "original": false }))
-        .await;
-    assert_eq!(tonpult.next().await, cue(berta_normalized.clone()));
+    choose_original(&app, &admin, berta, false).await;
     assert_eq!(
         tonpult.next().await,
         json!({ "type": "prefetch", "songs": [berta_normalized] })
     );
+    assert_eq!(tonpult.next().await, cue(berta_normalized.clone()));
     let state = controller
         .wait_state("state with Berta normalized", |s| {
             s["cue"] == berta_normalized
         })
         .await;
     assert_eq!(state["cue"], berta_normalized);
+}
+
+async fn choose_original(app: &TestApp, admin: &str, act_id: ActId, original: bool) {
+    let response = app
+        .post(
+            "/api/command/set_original_song",
+            json!({ "act_id": act_id, "use_original_song": original }),
+            Some(admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+/// An open music control from before the choice was only saved on change sends
+/// its own copy along; it must not undo the saved one.
+#[tokio::test]
+async fn cueing_uses_the_saved_choice_not_the_one_an_old_page_sends() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    let normalized = pretend_normalized(&app, anna).await;
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+
+    for saved in [true, false] {
+        choose_original(&app, &admin, anna, saved).await;
+        controller
+            .send(json!({ "type": "cue", "act_id": anna, "original": !saved }))
+            .await;
+        let song = if saved {
+            original_song(anna, "Anna")
+        } else {
+            normalized_song(anna, "Anna", &normalized)
+        };
+        controller
+            .wait_state("the saved version cued", |s| s["cue"] == song)
+            .await;
+        let stored: bool = sqlx::query_scalar("SELECT use_original_song FROM acts WHERE id = ?")
+            .bind(anna)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        assert_eq!(stored, saved);
+    }
+}
+
+#[tokio::test]
+async fn a_changed_choice_loads_at_once_unless_the_song_is_playing() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    let normalized = normalized_song(anna, "Anna", &pretend_normalized(&app, anna).await);
+    let original = original_song(anna, "Anna");
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    let message = tonpult.wait_for("Anna's cue", |m| m["type"] == "cue").await;
+    assert_eq!(message, cue(normalized.clone()));
+
+    choose_original(&app, &admin, anna, true).await;
+    let message = tonpult
+        .wait_for("the original", |m| m["type"] == "cue")
+        .await;
+    assert_eq!(message, cue(original.clone()));
+
+    tonpult.send(status("playing", 1.0)).await;
+    controller
+        .wait_state("Tonpult playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+    choose_original(&app, &admin, anna, false).await;
+    // A step in the timeplan for the same act keeps the version waiting.
+    app.player_hub.cue_from_timeplan().await.unwrap();
+    let state = serde_json::to_value(app.player_hub.subscribe().0).unwrap();
+    assert_eq!(state["cue"], original);
+    assert_eq!(state["pending_cue"], normalized);
+    // Back again: nothing to wait for.
+    choose_original(&app, &admin, anna, true).await;
+    let state = serde_json::to_value(app.player_hub.subscribe().0).unwrap();
+    assert_eq!(state["pending_cue"], Value::Null);
+
+    choose_original(&app, &admin, anna, false).await;
+    tonpult.send(status("ended", 180.0)).await;
+    // The first cue since it started playing: the song ran to its end.
+    let message = tonpult
+        .wait_for("the normalized copy", |m| {
+            m["type"] == "cue" || m["type"] == "stop"
+        })
+        .await;
+    assert_eq!(message, cue(normalized));
+}
+
+#[tokio::test]
+async fn a_changed_choice_does_not_push_out_the_waiting_song() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let BertaWaiting {
+        mut tonpult,
+        anna,
+        berta,
+        ..
+    } = berta_waiting(&app, &admin, "playing").await;
+    pretend_normalized(&app, anna).await;
+    let berta_normalized = normalized_song(berta, "Berta", &pretend_normalized(&app, berta).await);
+    let state = || serde_json::to_value(app.player_hub.subscribe().0).unwrap();
+
+    // Anna's playing song would have to wait, but Berta's already does.
+    choose_original(&app, &admin, anna, false).await;
+    assert_eq!(state()["cue"], original_song(anna, "Anna"));
+    assert_eq!(state()["pending_cue"], original_song(berta, "Berta"));
+
+    // The waiting song changes its version.
+    choose_original(&app, &admin, berta, false).await;
+    assert_eq!(state()["cue"], original_song(anna, "Anna"));
+    assert_eq!(state()["pending_cue"], berta_normalized);
+
+    tonpult.send(status("ended", 180.0)).await;
+    let message = tonpult
+        .wait_for("Berta's cue", |m| m["type"] != "prefetch")
+        .await;
+    assert_eq!(message, cue(berta_normalized));
 }
 
 #[tokio::test]
@@ -1762,7 +1878,7 @@ async fn a_video_act_sends_no_song_to_the_player() {
         StatusCode::OK
     );
     controller
-        .send(json!({ "type": "cue", "act_id": anna, "original": false }))
+        .send(json!({ "type": "cue", "act_id": anna }))
         .await;
     controller
         .wait_for("the refused cue", |m| m["type"] == "error")

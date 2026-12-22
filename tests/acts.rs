@@ -84,6 +84,19 @@ async fn song_checker_can_persist_the_original_song_choice() {
         .await;
     assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
 
+    // The music control sets it next to the song it plays.
+    let music = app
+        .create_user_with_roles("Music", &["music_control"])
+        .await;
+    let response = app
+        .post(
+            "/api/command/set_original_song",
+            body.clone(),
+            Some(&app.cookie_for(music)),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
     let response = app
         .post("/api/command/set_original_song", body, Some(&checker))
         .await;

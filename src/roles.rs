@@ -165,7 +165,8 @@ permissions! {
     CheckIn,
     /// The medals and trophies to prepare.
     ViewMedals,
-    /// Playback, the live timeplan and award ceremonies.
+    /// Playback, the live timeplan and award ceremonies, and whether an act
+    /// plays its original or its normalized song.
     ControlMusic,
     /// The moderation screen.
     ViewModeration,
