@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "57ebc427942f56cd15a147f850a09803adecb8135bfd5d97d4b5945298d27d41",
+      "hash": "65ef93cd5a897d65fe7f8f8aa244c02156903e0e3fcd2b5f38f5bf9ee03213c5",
       "sources": [
         "../openapi.json"
       ]
@@ -338,8 +338,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "1ab4960eee60ccc5be252923aa9c428a4cb64d4ba05de4a0aa5a693f649c7838",
-      "output": "77e45a2e121151b27a50dc702c44d6a0f03cef170903fc2e490dabe2e5e07959"
+      "source": "2d65e409a48fbc86b3b08f40a1045d4abb33d24f0430843b73a70276552f704f",
+      "output": "08fdcc6c508b03b0105ade2ae0e99ae24754ce63b8980cf33719749344aa116a"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -460,6 +460,10 @@
     "src/ts/gen/clients/listPairRequests.ts": {
       "source": "4dae9a129d56d759c7a583e3301796c77a368b19a20f0b88bc993f5263fbdd7c",
       "output": "73df83eb64258c0c3afd5e3d31b62537bfdd9ff240e9cecabda71812c1a45556"
+    },
+    "src/ts/gen/clients/listPhotos.ts": {
+      "source": "587fcf0512c2fc03beca0964916bbc2f6fa66dd16ff0bd610329ad1902097291",
+      "output": "7c5777f06847ccb2c4e1751471f758b1eb965056247f8c05fa06aeb4ffa1d1c6"
     },
     "src/ts/gen/clients/listRiders.ts": {
       "source": "909737bc201f8f36e1afe92e3e922504a5882e4eb18eb01936f5db37a4223f31",
@@ -830,12 +834,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "43b581ceea25ad5f0e323f738cc8a1d26ca54ae315501cc66fa84f8955f813eb",
-      "output": "ab13a0584cc44e98b059a5e87d93f47883770c564f0acfa71005923e184fb460"
+      "source": "cf88cf93177fe9e111edc3d9bcb3cc9978f2dd504fd1268dcdd859356175bd95",
+      "output": "169fd70f7ad0a94b2b239e8801c073c0a8419b949929aeaa82e96a3faec537f6"
     },
     "src/ts/gen/types.ts": {
-      "source": "600caa66e150e3e86bdee33ccf5aa9b17fcd82dcb7c1392cdf744612114dc706",
-      "output": "4d4a1286503cd15e66758e724c050c1a657246f86ca1b8befd65c16fa100867b"
+      "source": "5c9d7346c8a7b3ed0272612e088fcb6c22b4c61e776021ce5bec6424bf64b2e4",
+      "output": "c641000418aa22d004032147ec3903b55f3ea685979264684c84f62a20c888d5"
     }
   }
 }

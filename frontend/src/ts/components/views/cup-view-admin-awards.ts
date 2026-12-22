@@ -5,6 +5,8 @@ import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
 import { client } from "../../apiClient";
+import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
+import { thumbnailUrl } from "../../kuerfotos";
 import type { schemas } from "../../apiClient";
 import {
   type ControllerMessage,
@@ -129,6 +131,19 @@ export default class CupViewAdminAwards extends LitElement {
         display: block;
       }
 
+      .photos {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+
+      .photos img {
+        width: 2.5rem;
+        height: 2rem;
+        object-fit: cover;
+        border-radius: 2px;
+      }
+
       ol li .label {
         font-size: 1.15em;
       }
@@ -201,14 +216,23 @@ export default class CupViewAdminAwards extends LitElement {
       unwrap(client.listCategories({ signal })),
     ]);
   });
+  photosPoll = new PollController(this, 10_000, (signal) =>
+    kuerfotoStore.load(signal),
+  );
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());
+
+  constructor() {
+    super();
+    watchKuerfotos(this);
+  }
 
   override connectedCallback() {
     super.connectedCallback?.();
     this.remote.open();
     // The poll's first run is only after its interval.
     void this.actsPoll.runNow();
+    void this.photosPoll.runNow();
   }
 
   override disconnectedCallback() {
@@ -393,6 +417,7 @@ export default class CupViewAdminAwards extends LitElement {
                     play_arrow
                   </button>
                   <span class="label">${entry.label}</span>
+                  ${this.renderPhotos(entry.act_id)}
                   ${songDurationChip(
                     this.acts.find((a) => a.id === entry.act_id) ?? {},
                     this.categories,
@@ -437,6 +462,29 @@ export default class CupViewAdminAwards extends LitElement {
             >`
       }
     </section>`;
+  }
+
+  /** Which entries have Kürfotos: the first ones and how many. */
+  private renderPhotos(actId: string) {
+    const photos = kuerfotoStore
+      .of(actId)
+      .filter((photo) => photo.status === "available");
+    if (!photos.length) {
+      return nothing;
+    }
+    const label = photos.length === 1 ? "1 Foto" : `${photos.length} Fotos`;
+    return html`<span class="photos" title="Kürfotos"
+      >${repeat(
+        photos.slice(0, 3),
+        (photo) => photo.id,
+        (photo) =>
+          html`<img
+            src=${thumbnailUrl(photo.image_url)}
+            loading="lazy"
+            alt=""
+          />`,
+      )}<span class="chip info">${label}</span></span
+    >`;
   }
 
   /** What plays now: on the active player, or in this browser. */

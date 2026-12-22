@@ -67,12 +67,12 @@ import { formatClock } from "../../waveform";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-timeplan.js";
+import "../elements/cup-photo-preview.js";
 
 type Act = schemas.Act;
 type Category = schemas.Category;
 type Playback = schemas.Playback;
 type TimeplanSlot = schemas.TimeplanSlot;
-type PhotosOverview = schemas.PhotosOverview;
 
 /** Lets a reload after a command release the buttons after this long. */
 const RELOAD_TIMEOUT_MS = 5000;
@@ -212,35 +212,6 @@ export default class CupViewAdminMusicControl extends LitElement {
         flex: 1 1 auto;
         min-height: 0;
         overflow: auto;
-      }
-
-      /*
-       * The photo the info board shows after the act: below the act, filling
-       * the space down to "Als Nächstes".
-       */
-      .photo-preview {
-        flex: 1 1 auto;
-        min-height: 10rem;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        margin: 0;
-      }
-
-      .photo-preview figcaption {
-        font-weight: 650;
-      }
-
-      .photo-preview img {
-        flex: 1 1 auto;
-        min-height: 0;
-        width: 100%;
-        object-fit: contain;
-        object-position: left center;
-      }
-
-      .photo-preview .row {
-        flex: none;
       }
 
       /* ---------- Main ---------- */
@@ -644,8 +615,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   @state() private localOverride = false;
   /** The volume slider's value while it is dragged and not yet confirmed. */
   @state() private volumeDraft?: number;
-  /** The info board's photos (`[competition.photos]`). */
-  @state() private photos?: PhotosOverview;
 
   @queryAll("audio") private audios!: NodeListOf<HTMLAudioElement>;
 
@@ -678,9 +647,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   private timeplanSeq = 0;
 
   poll = new PollController(this, 3000, (signal) => this.load(signal));
-  photosPoll = new PollController(this, 15_000, (signal) =>
-    this.loadPhotos(signal),
-  );
   // Ticks the phase timer.
   clock = new PollController(this, 1000, () => {
     this.now = Date.now();
@@ -708,7 +674,6 @@ export default class CupViewAdminMusicControl extends LitElement {
     super.connectedCallback?.();
     window.addEventListener("beforeunload", this.onBeforeUnload);
     this.load();
-    void this.photosPoll.runNow();
     if (can(this.user, "control_music")) {
       this.remote.open();
     }
@@ -957,85 +922,6 @@ export default class CupViewAdminMusicControl extends LitElement {
           duration: null,
         };
     this.remote.send({ type: "local_playback", ...playback });
-  }
-
-  private async loadPhotos(signal: AbortSignal) {
-    this.photos = await unwrap(client.getPhotos({ signal }));
-  }
-
-  /**
-   * The newest photo, which the info board shows after the act, with a hint
-   * if it was taken before the act started.
-   */
-  private renderPhotoPreview(live: Live) {
-    const photos = this.photos;
-    if (!photos?.configured) {
-      return nothing;
-    }
-    const newest = photos.newest;
-    const minutes = newest
-      ? Math.floor((this.now - Date.parse(newest.modified)) / 60_000)
-      : 0;
-    const actStart = live.act?.started_at;
-    const older =
-      newest && actStart && Date.parse(newest.modified) < Date.parse(actStart);
-    return html`<figure class="photo-preview">
-      <figcaption>
-        ${live.phase === "judging" ? "Jetzt" : "Nach der Kür"} auf dem
-        Info-Board
-      </figcaption>
-      ${
-        newest
-          ? html`<img src=${newest.url} alt="Neuestes Foto" />
-            <div class="row small">
-              <span
-                >${formatTime(newest.modified)}
-                <span class="muted"
-                  >(${minutes < 1 ? "gerade eben" : `vor ${minutes} min`})</span
-                ></span
-              >
-              <button
-                class="btn small"
-                data-id=${newest.id}
-                title="Das Info-Board zeigt dann das nächstneuere Foto"
-                @click=${this.hidePhoto}
-              >
-                Nicht zeigen
-              </button>
-            </div>`
-          : html`<span class="muted small">Noch keine Fotos.</span>`
-      }
-      ${
-        older
-          ? html`<span class="text-warn small">Noch kein Foto von dieser Kür</span>`
-          : nothing
-      }
-      ${
-        photos.error
-          ? html`<span class="text-bad small" title=${photos.error}
-              >Fotos nicht erreichbar</span
-            >`
-          : nothing
-      }
-    </figure>`;
-  }
-
-  /** Hides the newest photo from the info board. */
-  private async hidePhoto(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset.id;
-    if (!id) {
-      return;
-    }
-    try {
-      await unwrap(
-        client.setPhotoHidden({
-          body: { id, hidden: true },
-        }),
-      );
-      await this.photosPoll.runNow();
-    } catch (error) {
-      this.commandError = `Foto nicht ausgeblendet: ${errorMessage(error)}`;
-    }
   }
 
   /**
@@ -1463,7 +1349,10 @@ export default class CupViewAdminMusicControl extends LitElement {
           ? html`<p class="description">${act.description}</p>`
           : nothing
       }
-      ${this.renderPhotoPreview(live)}`;
+      <cup-photo-preview
+        .live=${live}
+        .now=${this.now}
+      ></cup-photo-preview>`;
   }
 
   /**
@@ -1485,7 +1374,10 @@ export default class CupViewAdminMusicControl extends LitElement {
               >`
         }
       </div>
-      ${this.renderPhotoPreview(live)}`;
+      <cup-photo-preview
+        .live=${live}
+        .now=${this.now}
+      ></cup-photo-preview>`;
   }
 
   /** The next start is a final's reserved slot. */

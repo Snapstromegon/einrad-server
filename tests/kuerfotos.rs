@@ -361,6 +361,17 @@ async fn a_pasted_url_is_fetched_and_kept_in_two_copies() {
     assert_eq!(dimensions(&resized), (1920, 1280));
 
     assert_eq!(setup.list(setup.act).await.len(), 1);
+
+    let url = kuerfoto["image_url"].as_str().unwrap();
+    let small = setup
+        .app
+        .get_raw(
+            &format!("{url}&thumbnail=true"),
+            &[(header::COOKIE, &setup.admin)],
+        )
+        .await;
+    assert_eq!(small.status, StatusCode::OK);
+    assert_eq!(dimensions(&small.bytes), (400, 267));
 }
 
 #[tokio::test]

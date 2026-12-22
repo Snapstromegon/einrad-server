@@ -21,7 +21,7 @@ pub struct PhotosOverview {
     pub newest: Option<PhotoInfo>,
     /// How many recent photos breaks choose from.
     pub recent: usize,
-    /// Music control only: why the source couldn't be listed last time.
+    /// For who manages act photos: why the source couldn't be listed last time.
     pub error: Option<String>,
 }
 
@@ -40,12 +40,12 @@ pub struct PhotosOverview {
 pub async fn get_photos(
     _: InfoBoardViewer,
     Extension(photos): Extension<Arc<Photos>>,
-    music: Option<Granted<permit::ControlMusic>>,
+    manager: Option<Granted<permit::ManageActPhotos>>,
 ) -> Json<PhotosOverview> {
     Json(PhotosOverview {
         configured: photos.configured(),
         newest: photos.newest(),
         recent: photos.recent().len(),
-        error: photos.error().filter(|_| music.is_some()),
+        error: photos.error().filter(|_| manager.is_some()),
     })
 }
