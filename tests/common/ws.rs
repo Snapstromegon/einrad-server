@@ -86,6 +86,13 @@ impl Ws {
         }
     }
 
+    /// The next message, for what takes longer than [`TIMEOUT`].
+    pub async fn next_within(&mut self, limit: Duration) -> Value {
+        timeout(limit, self.next_message())
+            .await
+            .unwrap_or_else(|_| panic!("no message within {limit:?}"))
+    }
+
     /// The next message; fails after [`TIMEOUT`].
     pub async fn next(&mut self) -> Value {
         timeout(TIMEOUT, self.next_message())

@@ -1,0 +1,17 @@
+# Managed by Ansible (deploy/tasks/nats.yml), changes here are overwritten.
+# Core NATS only (ADR 0038). The login is in nats.env; a further deployment on
+# this server needs its own user, limited to its own prefix.
+listen: "0.0.0.0:4222"
+max_payload: 4KB
+authorization {
+  users = [
+    {
+      user: $NATS_USER
+      password: $NATS_PASSWORD
+      permissions: {
+        publish: "{{ nats_subject_prefix }}.>"
+        subscribe: "{{ nats_subject_prefix }}.>"
+      }
+    }
+  ]
+}

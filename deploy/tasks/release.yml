@@ -120,6 +120,7 @@
     cup_restart: >-
       {{ new_binary is changed or config_files is changed
          or (secrets_env | default({})) is changed
+         or (nats_env | default({})) is changed
          or systemd_unit is changed or supervisord_ini is changed }}
 
 - name: Start the service

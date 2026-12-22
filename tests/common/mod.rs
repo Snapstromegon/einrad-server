@@ -234,6 +234,12 @@ impl TestApp {
             .unwrap_or_else(|e| panic!("no final {name}: {e}"))
     }
 
+    /// Another server on the same database, with a live bus of its own.
+    pub async fn second_instance(&self) -> Self {
+        let downloads = VideoDownloads::new(DownloadSettings::default());
+        Self::build_with(self.db.clone(), None, None, None, None, "", downloads).await
+    }
+
     /// App without a mail server; sending a mail makes the request fail.
     pub async fn new(db: SqlitePool) -> Self {
         Self::with_status(db, open_registration()).await

@@ -2,14 +2,15 @@
 //! commit, the websocket gateway ([`ws`]) forwards it to whoever may see it.
 //!
 //! At most once, nothing is stored: the database is the truth and clients
-//! refetch. Events are serializable and their topics dot-separated subjects,
-//! so a broker can carry them.
+//! refetch. Events stay inside the process unless [`nats`] carries them to
+//! the other servers.
 
+pub mod nats;
 pub mod ws;
 
 use std::{fmt, str::FromStr};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::broadcast;
 
 use crate::ids::UserId;
@@ -19,8 +20,8 @@ pub const CAPACITY: usize = 64;
 
 /// Something a client can subscribe to; who may see it is decided in
 /// [`ws`]. As text: `timeplan`, `startlist`, `user.<id>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(into = "String", try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(into = "String")]
 pub enum Topic {
     Timeplan,
     Startlist,
@@ -58,21 +59,13 @@ impl FromStr for Topic {
     }
 }
 
-impl TryFrom<String> for Topic {
-    type Error = UnknownTopic;
-
-    fn try_from(s: String) -> Result<Self, Self::Error> {
-        s.parse()
-    }
-}
-
 impl From<Topic> for String {
     fn from(topic: Topic) -> Self {
         topic.to_string()
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// What the topic stands for changed; no data, the client refetches.
     Changed(Topic),
@@ -88,11 +81,20 @@ impl From<Topic> for Event {
 }
 
 #[derive(Debug, Clone)]
-pub struct LiveBus(broadcast::Sender<Event>);
+pub struct LiveBus {
+    /// What this server's sockets get.
+    local: broadcast::Sender<Event>,
+    /// What was published here, for [`nats`] to carry away. Apart from
+    /// `local`, so that what comes from the broker isn't sent back.
+    outgoing: broadcast::Sender<Event>,
+}
 
 impl Default for LiveBus {
     fn default() -> Self {
-        Self(broadcast::Sender::new(CAPACITY))
+        Self {
+            local: broadcast::Sender::new(CAPACITY),
+            outgoing: broadcast::Sender::new(CAPACITY),
+        }
     }
 }
 
@@ -100,13 +102,21 @@ impl LiveBus {
     /// Call it right after the commit, with nothing that can fail or wait in
     /// between, or the event gets lost.
     pub fn publish(&self, event: impl Into<Event>) {
+        let event = event.into();
+        self.deliver(event);
+        // Nobody listening is fine: no broker is configured.
+        let _ = self.outgoing.send(event);
+    }
+
+    /// To this server's sockets only.
+    fn deliver(&self, event: Event) {
         // Nobody listening is fine.
-        let _ = self.0.send(event.into());
+        let _ = self.local.send(event);
     }
 
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.0.subscribe()
+        self.local.subscribe()
     }
 }
 

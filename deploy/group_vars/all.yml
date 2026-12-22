@@ -39,6 +39,13 @@ cup_competition_src: ""
 # instances (preview) use it; production creates its secrets in first-run setup.
 cup_generate_secrets: false
 
+# The NATS server that carries live events between servers (ADR 0038,
+# tasks/nats.yml). Only preview.yml sets it up; one server needs none.
+nats_enabled: false
+nats_port: 4222
+# Deployments that share a NATS server need different ones.
+nats_subject_prefix: "{{ cup_environment }}"
+
 # Environment of the service, overriding .env and config.toml. DATABASE_URL
 # keeps the database at cup_database, where the backups look for it, and
 # mode=rwc lets the server create it on the first start. Groups add to

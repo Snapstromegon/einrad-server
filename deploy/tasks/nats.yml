@@ -1,0 +1,57 @@
+# Runs NATS in Docker (needs community.docker): the image of the FROM line in
+# deploy/nats/Dockerfile (by digest: the module can't take tag and digest
+# together), on 127.0.0.1:<nats_port> only. The login is
+# generated once on the server into nats.env in cup_dir, which the container
+# and the service load; the values never pass through Ansible. Imported by
+# preview.yml with nats_enabled, after tasks/secrets.yml (creates cup_dir)
+# and before tasks/release.yml.
+- name: Install Docker
+  ansible.builtin.import_tasks: docker.yml
+
+- name: Generate nats.env
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      umask 077
+      password=$(openssl rand -hex 32)
+      # NATS reads variables as config values: it must start with a letter.
+      printf 'NATS_USER=cup\nNATS_PASSWORD=p%s\n' "$password" > nats.env.new
+      mv nats.env.new nats.env
+    chdir: "{{ ansible_facts.user_dir }}/{{ cup_dir }}"
+    creates: nats.env
+  register: nats_env
+
+- name: Upload nats.conf
+  ansible.builtin.template:
+    src: nats.conf.j2
+    dest: "{{ ansible_facts.user_dir }}/{{ cup_dir }}/nats.conf"
+    mode: "0644"
+  register: nats_conf
+
+- name: Read NATS's image
+  ansible.builtin.set_fact:
+    nats_image: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/nats/Dockerfile')
+         | regex_search('(?m)^FROM\s+(\S+)', '\1') | first
+         | regex_replace(':[^:@/]+@', '@') }}
+
+- name: Run NATS
+  become: true
+  community.docker.docker_container:
+    name: nats
+    image: "{{ nats_image }}"
+    restart_policy: unless-stopped
+    published_ports:
+      - 127.0.0.1:{{ nats_port }}:4222
+    volumes:
+      - "{{ ansible_facts.user_dir }}/{{ cup_dir }}/nats.conf:/etc/nats/nats-server.conf:ro"
+    env_file: "{{ ansible_facts.user_dir }}/{{ cup_dir }}/nats.env"
+    memory: 128m
+    # It reads nats.conf only when it starts.
+    restart: "{{ nats_conf is changed }}"
+
+- name: Wait for NATS
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ nats_port }}"
+    timeout: 60

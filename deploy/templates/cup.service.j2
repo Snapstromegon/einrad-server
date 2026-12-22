@@ -13,6 +13,11 @@ ExecStart={{ app_dir }}/bin/einrad-server
 {% if cup_generate_secrets %}
 EnvironmentFile={{ app_dir }}/secrets.env
 {% endif %}
+{% if nats_enabled | bool %}
+EnvironmentFile={{ app_dir }}/nats.env
+Environment="NATS_URL=nats://127.0.0.1:{{ nats_port }}"
+Environment="NATS_SUBJECT_PREFIX={{ nats_subject_prefix }}"
+{% endif %}
 {% for name, value in cup_service_env.items() %}
 Environment="{{ name }}={{ value }}"
 {% endfor %}

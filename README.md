@@ -150,6 +150,13 @@ used. The first-run setup generates one if there is none. `reload_db_token`
 path of `reload_db` and `GET /metrics` are off (a logged-in Systemadmin can still
 reload).
 
+One server needs no message broker. Several servers on one database share their
+live events over NATS (core NATS, ADR 0038) with `NATS_URL`, `NATS_USER` and
+`NATS_PASSWORD` (or `[nats]`); deployments that share a NATS server need their
+own `NATS_SUBJECT_PREFIX`. `nats_enabled: true` in
+`deploy/group_vars/preview.yml` sets one up next to the staging instance;
+production has none.
+
 The competition comes from a separate competition file, read from
 `--competition` / `COMPETITION`, or from `./competition.toml` if it exists. See
 [`competition.example.toml`](competition.example.toml). A config file that
