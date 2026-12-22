@@ -86,7 +86,7 @@ pub async fn save_double_jury(
         .flatten()
         .any(|offset| offset < 0)
     {
-        return Err(bad("Der Seat-Versatz darf nicht negativ sein."));
+        return Err(bad("Der Platzversatz darf nicht negativ sein."));
     }
     let db = db.get().await.clone();
     // The days come from the predicted timeplan, which reads the pool: before

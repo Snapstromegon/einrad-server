@@ -484,6 +484,30 @@ async fn refusals_name_the_displayed_seat() {
     refused(&response, StatusCode::CONFLICT, "Platz T6");
 }
 
+#[tokio::test]
+async fn reserve_seats_take_no_offset_but_count_as_the_judges_seat() {
+    let s = setup().await;
+    let [a, b, _] = &s.split;
+    link(&s, &[a, b]).await;
+    let max = judge(&s, "Max", "Müller").await;
+    let body = json!({ "judge_id": max, "session_id": b, "task": "technical", "reserve": true });
+    ok(&s.app, &s.admin, "assign_judge", body).await;
+    assert_eq!(assignment(&s, &max, b).await["seat_label"], "Ersatz T1");
+    refused(
+        &assign(&s, &max, a, "technical").await,
+        StatusCode::CONFLICT,
+        ONE_SESSION,
+    );
+    // More reserves than the offset leaves room for are no overlap.
+    ok(
+        &s.app,
+        &s.admin,
+        "edit_jury_session",
+        json!({ "id": a, "reserve_technical": 9 }),
+    )
+    .await;
+}
+
 /// JE EW's sessions merged so that `keep` sessions remain (the first ones).
 async fn merge(s: &Setup, keep: usize, kept_assignments: Value) -> TestResponse {
     let mut categories = vec![];

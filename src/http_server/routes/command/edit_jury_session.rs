@@ -37,7 +37,8 @@ pub struct EditJurySessionBody {
 
 /// Override the judges a Durchgang (jury session) needs and the reserves it
 /// plans per task; `null` or absent follows the jury unit's counts. Lowering
-/// a count below an occupied seat is refused (409). Jury lead.
+/// a count below an occupied seat, or a count that makes two Durchgänge of a
+/// Double jury share a seat number, is refused (409). Jury lead.
 #[utoipa::path(
     post,
     tags=["command", "jury"],

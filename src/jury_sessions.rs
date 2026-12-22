@@ -1460,7 +1460,7 @@ pub async fn ensure_seats_fit(
 /// Two sessions of a Double jury would share a seat number of the task.
 pub fn overlap_refusal(task: JudgeTask) -> HttpError {
     HttpError::Conflict(format!(
-        "In der Doppeljury würden sich die Plätze für {} überschneiden. Erst den Seat-Versatz der Doppeljury anpassen.",
+        "In der Doppeljury würden sich die Plätze für {} überschneiden. Erst den Platzversatz der Doppeljury anpassen.",
         task_name(task)
     ))
 }
@@ -1576,13 +1576,13 @@ pub async fn substitute_reserve(
         seat
     )
     .fetch_optional(&mut *conn)
-    .await?
-    .ok_or_else(|| {
-        refuse(&format!(
+    .await?;
+    let Some(absent) = absent else {
+        return Err(refuse(&format!(
             "Auf Platz {} sitzt niemand, der fehlen könnte.",
-            seat_label(task, seat)
-        ))
-    })?;
+            shown_seat_name(conn, session, task, seat, false).await?
+        )));
+    };
     let reserve = sqlx::query!(
         r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId"
         FROM jury_assignments
