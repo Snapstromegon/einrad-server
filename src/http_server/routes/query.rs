@@ -9,6 +9,7 @@ mod get_club_mail_options;
 mod get_competition_images;
 mod get_competition_settings;
 mod get_federation_representatives;
+mod get_kuerfoto_image;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
@@ -45,6 +46,7 @@ mod list_heats;
 mod list_judges;
 mod list_jury_plan;
 mod list_jury_units;
+mod list_kuerfotos;
 mod list_missing_songs;
 mod list_pair_requests;
 mod list_riders;
@@ -58,6 +60,8 @@ mod whoami;
 
 pub fn get_query_router() -> OpenApiRouter {
     OpenApiRouter::new()
+        .routes(routes!(get_kuerfoto_image::get_kuerfoto_image))
+        .routes(routes!(list_kuerfotos::list_kuerfotos))
         .routes(routes!(get_act::get_act))
         .routes(routes!(get_song::get_song))
         .routes(routes!(get_act_song_download::get_act_song_download))

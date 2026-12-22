@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "56a5ffec6379ae8d85f48651ad76b8b7eab97896a52e3f75c5ef6fd43daf4bf5",
+      "hash": "63419203712c5b87eb42b2f896f58d8c427849d86417f85910588bc530737dc5",
       "sources": [
         "../openapi.json"
       ]
@@ -273,6 +273,10 @@
       "source": "7676ef33bfc3a54416cff1d77e29b8fed276db4aacdd6d9c51aeeac77ae7d345",
       "output": "e07ce3f5c372ed2756ab44e845888c7de43b4f6fb148577ea4cee72d7c072a30"
     },
+    "src/ts/gen/clients/getKuerfotoImage.ts": {
+      "source": "7f22352df3f1726fd00096141f1ab476a9377d2ece64db5b5ad9f675c621439b",
+      "output": "3853fd0aa812f943bd167d4347d2760e8f31f4c3ef6dfb8c0e98eb9caad3abc3"
+    },
     "src/ts/gen/clients/getPhotos.ts": {
       "source": "e52efd0160cef51fc311cf6c8fe20a5dc1fc6d981de6ead2c1ac6aec77cef69c",
       "output": "f7784ebcb973f639997a90cc5a4f81b84fad4bf8f715768ccb35c22655a0c471"
@@ -334,8 +338,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "2fa3258c55d9f23a79ddd67d5f897aeb2bbddfa891271b6710acbe919b09efd0",
-      "output": "16ccbef99a3bf8cfc2ba3e2017e95f7516bbf5766afefdd4278c44ae62044254"
+      "source": "1ab4960eee60ccc5be252923aa9c428a4cb64d4ba05de4a0aa5a693f649c7838",
+      "output": "77e45a2e121151b27a50dc702c44d6a0f03cef170903fc2e490dabe2e5e07959"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -344,6 +348,14 @@
     "src/ts/gen/clients/leavePair.ts": {
       "source": "149cb630827942677bdab504736cc1080005199fca5bce037df80ab3ed4d6c98",
       "output": "7bd815957e81fd81cc973825e21f7502a90b008b6165f4de950b44072894d1a9"
+    },
+    "src/ts/gen/clients/linkKuerfotoFromSource.ts": {
+      "source": "ba75510f816150197872b9c5e3dd96c73175a12df1d2ae8fd898b86610e197e8",
+      "output": "8a6c4c689399483fc0410f86aa0969597904065b98145ea2be8a038b59a51452"
+    },
+    "src/ts/gen/clients/linkKuerfotoUrl.ts": {
+      "source": "3bc6eb0cd6c216cc5aaa41a82bfa874ac472dec4733e2752d8b9b6ae0c328f40",
+      "output": "b7a412032d7dbcf6c3ea725768bba7222a8a2622d4becc67983018d441e7e992"
     },
     "src/ts/gen/clients/linkPair.ts": {
       "source": "e851625c78853b579e1ffd631252eb6a5d9546ee182dea1f0b8d4f19c2f89fb2",
@@ -436,6 +448,10 @@
     "src/ts/gen/clients/listJuryUnits.ts": {
       "source": "f50e07a24005436ac608596d758875e4e3485ce7f42d93da337b3d5e45a32d60",
       "output": "6fed269e5eff9935404fcbdd76394a9d36ac7f04da8298f17dded9a2455056f0"
+    },
+    "src/ts/gen/clients/listKuerfotos.ts": {
+      "source": "6fde18304b0f0e21fd5c8495faa11b61d9f300838c59c361b04ada8f71b2f013",
+      "output": "c8652f19e64e27e1f818ca013a4a30c6195d9407573ce730abd73b1d1d6cc18a"
     },
     "src/ts/gen/clients/listMissingSongs.ts": {
       "source": "382afd3553c493084c6f929077aba8ad0dca28bbd44ec6c7062fa7fa5ae35113",
@@ -596,6 +612,10 @@
     "src/ts/gen/clients/restoreDbBackup.ts": {
       "source": "7769382cb888f92009aa9c7043ed7a56aec340d8c9932bcdbbeca8477cc0a06a",
       "output": "32be618fdd420a124bb9c19ac7d42f370dd602137f1e0b3e1756193f7ab7e54a"
+    },
+    "src/ts/gen/clients/retryKuerfoto.ts": {
+      "source": "67efde2bb404ac4e3e171560fb618a48ad9bf13546c66f91000faa09a625dd17",
+      "output": "ce3b30a6c72cf8699af1d05d5a042adc336f2468a223f095b1e9fd17312ffa45"
     },
     "src/ts/gen/clients/retryVideoDownload.ts": {
       "source": "5c78af9111508f6876a299ad76a55a05045f8b118dbd00d8bfbfae0c44ae02cd",
@@ -789,6 +809,10 @@
       "source": "ec7161d235ff12775901abd261230ac7697c1c9a30112b9224466e0d7ebb92d9",
       "output": "dcec07a839319183b56c081935ee2e4893111c411f0c2e99c513209f5952c155"
     },
+    "src/ts/gen/clients/unlinkKuerfoto.ts": {
+      "source": "b403bc5668790b8fc7411c7ed98d986ab24e2cfc71799c3d01f115c215b6ec5f",
+      "output": "f06b7f7b8cf63d520034cb437ae2227870bc1b2d6a930726c55066a3f6ae42bc"
+    },
     "src/ts/gen/clients/updateSponsor.ts": {
       "source": "3911d5173521fe4ebf2d3dd1d4a559e144b5a1351e96f80ed3b210377ddb9216",
       "output": "db153404eb2393968cd522eaa545f910fa182a9f1803bd3b9f1522f29d0475f3"
@@ -806,12 +830,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "5f88011eb3b4d29d8fc5dbcc57a49ec7b123dba1608e08970ac7b62a7ed15423",
-      "output": "aa1d0a620a56c5f81cc5b854784ed5c26e4f27e55088f91b3ad517c93442a7e7"
+      "source": "81719de1dd6b3ad38bd6398779bd2e64db1368aea828eac82e2196ad2e5cb82b",
+      "output": "25728c1e2230401e832a1580929f19444f967d69fa7ebab148c35c8daac02cc7"
     },
     "src/ts/gen/types.ts": {
-      "source": "d4e9e27b1bfade5f8f94996d37bea38362c1d6f8051f8353a61f0eeca260297b",
-      "output": "98d1abf7c548330ba23eb5e4125154cfc8197741949196739fb3314f8396259f"
+      "source": "86f1c0dafae4d68e477c848ad8234a4de6b319db6bf6aa925df8b7e407f08c57",
+      "output": "6838d5b0a41264d42d63b5826514b5f96570fccd7eb2b2a4ac072e2cef2d43ed"
     }
   }
 }

@@ -283,6 +283,14 @@ in `data_path/video_downloads` and are served only to the Musiksteuerung and
 admins. The server fetches only public internet addresses (loopback, private,
 link-local and metadata addresses are refused). See ADR 0035.
 
+## Kürfotos
+
+Photos linked to acts are kept on the server, the originals in
+`data_path/photos/original` (`photos/resized` is rebuilt from them). Database
+backups hold only the rows: **back up `photos/original` yourself.** After a
+restore, a Kürfoto whose file is gone shows as "nicht erreichbar" and can be
+fetched again.
+
 ## Metrics
 
 With `METRICS_TOKEN` (or `[server] metrics_token`) set, `GET /metrics` serves
