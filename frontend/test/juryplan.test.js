@@ -383,3 +383,52 @@ describe("admin jury plan as print sections", () => {
     );
   });
 });
+
+describe("double jury in the published plan", () => {
+  const session = (session_id, unit_name, double_jury) => ({
+    unit_id: `u-${session_id}`,
+    session_id,
+    unit_name,
+    session_label: "",
+    needed_technical: 2,
+    needed_performance: 0,
+    needed_dismounts: 0,
+    double_jury,
+  });
+  const link = (position, offset_technical) => ({
+    id: "link",
+    position,
+    offset_technical,
+    offset_performance: 0,
+    offset_dismounts: 0,
+  });
+  const sessions = [
+    session("a", "E EW", link(1, 0)),
+    { ...session("b", "JE EW", link(2, 5)), session_label: "EWU11" },
+    session("c", "P EW", null),
+  ];
+  const sections = publicJuryPlanSections([], sessions);
+  const of = (name) => sections.find((section) => section.name === name);
+
+  test("continues the free seats and names the other sessions", () => {
+    assert.deepEqual(
+      of("JE EW").tasks[0].seats.map((seat) => seat.label),
+      ["T6", "T7"],
+    );
+    assert.deepEqual(of("E EW").doubleJury, ["EWU11"]);
+    assert.deepEqual(of("JE EW").doubleJury, ["E EW"]);
+    const blocks = publicJuryPlanMatrix(sections)[0].blocks;
+    assert.deepEqual(
+      blocks.find((block) => block.name === "JE EW").doubleJury,
+      ["E EW"],
+    );
+  });
+
+  test("leaves a session outside a link as before", () => {
+    assert.equal(of("P EW").doubleJury, undefined);
+    assert.deepEqual(
+      of("P EW").tasks[0].seats.map((seat) => seat.label),
+      ["T1", "T2"],
+    );
+  });
+});
