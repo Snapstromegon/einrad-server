@@ -1,5 +1,11 @@
 import { css, html, LitElement, type PropertyValues } from "lit";
-import { customElement, property, query, queryAll, state } from "lit/decorators.js";
+import {
+  customElement,
+  property,
+  query,
+  queryAll,
+  state,
+} from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { videoMediaUrl } from "../../utils";
 import { type HallPlayback, needsSeek, videoTarget } from "../../video-sync";
@@ -49,9 +55,17 @@ export default class CupHallVideo extends LitElement {
   @queryAll("video:not(.active)") private idle!: NodeListOf<HTMLVideoElement>;
 
   override updated(changed: PropertyValues<this>) {
-    if (changed.has("playback")) {
-      this.sync();
+    if (!changed.has("playback")) {
+      return;
     }
+    // A new start gets another try, e.g. after a network glitch.
+    if (changed.get("playback")?.act_id !== this.playback?.act_id) {
+      this.failed = undefined;
+      if (this.active?.error) {
+        this.active.load();
+      }
+    }
+    this.sync();
   }
 
   /** Follows the music control: position, play and pause. */

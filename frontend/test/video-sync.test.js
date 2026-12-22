@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
-import { needsSeek, videoTarget } from "../src/ts/video-sync.ts";
+import { needsSeek, nextVideoAct, videoTarget } from "../src/ts/video-sync.ts";
 
 const playback = { act_id: "a", position: 10, playing: true, receivedAt: 1000 };
 
@@ -17,5 +17,25 @@ describe("hall video sync", () => {
     assert.equal(needsSeek(11, 12), false);
     assert.equal(needsSeek(10.9, 12), true);
     assert.equal(needsSeek(13.1, 12), true);
+  });
+
+  test("loads the next video that can play ahead", () => {
+    const act = (id, changes) => ({
+      id,
+      act_format: "video",
+      has_video: true,
+      status: "Planned",
+      ...changes,
+    });
+    const acts = [
+      act("ended", { status: "Ended" }),
+      act("playing", { status: "Started" }),
+      act("live", { act_format: "live" }),
+      act("no-copy", { has_video: false }),
+      act("next"),
+    ];
+    assert.equal(nextVideoAct(acts, "playing").id, "next");
+    // Before the start, the running act's own.
+    assert.equal(nextVideoAct(acts).id, "playing");
   });
 });

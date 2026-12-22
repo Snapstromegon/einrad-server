@@ -16,3 +16,23 @@ export const videoTarget = (playback: HallPlayback, now: number) =>
 
 export const needsSeek = (current: number, target: number) =>
   Math.abs(current - target) > MAX_DRIFT;
+
+/** The act whose video the board loads ahead: the next one not yet playing. */
+export const nextVideoAct = <
+  T extends {
+    id: string;
+    act_format: string;
+    has_video: boolean;
+    status: string;
+  },
+>(
+  acts: T[],
+  playing?: string,
+) =>
+  acts.find(
+    (act) =>
+      act.id !== playing &&
+      act.act_format === "video" &&
+      act.has_video &&
+      act.status !== "Ended",
+  );

@@ -12,7 +12,7 @@ import "../elements/cup-countdown.js";
 import "../elements/cup-fotobox.js";
 import "../elements/cup-qr.js";
 import "../elements/cup-hall-video.js";
-import type { HallPlayback } from "../../video-sync";
+import { type HallPlayback, nextVideoAct } from "../../video-sync";
 import {
   type SystemStatus,
   systemStatusContext,
@@ -696,13 +696,7 @@ export default class CupViewInfoBoard extends LitElement {
     const acts = (timeplan?.items ?? []).flatMap(blockPlayedActs);
     const playing = this.videoPlayback?.act_id;
     const act = acts.find((a) => a.id === playing);
-    const next = acts.find(
-      (a) =>
-        a.id !== playing &&
-        a.act_format === "video" &&
-        a.has_video &&
-        a.status !== "Ended",
-    );
+    const next = nextVideoAct(acts, playing);
     return html`<cup-hall-video
       .playback=${this.videoPlayback}
       .preload=${next?.id}

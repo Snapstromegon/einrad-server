@@ -1009,7 +1009,9 @@ export default class CupTimeplan extends LitElement {
       return this.renderSong(start, act);
     }
     const format = start.act_format === "video" ? "live" : "video";
-    const label = `Auf ${format === "video" ? "Video" : "Live"} umstellen`;
+    const action = `auf ${format === "video" ? "Video" : "Live"} umstellen`;
+    const [, , state] = this.songState(start, act);
+    const label = `${state} – ${action}`;
     return html`<button
       class="rerun"
       title=${label}
@@ -1018,7 +1020,7 @@ export default class CupTimeplan extends LitElement {
       data-format=${format}
       @click=${this.onFormat}
     >
-      ${this.renderSong(start, act)}
+      ${this.renderSong(start, act, true)}
     </button>`;
   }
 
@@ -1027,7 +1029,8 @@ export default class CupTimeplan extends LitElement {
     this.dispatchEvent(new CustomEvent("format", { detail: { id, format } }));
   }
 
-  private renderSong(start: TimeplanAct, act: Act) {
+  /** Tone, icon and label of an act's music or video. */
+  private songState(start: TimeplanAct, act: Act) {
     const problem = songProblem(act);
     const video = start.act_format === "video";
     const [tone, icon, label] = video
@@ -1045,11 +1048,18 @@ export default class CupTimeplan extends LitElement {
           : act.song_checked
             ? ["ok", "music_note", "Musik geprüft"]
             : ["warn", "music_note", "Musik nicht geprüft"];
+    return [tone, icon, label];
+  }
+
+  /** `decorative` inside a button, which names it itself. */
+  private renderSong(start: TimeplanAct, act: Act, decorative = false) {
+    const [tone, icon, label] = this.songState(start, act);
     return html`<span
       class="material-icon song ${tone}"
-      role="img"
-      title=${label}
-      aria-label=${label}
+      role=${decorative ? nothing : "img"}
+      title=${decorative ? nothing : label}
+      aria-label=${decorative ? nothing : label}
+      aria-hidden=${decorative ? "true" : nothing}
       >${icon}</span
     >`;
   }

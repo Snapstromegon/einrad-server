@@ -753,6 +753,8 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
+            act_format: ActFormat::Live,
+            has_video: false,
             stored: true,
             rerun_pending: false,
         })

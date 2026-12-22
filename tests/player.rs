@@ -2004,3 +2004,40 @@ async fn the_music_control_switches_the_act_format_and_the_timeplan_says_so() {
     let anonymous = app.get("/api/query/get_video_playback", None).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_video_act_without_a_copy_runs_but_plays_nothing() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna"]).await;
+    let anna = acts[0];
+    set_format(&app, &admin, anna, "video").await;
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+
+    let plan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+    let slot = &plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"];
+    assert_eq!(slot["status"], "Started");
+    assert_eq!(slot["has_video"], false);
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(0.0)).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    // Nothing of her old song reaches the player.
+    controller
+        .send(json!({ "type": "volume", "volume": 0.5 }))
+        .await;
+    loop {
+        let message = tonpult.next().await;
+        assert_ne!(message["type"], "cue", "{message}");
+        if message["type"] == "volume" && message["volume"] == 0.5 {
+            break;
+        }
+    }
+}
