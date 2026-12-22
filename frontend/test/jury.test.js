@@ -15,6 +15,7 @@ import {
   reserveNotes,
   rideWarningLines,
   closedReason,
+  shownUnits,
   rideReason,
   registrationNote,
   unitName,
@@ -433,6 +434,16 @@ describe("jury", () => {
     assert.equal(obligationTone(15, 28), "below");
     assert.equal(obligationTone(28, 28), "met");
     assert.equal(obligationTone(30, 28), "met");
+  });
+
+  test("shownUnits hides skipped Vorläufe unless asked for", () => {
+    const open = { id: "v", registrable: true, skipped: false };
+    const skipped = { id: "s", registrable: false, skipped: true };
+    // Only its registration is closed: it still takes place.
+    const closed = { id: "f", registrable: false, skipped: false };
+    const units = [open, skipped, closed];
+    assert.deepEqual(shownUnits(units, false), [open, closed]);
+    assert.deepEqual(shownUnits(units, true), units);
   });
 
   test("closedReason names why a unit takes no registrations", () => {

@@ -18,6 +18,7 @@ import {
   rideWarningLines,
   sessionLabel,
   sessionsOf,
+  shownUnits,
   taskLabels,
   taskNames,
   TASKS,
@@ -660,7 +661,10 @@ export class CupJurySeatTable extends LitElement {
     `,
   ];
 
+  /** All units, also the hidden ones: their Einsätze count for the judges. */
   @property({ attribute: false }) units: JuryUnit[] = [];
+  /** Also shows the units whose Vorlauf is skipped. */
+  @property({ attribute: false }) showSkipped = false;
   @property({ attribute: false }) judges: ClubJudge[] = [];
   @property({ attribute: false }) plan: JuryPlan | null = null;
   @property({ attribute: false }) rides: {
@@ -810,7 +814,10 @@ export class CupJurySeatTable extends LitElement {
   }
 
   /** Every warning of the plan once: empty seats, 15-year-olds, over max, rides. */
-  private summaryLines(conflicts: Map<string, Map<string, RideConflict>>) {
+  private summaryLines(
+    units: JuryUnit[],
+    conflicts: Map<string, Map<string, RideConflict>>,
+  ) {
     const plan = this.plan!;
     const lines: SummaryLine[] = [];
     const seen = new Set<string>();
@@ -820,7 +827,7 @@ export class CupJurySeatTable extends LitElement {
         lines.push({ text, level });
       }
     };
-    for (const unit of this.units) {
+    for (const unit of units) {
       for (const session of sessionsOf(unit)) {
         for (const text of planWarnings(
           unit,
@@ -861,16 +868,17 @@ export class CupJurySeatTable extends LitElement {
     if (!plan) {
       return nothing;
     }
-    const columns = seatColumns(this.units, plan.assignments);
-    const reserves = reserveColumns(this.units, plan.assignments);
+    const units = shownUnits(this.units, this.showSkipped);
+    const columns = seatColumns(units, plan.assignments);
+    const reserves = reserveColumns(units, plan.assignments);
     const load = assignedDeployments(this.units, plan.assignments);
     const conflicts = new Map<string, Map<string, RideConflict>>();
-    for (const unit of this.units) {
+    for (const unit of units) {
       for (const session of sessionsOf(unit)) {
         conflicts.set(session.id, this.conflictsOf(unit, session));
       }
     }
-    const lines = this.summaryLines(conflicts);
+    const lines = this.summaryLines(units, conflicts);
     const numbers = [
       ...Array.from(
         { length: columns },
@@ -883,7 +891,7 @@ export class CupJurySeatTable extends LitElement {
     ];
     const body: TemplateResult[] = [];
     let day: string | null | undefined;
-    this.units.forEach((unit, index) => {
+    units.forEach((unit, index) => {
       if (index === 0 || (unit.day ?? null) !== day) {
         day = unit.day ?? null;
         body.push(html`<h3 class="day">${formatLongDay(day)}</h3>`);

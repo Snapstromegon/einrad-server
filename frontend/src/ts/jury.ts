@@ -436,6 +436,12 @@ export const closedReason = (unit: {
       ? "Vorlauf entfällt"
       : "Anmeldung geschlossen";
 
+/** The units the Juryplan shows: a skipped Vorlauf only with `showSkipped`. */
+export const shownUnits = <U extends { skipped: boolean }>(
+  units: U[],
+  showSkipped: boolean,
+) => (showSkipped ? units : units.filter((unit) => !unit.skipped));
+
 /**
  * Why a linked judge can't register for a heat (#405): their rider rides in
  * one of its categories, as replacement or not. The server says the same.

@@ -338,7 +338,7 @@ interface AdminJudge {
 /**
  * The sections of the admin view's Juryplan (units, judges, plan), shaped like
  * the public plan so the print matrix is shared. Absent judges leave their seat
- * free, as in the public plan.
+ * free, as in the public plan. Assignments of units not in `units` are left out.
  */
 export const adminJuryPlanSections = (
   units: AdminUnit[],
@@ -364,8 +364,11 @@ export const adminJuryPlanSections = (
       reserve_dismounts: session.reserve_dismounts,
     })),
   );
+  const unitIds = new Set(units.map((unit) => unit.id));
   const entries = plan.assignments
-    .filter((assignment) => !assignment.absent)
+    .filter(
+      (assignment) => !assignment.absent && unitIds.has(assignment.unit_id),
+    )
     .map((assignment) => {
       const judge = byId.get(assignment.judge_id);
       return {
