@@ -68,8 +68,6 @@ interface EntryDraft {
   label: string;
   /** Custom entries only: "m:ss" or plain seconds. */
   duration: string;
-  /** Start blocks only: own Einfahrzeit as "m:ss"; "" for the category's. */
-  einfahrzeit: string;
   /** Custom entries only: photos next to the clock on the info board. */
   showPhotos: boolean;
   /** Custom entries only: an internal timeplan entry, for the orga team. */
@@ -96,6 +94,11 @@ interface BreakDraft {
   label: string;
   /** "m:ss" or plain seconds. */
   duration: string;
+}
+
+interface WarmupEdit {
+  entryId: number;
+  value: string;
 }
 
 /** A slot being dragged. */
@@ -389,6 +392,17 @@ export default class CupViewAdminTimeplan extends LitElement {
         background: var(--color-primary-soft);
       }
 
+      ol.slots > li.warmup {
+        grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+        background: var(--color-primary-soft);
+      }
+
+      .warmup-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.125rem;
+      }
+
       .slot-who {
         min-width: 0;
         overflow: hidden;
@@ -425,6 +439,7 @@ export default class CupViewAdminTimeplan extends LitElement {
   /** The start blocks whose slots are shown, by entry id. */
   @state() private expanded = new Set<number>();
   @state() private dragging: Dragging | null = null;
+  @state() private warmupEdit: WarmupEdit | null = null;
   /** Where a dragged slot would go: before `index` of the block. */
   @state() private dropTarget: { blockId: number; index: number } | null = null;
 
@@ -490,7 +505,11 @@ export default class CupViewAdminTimeplan extends LitElement {
   // Started/ended entries and the predicted times change during the event.
   // Not while something is edited or dragged, so nothing changes under it.
   poll = new PollController(this, 20000, () =>
-    this.busy || this.editing || this.breakDraft || this.dragging
+    this.busy ||
+    this.editing ||
+    this.warmupEdit ||
+    this.breakDraft ||
+    this.dragging
       ? undefined
       : this.data.run(),
   );
@@ -503,6 +522,8 @@ export default class CupViewAdminTimeplan extends LitElement {
   override render() {
     const data = this.current;
     const blocks = data?.entries.filter((e) => e.kind === "acts") ?? [];
+    const controlsDisabled =
+      this.busy || this.editing !== null || this.warmupEdit !== null;
     const allOpen =
       blocks.length > 0 && blocks.every((e) => this.expanded.has(e.id));
     return html`<div class="page-pad">
@@ -513,7 +534,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         <button
           class="btn small"
           title="Küren und Pausen aller Startblöcke zeigen oder verbergen"
-          ?disabled=${!blocks.length}
+          ?disabled=${!blocks.length || controlsDisabled}
           @click=${allOpen ? this.collapseAll : this.expandAll}
         >
           <span class="material-icon"
@@ -525,7 +546,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         <button
           class="btn primary small"
           title=${this.editing ? "Erst speichern oder abbrechen" : nothing}
-          ?disabled=${!data || this.busy || this.editing !== null}
+          ?disabled=${!data || controlsDisabled}
           @click=${this.onNewEntry}
         >
           <span class="material-icon">add</span> Neuer Eintrag
@@ -1017,6 +1038,7 @@ export default class CupViewAdminTimeplan extends LitElement {
               ? "Küren und Pausen verbergen"
               : "Küren und Pausen zeigen und umplanen"
         }
+        ?disabled=${this.warmupEdit !== null}
         data-id=${entry.id}
         @click=${this.onToggle}
       >
@@ -1063,7 +1085,8 @@ export default class CupViewAdminTimeplan extends LitElement {
     const duration = this.entryDuration(data, entry, prediction);
     const acts = this.actCount(data, entry);
     const empty = acts === 0;
-    const locked = this.busy || this.editing !== null;
+    const locked =
+      this.busy || this.editing !== null || this.warmupEdit !== null;
     const plannedTitle = prediction
       ? `Geplant: ${formatDateTime(prediction.planned_start)} – ${formatDateTime(prediction.planned_end)}`
       : "";
@@ -1130,7 +1153,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         </button>
         <button
           class="icon-btn"
-          title=${this.editing ? "Erst speichern oder abbrechen" : "Neuen Eintrag danach einfügen"}
+          title=${this.editing || this.warmupEdit ? "Erst speichern oder abbrechen" : "Neuen Eintrag danach einfügen"}
           aria-label="Neuen Eintrag danach einfügen"
           data-id=${entry.id}
           ?disabled=${locked}
@@ -1140,7 +1163,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         </button>
         <button
           class="icon-btn primary"
-          title=${this.editing ? "Erst speichern oder abbrechen" : "Bearbeiten"}
+          title=${this.editing || this.warmupEdit ? "Erst speichern oder abbrechen" : "Bearbeiten"}
           aria-label="Bearbeiten"
           data-id=${entry.id}
           ?disabled=${locked}
@@ -1189,7 +1212,7 @@ export default class CupViewAdminTimeplan extends LitElement {
     const final = !!block.final_name;
     const ended = item.status === "Ended";
     const locked = lockedCount(block);
-    const editable = !ended && !this.busy;
+    const editable = !ended && !this.busy && !this.editing && !this.warmupEdit;
     // A final's starts stay in it.
     const targets = final ? [] : this.moveTargets(data, entry.id);
     const draft =
@@ -1257,7 +1280,7 @@ export default class CupViewAdminTimeplan extends LitElement {
                       : "Zurück zur Startreihenfolge der Kategorie: Pausen werden gelöscht, Küren aus anderen Blöcken gehen zurück"
                   }
                   data-block=${entry.id}
-                  ?disabled=${this.busy}
+                  ?disabled=${this.busy || this.warmupEdit !== null}
                   @click=${this.onResetOrder}
                 >
                   <span class="material-icon">restart_alt</span>
@@ -1267,6 +1290,11 @@ export default class CupViewAdminTimeplan extends LitElement {
           }
         </div>
         <ol class="slots">
+          ${this.renderWarmupRow(
+            entry,
+            block,
+            !ended && !this.busy && !this.editing,
+          )}
           ${rows}
           ${
             draft && draft.id === null && draft.index >= block.slots.length
@@ -1303,6 +1331,94 @@ export default class CupViewAdminTimeplan extends LitElement {
         </ol>
       </td>
     </tr>`;
+  }
+
+  private renderWarmupRow(entry: Entry, block: ActsEntry, editable: boolean) {
+    const draft = this.warmupEdit;
+    const editing = draft?.entryId === entry.id;
+    const disabled = !editable || (!!draft && !editing);
+    return html`<li class=${classMap({ warmup: true, editing })}>
+      <span class="material-icon" aria-hidden="true">more_time</span>
+      <b class="slot-who">Einfahrzeit</b>
+      <div class="warmup-actions">
+        ${
+          editing
+            ? html`<input
+                class=${classMap({
+                  inline: true,
+                  num: true,
+                  dur: true,
+                  invalid:
+                    !!draft.value.trim() && parseDuration(draft.value) === null,
+                })}
+                type="text"
+                aria-label="Einfahrzeit"
+                title=${`Einfahrzeit des Blocks als m:ss; leer: ${
+                  entry.category_id
+                    ? "die der Kategorie"
+                    : entry.final_id
+                      ? "die des Finales"
+                      : "keine"
+                }`}
+                placeholder="m:ss"
+                .value=${draft.value}
+                ?disabled=${disabled}
+                @input=${this.onWarmupInput}
+              />`
+            : html`<span class="num">${formatDuration(block.einfahrzeit_seconds)}</span>`
+        }
+        ${
+          editing
+            ? html`<button
+                class="icon-btn ok"
+                title="Einfahrzeit speichern"
+                aria-label="Einfahrzeit speichern"
+                data-id=${entry.id}
+                ?disabled=${disabled}
+                @click=${this.onWarmupSave}
+              >
+                check
+              </button>`
+            : html`<button
+                class="icon-btn primary"
+                title="Einfahrzeit bearbeiten"
+                aria-label="Einfahrzeit bearbeiten"
+                data-id=${entry.id}
+                ?disabled=${disabled}
+                @click=${this.onWarmupEdit}
+              >
+                edit
+              </button>`
+        }
+        ${
+          editing
+            ? html`<button
+                class="icon-btn"
+                title="Einfahrzeit-Änderung verwerfen"
+                aria-label="Einfahrzeit-Änderung verwerfen"
+                ?disabled=${disabled}
+                @click=${this.onWarmupCancel}
+              >
+                close
+              </button>`
+            : nothing
+        }
+        <button
+          class="icon-btn danger"
+          title=${
+            entry.category_id || entry.final_id
+              ? "Einfahrzeit entfernen: der Block teilt sich die der Kategorie davor"
+              : "Einfahrzeit entfernen"
+          }
+          aria-label="Einfahrzeit entfernen"
+          data-id=${entry.id}
+          ?disabled=${disabled || block.einfahrzeit_seconds === 0}
+          @click=${this.onRemoveWarmup}
+        >
+          delete
+        </button>
+      </div>
+    </li>`;
   }
 
   private renderSlot(
@@ -1617,11 +1733,6 @@ export default class CupViewAdminTimeplan extends LitElement {
             })
           : null;
     const problems = this.draftProblems(editing, index);
-    const defaultWarmup = category
-      ? (data.categories.get(category)?.einfahrzeit_seconds ?? 0)
-      : finalId
-        ? (data.finals.get(finalId)?.einfahrzeit_seconds ?? 0)
-        : 0;
     return html`<tr class="editing" @keydown=${this.onEditKeydown}>
       <td class="num muted">${original ? index + 1 : "neu"}</td>
       <td>${original ? this.renderStatus(original) : nothing}</td>
@@ -1748,27 +1859,9 @@ export default class CupViewAdminTimeplan extends LitElement {
                 .value=${draft.duration}
                 @input=${this.onDraftInput}
               />`
-            : html`<input
-                class=${classMap({
-                  inline: true,
-                  num: true,
-                  dur: true,
-                  invalid: problems.einfahrzeit,
-                })}
-                type="text"
-                placeholder=${formatDuration(defaultWarmup)}
-                title=${`Einfahrzeit des Blocks als m:ss; leer: ${
-                  category
-                    ? "die der Kategorie"
-                    : finalId
-                      ? "die des Finales"
-                      : "keine"
-                } (${formatDuration(defaultWarmup)})`}
-                aria-label="Einfahrzeit"
-                data-field="einfahrzeit"
-                .value=${draft.einfahrzeit}
-                @input=${this.onDraftInput}
-              />`
+            : duration?.seconds == null
+              ? ""
+              : formatDuration(duration.seconds)
         }
       </td>
       <td class="actions">
@@ -1809,10 +1902,6 @@ export default class CupViewAdminTimeplan extends LitElement {
       earliestInvalid,
       label: (custom || draft.category === BLOCK) && !draft.label.trim(),
       duration: custom && !parseDuration(draft.duration),
-      einfahrzeit:
-        !custom &&
-        !!draft.einfahrzeit.trim() &&
-        parseDuration(draft.einfahrzeit) === null,
     };
   }
 
@@ -1848,7 +1937,6 @@ export default class CupViewAdminTimeplan extends LitElement {
         category: "",
         label: "",
         duration: "",
-        einfahrzeit: "",
         showPhotos: true,
         internal: false,
       },
@@ -1888,17 +1976,106 @@ export default class CupViewAdminTimeplan extends LitElement {
           entry.duration_seconds === undefined
             ? ""
             : formatDuration(entry.duration_seconds),
-        einfahrzeit:
-          entry.einfahrzeit_seconds === null ||
-          entry.einfahrzeit_seconds === undefined
-            ? ""
-            : formatDuration(entry.einfahrzeit_seconds),
         showPhotos: entry.show_photos,
         internal: entry.internal,
       },
       earliestChanged: false,
     };
     this.focusEditRow();
+  }
+
+  private onWarmupEdit(e: Event) {
+    const entry = this.entryById((e.currentTarget as HTMLElement).dataset.id);
+    if (
+      !entry ||
+      entry.kind !== "acts" ||
+      this.busy ||
+      this.editing !== null ||
+      this.warmupEdit !== null
+    ) {
+      return;
+    }
+    this.error = "";
+    this.warmupEdit = {
+      entryId: entry.id,
+      // Empty: the home category's or final's.
+      value:
+        entry.einfahrzeit_seconds === null ||
+        entry.einfahrzeit_seconds === undefined
+          ? ""
+          : formatDuration(entry.einfahrzeit_seconds),
+    };
+  }
+
+  private onWarmupInput(e: Event) {
+    if (!this.warmupEdit) {
+      return;
+    }
+    this.warmupEdit = {
+      ...this.warmupEdit,
+      value: (e.currentTarget as HTMLInputElement).value,
+    };
+    this.error = "";
+  }
+
+  private onWarmupCancel() {
+    this.warmupEdit = null;
+    this.error = "";
+  }
+
+  private async onWarmupSave() {
+    const draft = this.warmupEdit;
+    const entry = draft ? this.entryById(String(draft.entryId)) : undefined;
+    if (!draft || !entry || entry.kind !== "acts" || this.busy) {
+      return;
+    }
+    const seconds = draft.value.trim() ? parseDuration(draft.value) : null;
+    if (draft.value.trim() && seconds === null) {
+      this.error = "Bitte die Einfahrzeit als m:ss (z. B. 5:00) eingeben.";
+      return;
+    }
+    if (
+      await this.saveWarmup(
+        entry,
+        seconds,
+        "Einfahrzeit speichern fehlgeschlagen",
+      )
+    ) {
+      this.warmupEdit = null;
+    }
+  }
+
+  private async onRemoveWarmup(e: Event) {
+    const entry = this.entryById((e.currentTarget as HTMLElement).dataset.id);
+    if (
+      !entry ||
+      entry.kind !== "acts" ||
+      this.busy ||
+      (this.warmupEdit && this.warmupEdit.entryId !== entry.id)
+    ) {
+      return;
+    }
+    if (
+      await this.saveWarmup(entry, 0, "Einfahrzeit entfernen fehlgeschlagen")
+    ) {
+      this.warmupEdit = null;
+    }
+  }
+
+  /** `null`: the block takes its home category's or final's again. */
+  private async saveWarmup(
+    entry: Entry,
+    seconds: number | null,
+    failure: string,
+  ) {
+    await this.command(failure, async () => {
+      await unwrap(
+        client.setBlockWarmup({
+          body: { timeplan_id: entry.id, einfahrzeit_seconds: seconds },
+        }),
+      );
+    });
+    return !this.error;
   }
 
   private cancelEdit() {
@@ -1963,8 +2140,6 @@ export default class CupViewAdminTimeplan extends LitElement {
       problems.label && "Bitte eine Bezeichnung eingeben.",
       problems.duration &&
         "Bitte eine Dauer als m:ss (z. B. 15:00) oder in Sekunden eingeben.",
-      problems.einfahrzeit &&
-        "Bitte die Einfahrzeit als m:ss (z. B. 5:00) eingeben oder leer lassen.",
     ].filter(Boolean);
     if (messages.length) {
       this.error = messages.join("\n");
@@ -1990,10 +2165,8 @@ export default class CupViewAdminTimeplan extends LitElement {
       final_id: finalId,
       label: draft.label.trim() || null,
       duration_seconds: custom ? parseDuration(draft.duration) : null,
-      einfahrzeit_seconds:
-        !custom && draft.einfahrzeit.trim()
-          ? parseDuration(draft.einfahrzeit)
-          : null,
+      // Edited in the block's warm-up row only.
+      einfahrzeit_seconds: original?.einfahrzeit_seconds ?? null,
       show_photos: !custom || draft.showPhotos,
       internal: custom && draft.internal,
     };

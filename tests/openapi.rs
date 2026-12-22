@@ -89,6 +89,7 @@ const COMMANDS: &[&str] = &[
     "set_act_music_started",
     "set_act_order",
     "set_block_order",
+    "set_block_warmup",
     "set_checked_in",
     "set_club_group_members",
     "set_club_group_type",

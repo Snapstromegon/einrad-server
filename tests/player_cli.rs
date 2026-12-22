@@ -211,15 +211,22 @@ async fn the_cli_player_downloads_the_cued_song_and_plays_it() {
     controller
         .send(json!({ "type": "cue", "act_id": act_id, "original": true }))
         .await;
-    // Cued at once (loading), then again once downloaded; the play waits.
+    // The play waits for the download: the output only plays a ready song.
     controller.send(json!({ "type": "play" })).await;
+    let file = format!("{act_id}.mp3");
     controller
         .wait_state("the song playing", |s| {
-            player(s, "Tonpult").is_some_and(|p| p["status"]["state"] == "playing")
+            player(s, "Tonpult").is_some_and(|p| {
+                p["status"]["state"] == "playing" && p["status"]["file"] == file.as_str()
+            })
         })
         .await;
-    assert_eq!(output.playback(), ["cue", "cue", "play"]);
-    let file = format!("{act_id}.mp3");
+    // How often it was cued varies: selecting the player cues the timeplan's
+    // act too, and its download races the prefetch started on connecting.
+    let playback = output.playback();
+    let (last, cues) = playback.split_last().unwrap();
+    assert_eq!(*last, "play", "{playback:?}");
+    assert!(cues.iter().all(|c| *c == "cue"), "{playback:?}");
     assert_eq!(songs.get(&file).unwrap().as_deref(), Some(song));
 }
 

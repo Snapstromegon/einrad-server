@@ -16,7 +16,7 @@ use crate::{
 pub struct TimeplanListEntry {
     id: i64,
     kind: EntryKind,
-    #[serde(with = "time::serde::iso8601::option")]
+    #[serde(with = "time::serde::rfc3339::option")]
     earliest_start_time: Option<time::OffsetDateTime>,
     duration_seconds: Option<i64>,
     label: Option<String>,

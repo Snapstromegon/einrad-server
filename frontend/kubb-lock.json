@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "4a82673407343103e0c9796f0ea453a0e559b45fb1a9d9e6dbbb8be5607272bc",
+      "hash": "b189401d65c701260e8a0bfd8ef729ca08642e103e6344ee5eaf4416b0ecd69b",
       "sources": [
         "../openapi.json"
       ]
@@ -330,8 +330,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "653d8f566133da68b88024d0b111357000a01f5978262e93963f75fe23e73644",
-      "output": "f3fb15f300b7936e59f663c69b9b2d1d65bff6e71446dae209b8df28babeb0de"
+      "source": "96351244c8003333c8ef3093869035881eae58592ebf6bfd774014cee79aae1b",
+      "output": "8a9dc85c02681db4364db351c1ae61da7475c2fcbb249b81adea3f8d14fbff30"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -657,6 +657,10 @@
       "source": "a0a31a1a4f6c093bcc2c0c708072baa14c48d4b5de148f605371bfa856e93e71",
       "output": "48a2eb932f6b88390a2f26f07797abafe314d2eabe5035e4991f8d67be64e0b0"
     },
+    "src/ts/gen/clients/setBlockWarmup.ts": {
+      "source": "417f7f59301a877ebe7d7f93d5826f5bb030217eac95ab70b1e56acf80397bb7",
+      "output": "58ccd217eef6f840646718f2254fb6b9c2f657e5b1868a2df97723b114198743"
+    },
     "src/ts/gen/clients/setBreakImage.ts": {
       "source": "0917f01ab1c15bd9d9f06a0adf6064a161c90bad929686cac0ec9a37fdaf64cc",
       "output": "1f38308f44b0fb02ab32d0a7d0d1e4a755b7525a7429bca2601e03b40705dcb5"
@@ -798,12 +802,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "6d5534bb9e61df1078ccc1c4334278edb47df4c7d8a471b2a2520cd11fa39d48",
-      "output": "e8c30d956cea63498559ee7e0e18464dcc49cf1ef2aafcc1a69c0f2a2489bad4"
+      "source": "d4652a5714010a15f9b2083d41abfcbe579a919a9576d7b64de2b4ab4d68bc62",
+      "output": "7f2469e323c3ad14ff3606ac3d1cfa4cb9028c1c1aae3ed8e77eeb3b4f7bd357"
     },
     "src/ts/gen/types.ts": {
-      "source": "43906edd4547a163b56edf40224fd1effe281b5563bf84c269bd432bc14a101c",
-      "output": "f9b7e7c95043d5cad082756d6f737b808918ae06aa93a24151646e834815e4e5"
+      "source": "5621254f780d6152f444cb9130fa19f93cdbbe508abe2694d2d4ed11fafcb9f0",
+      "output": "96012b319b86d99bda0f8b0b994b3f3abc7cef791b28310df54302ec6b73877e"
     }
   }
 }
