@@ -120,7 +120,7 @@ fn start_local_player(_hub: &Arc<PlayerHub>, _data_path: &std::path::Path, name:
 }
 
 /// Moves songs that still sit flat in `data_path` into `songs/uploaded` and
-/// `songs/normalized` (ADR 0026, #449) and clears out leftovers there.
+/// `songs/normalized` (ADR 0026, #449) and removes partial uploads.
 async fn tidy_song_files(db: &ReloadableSqlite, data_path: &std::path::Path) -> eyre::Result<()> {
     let pool = db.get().await.clone();
     let rows: Vec<(Option<String>, Option<String>)> =
@@ -131,8 +131,8 @@ async fn tidy_song_files(db: &ReloadableSqlite, data_path: &std::path::Path) -> 
     let normalized = rows.iter().filter_map(|r| r.1.clone()).collect();
     crate::song_files::migrate_flat_songs(data_path, &uploaded, &normalized)
         .map_err(|e| eyre!("cannot move songs into their folders: {e}"))?;
-    crate::song_files::remove_leftovers(data_path, &normalized)
-        .map_err(|e| eyre!("cannot remove leftover song files: {e}"))?;
+    crate::song_files::remove_partial_uploads(data_path)
+        .map_err(|e| eyre!("cannot remove partial uploads: {e}"))?;
     Ok(())
 }
 

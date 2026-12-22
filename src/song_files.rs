@@ -51,24 +51,15 @@ pub fn dir_for(data_path: &Path, name: &str) -> PathBuf {
     }
 }
 
-/// Deletes what nothing needs anymore: partial uploads, and normalized copies
-/// that no act references (`normalized`, the bare names of
-/// `acts.song_file_normalized`). Replaced copies stay while the server runs, as
-/// players may still hold them; only call this before it serves.
-// shortcut: assumes no other instance writes into the data folder right now;
+/// Deletes partial uploads that a stopped server left behind; only call this
+/// before it serves.
+// shortcut: assumes no other instance uploads into the data folder right now;
 // needs a lock or an age limit once several instances share it.
-pub fn remove_leftovers(data_path: &Path, normalized: &HashSet<String>) -> std::io::Result<()> {
+pub fn remove_partial_uploads(data_path: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(uploaded_dir(data_path))? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "part") {
             std::fs::remove_file(path)?;
-        }
-    }
-    for entry in std::fs::read_dir(normalized_dir(data_path))? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if is_normalized_name(&name) && !normalized.contains(&name) {
-            std::fs::remove_file(entry.path())?;
         }
     }
     Ok(())
@@ -162,22 +153,15 @@ mod tests {
     }
 
     #[test]
-    fn removes_only_partial_uploads_and_unreferenced_copies() {
+    fn removes_only_partial_uploads() {
         let dir = temp();
         std::fs::create_dir_all(uploaded_dir(&dir)).unwrap();
-        std::fs::create_dir_all(normalized_dir(&dir)).unwrap();
-        let used = format!("{ACT}.{VERSION}.normalized.mp3");
         let song = uploaded_dir(&dir).join(format!("{ACT}.mp3"));
         let partial = uploaded_dir(&dir).join(format!("{ACT}.mp3.{VERSION}.part"));
-        let kept = normalized_dir(&dir).join(&used);
-        let odd = normalized_dir(&dir).join("old.normalized.mp3");
-        let unused = normalized_dir(&dir).join(format!("{VERSION}.{ACT}.normalized.mp3"));
-        for path in [&song, &partial, &kept, &odd, &unused] {
-            std::fs::write(path, "x").unwrap();
-        }
-        remove_leftovers(&dir, &HashSet::from([used])).unwrap();
-        assert!(song.is_file() && kept.is_file() && odd.is_file());
-        assert!(!partial.exists() && !unused.exists());
+        std::fs::write(&song, "x").unwrap();
+        std::fs::write(&partial, "x").unwrap();
+        remove_partial_uploads(&dir).unwrap();
+        assert!(song.is_file() && !partial.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
