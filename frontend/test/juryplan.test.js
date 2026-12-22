@@ -369,4 +369,17 @@ describe("admin jury plan as print sections", () => {
     );
     assert.equal(technical.seats[0].judgeName, null);
   });
+
+  test("leaves out the assignments of units that aren't shown", () => {
+    const sections = adminJuryPlanSections([unit()], [judge], {
+      assignments: [
+        assignment({}),
+        assignment({ id: "a2", unit_id: "unit-2", session_id: "session-2" }),
+      ],
+    });
+    assert.deepEqual(
+      sections.map((section) => section.key),
+      ["unit-1:session-1"],
+    );
+  });
 });

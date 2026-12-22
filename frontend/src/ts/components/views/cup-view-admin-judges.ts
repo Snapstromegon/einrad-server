@@ -36,6 +36,7 @@ import {
   sessionLabel,
   sessionsOf,
   sessionNumber,
+  shownUnits,
   MAX_SESSION_NUMBER,
   splitBody,
   TASKS,
@@ -326,6 +327,8 @@ export default class CupViewAdminJudges extends LitElement {
   @state() private saving = false;
   @state() private error: string | null = null;
   @state() private search = "";
+  /** Whether the Juryplan also shows the skipped Vorläufe. */
+  @state() private showSkipped = false;
   /** While printing only the Juryplan. */
   @state() private printingPlan = false;
   /** Id of the unit whose Durchgänge panel is open, or null. */
@@ -507,6 +510,7 @@ export default class CupViewAdminJudges extends LitElement {
     // Clubs can change their judges until the judge deadline.
     const end = judgeRegistrationEnd(this.systemStatus?.competition);
     const tooEarly = !published && !!end && Date.now() <= Date.parse(end);
+    const skipped = units.filter((unit) => unit.skipped).length;
     return html`<section class="plan-section">
       <div class="toolbar">
         <h2>Juryplan</h2>
@@ -518,6 +522,17 @@ export default class CupViewAdminJudges extends LitElement {
           }</span
         >
         <span class="spacer"></span>
+        ${
+          skipped
+            ? html`<button
+                class="btn small no-print"
+                aria-pressed=${this.showSkipped}
+                @click=${this.toggleSkipped}
+              >
+                Entfallene Vorläufe zeigen (${skipped})
+              </button>`
+            : nothing
+        }
         <button class="btn small no-print" @click=${this.printPlan}>
           <span class="material-icon">print</span> Juryplan drucken
         </button>
@@ -546,6 +561,7 @@ export default class CupViewAdminJudges extends LitElement {
         .plan=${plan}
         .rides=${this.rides.value ?? null}
         .competition=${this.systemStatus?.competition ?? null}
+        .showSkipped=${this.showSkipped}
         ?saving=${this.saving}
         @seat-assign=${this.onSeatAssign}
         @seat-clear=${this.onSeatClear}
@@ -553,7 +569,7 @@ export default class CupViewAdminJudges extends LitElement {
         @seat-substitute=${this.onSeatSubstitute}
       ></cup-jury-seat-table>
       <cup-juryplan-print
-        .sections=${adminJuryPlanSections(units, judges, plan)}
+        .sections=${adminJuryPlanSections(shownUnits(units, this.showSkipped), judges, plan)}
         .competition=${this.systemStatus?.competition ?? null}
         .publishedAt=${plan.published_at ?? null}
       ></cup-juryplan-print>
@@ -1488,6 +1504,10 @@ export default class CupViewAdminJudges extends LitElement {
       () => unwrap(client.editJurySession({ body })),
       "Ersatz speichern",
     );
+  }
+
+  private toggleSkipped() {
+    this.showSkipped = !this.showSkipped;
   }
 
   private onSearchInput(e: InputEvent) {
