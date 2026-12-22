@@ -623,7 +623,7 @@ export default class CupViewAdminJudges extends LitElement {
         @double-jury-dissolve=${this.onDoubleDissolve}
       ></cup-jury-seat-table>
       <cup-juryplan-print
-        .sections=${adminJuryPlanSections(shownUnits(units, this.showSkipped), judges, plan)}
+        .sections=${adminJuryPlanSections(units, judges, plan, shownUnits(units, this.showSkipped))}
         .competition=${this.systemStatus?.competition ?? null}
         .publishedAt=${plan.published_at ?? null}
       ></cup-juryplan-print>

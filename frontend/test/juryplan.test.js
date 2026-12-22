@@ -432,3 +432,37 @@ describe("double jury in the published plan", () => {
     );
   });
 });
+
+test("the admin print names a partner it doesn't print", () => {
+  const unit = (id, position) => ({
+    id,
+    name: id,
+    sessions: [
+      {
+        id: `s-${id}`,
+        needed_technical: 1,
+        needed_performance: 0,
+        needed_dismounts: 0,
+        reserve_technical: 0,
+        reserve_performance: 0,
+        reserve_dismounts: 0,
+        categories: [],
+        double_jury: {
+          id: "link",
+          position,
+          offset_technical: position - 1,
+          offset_performance: 0,
+          offset_dismounts: 0,
+        },
+      },
+    ],
+  });
+  const units = [unit("Skipped", 1), unit("Shown", 2)];
+  const sections = adminJuryPlanSections(units, [], { assignments: [] }, [
+    units[1],
+  ]);
+  assert.deepEqual(
+    sections.map((section) => [section.name, section.doubleJury]),
+    [["Shown", ["Skipped"]]],
+  );
+});

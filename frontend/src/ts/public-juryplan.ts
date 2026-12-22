@@ -364,12 +364,14 @@ interface AdminJudge {
 /**
  * The sections of the admin view's Juryplan (units, judges, plan), shaped like
  * the public plan so the print matrix is shared. Absent judges leave their seat
- * free, as in the public plan. Assignments of units not in `units` are left out.
+ * free, as in the public plan. Only the units in `shown` get a section; a double
+ * jury's partners are named from all `units`.
  */
 export const adminJuryPlanSections = (
   units: AdminUnit[],
   judges: AdminJudge[],
   plan: { assignments: (PublicJuryPlanAssignment & { absent?: boolean })[] },
+  shown: AdminUnit[] = units,
 ): PublicJuryPlanSection[] => {
   const byId = new Map(judges.map((judge) => [judge.id, judge]));
   const sessions = units.flatMap((unit) =>
@@ -391,7 +393,7 @@ export const adminJuryPlanSections = (
       double_jury: session.double_jury,
     })),
   );
-  const unitIds = new Set(units.map((unit) => unit.id));
+  const unitIds = new Set(shown.map((unit) => unit.id));
   const entries = plan.assignments
     .filter(
       (assignment) => !assignment.absent && unitIds.has(assignment.unit_id),
@@ -404,5 +406,7 @@ export const adminJuryPlanSections = (
         assignment,
       };
     });
-  return publicJuryPlanSections(entries, sessions);
+  return publicJuryPlanSections(entries, sessions).filter((section) =>
+    unitIds.has(section.key.split(":")[0]),
+  );
 };
