@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "b189401d65c701260e8a0bfd8ef729ca08642e103e6344ee5eaf4416b0ecd69b",
+      "hash": "56a5ffec6379ae8d85f48651ad76b8b7eab97896a52e3f75c5ef6fd43daf4bf5",
       "sources": [
         "../openapi.json"
       ]
@@ -92,6 +92,10 @@
     "src/ts/gen/clients/clearActSong.ts": {
       "source": "dde1b0084d779a44c422a79a07ca223ccfb1c9ca7cef0888ddc25cd6e3211bba",
       "output": "dac78a6d5d3240160defc8233851f98ea43aa1b754ef7f3849f7e8ac295a70a6"
+    },
+    "src/ts/gen/clients/combineBlocks.ts": {
+      "source": "5c9f00159d1e4fe3748149950b3e7b371603e87ebd34dd0c6080f0757b7d6996",
+      "output": "ac4f3c9f23a8d7744ea710b6a351f26e1edf5ee7947552df34e10812e3d04e95"
     },
     "src/ts/gen/clients/createBooking.ts": {
       "source": "bec7984ae7d7499315466defca876501b39a426b237acc26e47729fd656b7f9b",
@@ -330,8 +334,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "96351244c8003333c8ef3093869035881eae58592ebf6bfd774014cee79aae1b",
-      "output": "8a9dc85c02681db4364db351c1ae61da7475c2fcbb249b81adea3f8d14fbff30"
+      "source": "2fa3258c55d9f23a79ddd67d5f897aeb2bbddfa891271b6710acbe919b09efd0",
+      "output": "16ccbef99a3bf8cfc2ba3e2017e95f7516bbf5766afefdd4278c44ae62044254"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -578,8 +582,8 @@
       "output": "b1a1c93a3a972c87948cc398c08da2ec2db0ecd77577e6ae73071b262da02277"
     },
     "src/ts/gen/clients/resetBlockOrder.ts": {
-      "source": "a7dcf1f498c4b58a9bea4d704e25b8b9da6cf2a61c6d0c3da4fe5cfa3005d825",
-      "output": "a60360c8526151630bf41e4c33c29964860f3891e3e0e4f293f9eeed577febc0"
+      "source": "52e672162665e3d37710cfa557958a7d43f361c63ecaaab565c6c6ce20cd0cc0",
+      "output": "591f496bfa91c8b70f6f195ef18effd44400fccd681588db18a63d1ba54ee630"
     },
     "src/ts/gen/clients/resetPassword.ts": {
       "source": "f18d6fdea48b8f184a1f81635bee43154ce7aee377b70f1041e8c8def797b229",
@@ -654,8 +658,8 @@
       "output": "b7791e8624968bcd38b1d1d555da736692fddf957f3f52fcb17c2fb877fc3970"
     },
     "src/ts/gen/clients/setBlockOrder.ts": {
-      "source": "a0a31a1a4f6c093bcc2c0c708072baa14c48d4b5de148f605371bfa856e93e71",
-      "output": "48a2eb932f6b88390a2f26f07797abafe314d2eabe5035e4991f8d67be64e0b0"
+      "source": "9bc89202ea614db60762d3b5ffdd1100fe5da62b282a474460272ce021668a1e",
+      "output": "183092da90ef97435ec80aa2c339269a9de09565aeffa350baff60d82ae66c39"
     },
     "src/ts/gen/clients/setBlockWarmup.ts": {
       "source": "417f7f59301a877ebe7d7f93d5826f5bb030217eac95ab70b1e56acf80397bb7",
@@ -802,12 +806,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "d4652a5714010a15f9b2083d41abfcbe579a919a9576d7b64de2b4ab4d68bc62",
-      "output": "7f2469e323c3ad14ff3606ac3d1cfa4cb9028c1c1aae3ed8e77eeb3b4f7bd357"
+      "source": "5f88011eb3b4d29d8fc5dbcc57a49ec7b123dba1608e08970ac7b62a7ed15423",
+      "output": "aa1d0a620a56c5f81cc5b854784ed5c26e4f27e55088f91b3ad517c93442a7e7"
     },
     "src/ts/gen/types.ts": {
-      "source": "5621254f780d6152f444cb9130fa19f93cdbbe508abe2694d2d4ed11fafcb9f0",
-      "output": "96012b319b86d99bda0f8b0b994b3f3abc7cef791b28310df54302ec6b73877e"
+      "source": "d4e9e27b1bfade5f8f94996d37bea38362c1d6f8051f8353a61f0eeca260297b",
+      "output": "98d1abf7c548330ba23eb5e4125154cfc8197741949196739fb3314f8396259f"
     }
   }
 }

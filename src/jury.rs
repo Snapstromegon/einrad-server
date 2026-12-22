@@ -20,7 +20,7 @@ use crate::{
     http_server::{
         HttpError,
         extractor::auth::Auth,
-        routes::query::predict_timeplan::{self, TimeplanEntry},
+        routes::query::predict_timeplan::{self, TimeplanEntry, TimeplanSlot},
     },
     jury_sessions::{self, UnitCategory},
     people::{self, Person},
@@ -297,14 +297,56 @@ pub(crate) async fn predicted_blocks(db: &sqlx::SqlitePool) -> Vec<predict_timep
     }
 }
 
-/// Whether the block runs a category the predicate accepts.
-fn runs_category(entry: &TimeplanEntry, wanted: &dyn Fn(CategoryId) -> bool) -> bool {
-    matches!(entry, TimeplanEntry::Acts { home_category_id: Some(id), .. } if wanted(*id))
+/// The position of the first block that runs a category the predicate
+/// accepts: where its acts really start, whichever block's home they are in
+/// (acts of several categories can interleave in one block). A category
+/// without acts in the timeplan keeps its place: it runs in its home block,
+/// so its unit still has a day. Acts that start directly in a final count for
+/// that, not for their category; a skipped Vorlauf's home block runs none.
+fn category_block(
+    blocks: &[predict_timeplan::TimeplanItem],
+    wanted: &dyn Fn(CategoryId) -> bool,
+) -> Option<usize> {
+    let has_act = |entry: &TimeplanEntry| {
+        match entry {
+        TimeplanEntry::Acts { slots, .. } => slots.iter().any(|slot| {
+            matches!(slot, TimeplanSlot::Act(act) if act.final_id.is_none() && wanted(act.category_id))
+        }),
+        TimeplanEntry::Custom { .. } => false,
+    }
+    };
+    let is_home = |entry: &TimeplanEntry| {
+        matches!(
+            entry,
+            TimeplanEntry::Acts {
+                home_category_id: Some(id),
+                preliminary_skipped: false,
+                ..
+            } if wanted(*id)
+        )
+    };
+    blocks
+        .iter()
+        .position(|item| has_act(&item.timeplan_entry))
+        .or_else(|| blocks.iter().position(|item| is_home(&item.timeplan_entry)))
 }
 
-/// Whether the block is the final's.
-fn runs_final(entry: &TimeplanEntry, wanted: FinalId) -> bool {
-    matches!(entry, TimeplanEntry::Acts { final_id: Some(id), .. } if *id == wanted)
+/// The position of the first block that runs a start of the final, whichever
+/// block's home it is in; without starts, the final's own block.
+fn final_block(blocks: &[predict_timeplan::TimeplanItem], wanted: FinalId) -> Option<usize> {
+    let has_start = |entry: &TimeplanEntry| match entry {
+        TimeplanEntry::Acts { slots, .. } => slots.iter().any(|slot| match slot {
+            TimeplanSlot::Act(act) => act.final_id == Some(wanted),
+            TimeplanSlot::Finalist(finalist) => finalist.final_id == wanted,
+            TimeplanSlot::Break(_) => false,
+        }),
+        TimeplanEntry::Custom { .. } => false,
+    };
+    let is_home = |entry: &TimeplanEntry| matches!(entry, TimeplanEntry::Acts { final_id: Some(id), .. } if *id == wanted);
+    blocks
+        .iter()
+        .position(|item| has_start(&item.timeplan_entry))
+        .or_else(|| blocks.iter().position(|item| is_home(&item.timeplan_entry)))
 }
 
 /// [`list_units`] with the predicted timeplan blocks at hand.
@@ -367,25 +409,19 @@ pub(crate) async fn list_units_in(
     // Where each unit first runs: the position and planned day of its block.
     // Without a timeplan (or without a start time for its first block) there
     // are no days.
-    let first_block = |matches: &dyn Fn(&TimeplanEntry) -> bool| {
-        blocks
-            .iter()
-            .enumerate()
-            .find(|(_, item)| matches(&item.timeplan_entry))
-            .map(|(position, item)| (position, item.planned_start.date()))
+    let first_block = |position: Option<usize>| {
+        position.map(|position| (position, blocks[position].planned_start.date()))
     };
     let mut units: Vec<(Option<(usize, Date)>, JuryUnit)> = rows
         .into_iter()
         .map(|row| {
             let block = match row.kind {
-                JuryUnitKind::Heat => first_block(&|entry| {
-                    runs_category(entry, &|category| {
-                        categories
-                            .iter()
-                            .any(|c| c.id == category && c.heat_id == Some(row.id.as_heat()))
-                    })
-                }),
-                JuryUnitKind::Final => first_block(&|entry| runs_final(entry, row.id.as_final())),
+                JuryUnitKind::Heat => first_block(category_block(blocks, &|category| {
+                    categories
+                        .iter()
+                        .any(|c| c.id == category && c.heat_id == Some(row.id.as_heat()))
+                })),
+                JuryUnitKind::Final => first_block(final_block(blocks, row.id.as_final())),
             };
             let final_id = match row.kind {
                 JuryUnitKind::Heat => feeds
@@ -424,14 +460,7 @@ pub(crate) async fn list_units_in(
                 if row.kind == JuryUnitKind::Final {
                     return usize::MAX;
                 }
-                blocks
-                    .iter()
-                    .position(|item| {
-                        matches!(&item.timeplan_entry, TimeplanEntry::Acts {
-                            home_category_id: Some(id), ..
-                        } if *id == category.id)
-                    })
-                    .unwrap_or(usize::MAX)
+                category_block(blocks, &|id| id == category.id).unwrap_or(usize::MAX)
             };
             let own_sessions: Vec<_> = session_rows
                 .iter()
@@ -1623,20 +1652,13 @@ pub(crate) fn session_block<'a>(
     unit: &JuryUnit,
     session: &jury_sessions::JurySession,
 ) -> Option<&'a predict_timeplan::TimeplanItem> {
-    blocks.iter().find(|item| match unit.kind {
-        JuryUnitKind::Heat => {
-            runs_category(&item.timeplan_entry, &|category| {
-                session.categories.iter().any(|c| c.id == category)
-            }) && !matches!(
-                item.timeplan_entry,
-                TimeplanEntry::Acts {
-                    preliminary_skipped: true,
-                    ..
-                }
-            )
-        }
-        JuryUnitKind::Final => runs_final(&item.timeplan_entry, unit.id.as_final()),
-    })
+    let position = match unit.kind {
+        JuryUnitKind::Heat => category_block(blocks, &|category| {
+            session.categories.iter().any(|c| c.id == category)
+        }),
+        JuryUnitKind::Final => final_block(blocks, unit.id.as_final()),
+    };
+    position.map(|position| &blocks[position])
 }
 
 /// The Juryplan: one entry per assignment (so per seat) of all judges or of a
@@ -1645,8 +1667,8 @@ pub(crate) fn session_block<'a>(
 /// reserve seats, and seat. Absent assignments are only listed with
 /// `include_absent` (the jury lead's view); the published plan leaves them
 /// out. A
-/// Durchgang's block is the first one running its categories (a final's: the
-/// final's own), as the timeplan predicts it.
+/// Durchgang's block is the first one running its categories (a final's: its
+/// starts), as the timeplan predicts it.
 pub async fn plan_assignments(
     db: &sqlx::SqlitePool,
     club: Option<ClubId>,
@@ -1738,4 +1760,123 @@ pub async fn plan_assignments(
         key(a_number, a).cmp(&key(b_number, b))
     });
     Ok(entries.into_iter().map(|(_, a)| a).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::ActId;
+    use predict_timeplan::{TimeplanAct, TimeplanItem, TimeplanItemStatus};
+    use time::macros::datetime;
+
+    fn act(category_id: CategoryId) -> TimeplanSlot {
+        start(category_id, None)
+    }
+
+    /// An act in its Vorlauf, or directly in the final `final_id`.
+    fn start(category_id: CategoryId, final_id: Option<FinalId>) -> TimeplanSlot {
+        let at = datetime!(2027-05-08 10:00 UTC);
+        TimeplanSlot::Act(TimeplanAct {
+            status: TimeplanItemStatus::Planned,
+            id: ActId::new(),
+            name: "Max Müller".into(),
+            final_id,
+            category_id,
+            category: String::new(),
+            category_description: String::new(),
+            min_age: None,
+            under_age: None,
+            act_duration_seconds: 0,
+            judge_duration_seconds: 0,
+            started_at: None,
+            ended_at: None,
+            music_started_at: None,
+            predicted_start: at,
+            predicted_end: at,
+            planned_start: at,
+            planned_end: at,
+        })
+    }
+
+    fn block(
+        home: Option<CategoryId>,
+        final_id: Option<FinalId>,
+        preliminary_skipped: bool,
+        slots: Vec<TimeplanSlot>,
+    ) -> TimeplanItem {
+        let at = datetime!(2027-05-08 10:00 UTC);
+        TimeplanItem {
+            id: 0,
+            status: TimeplanItemStatus::Planned,
+            predicted_start: at,
+            predicted_end: at,
+            planned_start: at,
+            planned_end: at,
+            planned_duration: 0,
+            started_at: None,
+            ended_at: None,
+            timeplan_entry: TimeplanEntry::Acts {
+                name: String::new(),
+                description: String::new(),
+                merged_into: None,
+                home_category_id: home,
+                home_category: None,
+                final_id,
+                final_name: None,
+                categories: vec![],
+                duration_seconds: 0,
+                einfahrzeit_seconds: 0,
+                warmup_seconds: 0,
+                manually_ordered: false,
+                preliminary_skipped,
+                slots,
+            },
+        }
+    }
+
+    #[test]
+    fn a_category_without_acts_runs_in_its_home_block() {
+        let (a, b) = (CategoryId::new(), CategoryId::new());
+        let blocks = [
+            block(Some(a), None, false, vec![]),
+            block(Some(b), None, false, vec![]),
+        ];
+        assert_eq!(category_block(&blocks, &|id| id == b), Some(1));
+    }
+
+    #[test]
+    fn a_category_runs_where_its_first_act_is() {
+        let (a, b) = (CategoryId::new(), CategoryId::new());
+        let blocks = [
+            block(Some(a), None, false, vec![act(a)]),
+            block(Some(b), None, false, vec![act(b), act(a)]),
+            block(Some(a), None, false, vec![act(a)]),
+        ];
+        assert_eq!(category_block(&blocks, &|id| id == b), Some(1));
+        assert_eq!(category_block(&blocks, &|id| id == a), Some(0));
+    }
+
+    #[test]
+    fn direct_acts_count_for_their_final_not_their_category() {
+        let (a, b, f) = (CategoryId::new(), CategoryId::new(), FinalId::new());
+        let blocks = [
+            block(Some(b), None, false, vec![act(b), start(a, Some(f))]),
+            block(None, Some(f), false, vec![act(a)]),
+        ];
+        assert_eq!(category_block(&blocks, &|id| id == a), Some(1));
+        assert_eq!(final_block(&blocks, f), Some(0));
+        // Without starts it keeps the place of its own block.
+        let empty = [
+            block(Some(b), None, false, vec![act(b)]),
+            block(None, Some(f), false, vec![]),
+        ];
+        assert_eq!(final_block(&empty, f), Some(1));
+    }
+
+    #[test]
+    fn a_skipped_category_has_no_block() {
+        let a = CategoryId::new();
+        let skipped_only = [block(Some(a), None, true, vec![])];
+        assert_eq!(category_block(&skipped_only, &|id| id == a), None);
+    }
 }

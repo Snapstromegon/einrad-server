@@ -615,19 +615,15 @@ async fn direct_acts_and_finalist_slots_share_the_finals_start_order() {
     let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
     let anna = app.add_single_act(&owner, club_id, "Anna").await;
     let berta = app.add_single_act(&owner, club_id, "Berta").await;
-    let dora = add_ewu17_act(&app, &owner, club_id, "Dora").await;
     replace_timeplan(
         &app,
         &admin,
-        &[
-            block(&app, None, Some(FINAL), Some(START)).await,
-            block(&app, Some("EWU17"), None, None).await,
-        ],
+        &[block(&app, None, Some(FINAL), Some(START)).await],
     )
     .await;
     ok(&set_skip(&app, &admin, "JE EW", true).await);
     let items = predicted(&app, Some(&admin), false).await;
-    let (final_block, ewu17) = (items[0]["id"].clone(), items[1]["id"].clone());
+    let final_block = items[0]["id"].clone();
     assert_eq!(
         slots(&items[0]),
         ["1. Finalist (E EW)".to_string(), act(anna), act(berta)]
@@ -686,21 +682,12 @@ async fn direct_acts_and_finalist_slots_share_the_finals_start_order() {
         ]
     );
 
-    // Only the final's own starts: no acts of heats that run their
-    // Vorlauf, no slots of skipped heats.
+    // No slots of skipped heats, no unknown ones.
     for (slots, message) in [
-        (json!([act_input(dora)]), "Finale"),
         (json!([finalist(&app, "JE EW", 1).await]), "JE EW"),
         (json!([finalist(&app, "E EW", 9).await]), "E EW"),
     ] {
         rejected(&set_order(&app, &admin, &final_block, slots).await, message);
-    }
-    // Direct acts stay in the final, finalist slots too.
-    for slots in [
-        json!([act_input(anna)]),
-        json!([finalist(&app, "E EW", 1).await]),
-    ] {
-        rejected(&set_order(&app, &admin, &ewu17, slots).await, "Finale");
     }
 
     // Resetting gives the final's own order back.
@@ -810,4 +797,313 @@ async fn a_final_is_started_when_a_direct_act_started() {
     let (edited, deleted) = change_and_delete_final(&app, &admin).await;
     rejected(&edited, "schon begonnen");
     assert_eq!(deleted.status, StatusCode::CONFLICT, "{:?}", deleted.body);
+}
+
+/// A final (JE EW skipped: Anna and Berta start directly, E EW has one
+/// finalist) after the Vorlauf blocks of EWU13 and EWU17 (Dora).
+struct Mixed {
+    app: TestApp,
+    admin: String,
+    anna: ActId,
+    berta: ActId,
+    dora: ActId,
+    ewu17: Value,
+    final_block: Value,
+}
+
+async fn mixed() -> Mixed {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let anna = app.add_single_act(&owner, club_id, "Anna").await;
+    let berta = app.add_single_act(&owner, club_id, "Berta").await;
+    let dora = add_ewu17_act(&app, &owner, club_id, "Dora").await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            block(&app, Some("EWU13"), None, Some(START)).await,
+            block(&app, Some("EWU17"), None, None).await,
+            block(&app, None, Some(FINAL), None).await,
+        ],
+    )
+    .await;
+    ok(&set_skip(&app, &admin, "JE EW", true).await);
+    let items = predicted(&app, Some(&admin), false).await;
+    let id = |index: usize| items[index]["id"].clone();
+    Mixed {
+        anna,
+        berta,
+        dora,
+        ewu17: id(1),
+        final_block: id(2),
+        app,
+        admin,
+    }
+}
+
+const FINALIST: &str = "1. Finalist (E EW)";
+
+impl Mixed {
+    /// What runs in the blocks of EWU13, EWU17 and the final.
+    async fn blocks(&self) -> [Vec<String>; 3] {
+        let items = predicted(&self.app, Some(&self.admin), false).await;
+        [slots(&items[0]), slots(&items[1]), slots(&items[2])]
+    }
+
+    async fn order(&self, block: &Value, slots: Value) -> TestResponse {
+        set_order(&self.app, &self.admin, block, slots).await
+    }
+
+    async fn combine(&self, first: &Value, second: &Value) -> TestResponse {
+        self.app
+            .post(
+                "/api/command/combine_blocks",
+                json!({ "first_id": first, "second_id": second }),
+                Some(&self.admin),
+            )
+            .await
+    }
+
+    async fn forward(&self) {
+        ok(&self
+            .app
+            .post(
+                "/api/command/timeplan_forward",
+                json!(null),
+                Some(&self.admin),
+            )
+            .await);
+    }
+}
+
+#[tokio::test]
+async fn a_finals_starts_run_in_any_block() {
+    let m = mixed().await;
+    ok(&m
+        .order(
+            &m.ewu17,
+            json!([
+                act_input(m.berta),
+                act_input(m.dora),
+                finalist(&m.app, "E EW", 1).await,
+            ]),
+        )
+        .await);
+    assert_eq!(
+        m.blocks().await,
+        [
+            vec![],
+            vec![act(m.berta), act(m.dora), FINALIST.to_string()],
+            vec![act(m.anna)],
+        ]
+    );
+
+    // Left out, they go back to the final's own block.
+    ok(&m.order(&m.ewu17, json!([act_input(m.dora)])).await);
+    assert_eq!(
+        m.blocks().await,
+        [
+            vec![],
+            vec![act(m.dora)],
+            vec![FINALIST.to_string(), act(m.anna), act(m.berta)],
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_finals_block_takes_acts_of_a_vorlauf() {
+    let m = mixed().await;
+    ok(&m
+        .order(
+            &m.final_block,
+            json!([act_input(m.anna), act_input(m.dora)]),
+        )
+        .await);
+    assert_eq!(
+        m.blocks().await,
+        [
+            vec![],
+            vec![],
+            vec![act(m.anna), act(m.dora), FINALIST.to_string(), act(m.berta)],
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_final_combines_with_a_vorlauf_block() {
+    let m = mixed().await;
+    ok(&m.combine(&m.final_block, &m.ewu17).await);
+    assert_eq!(
+        m.blocks().await,
+        [
+            vec![],
+            vec![],
+            vec![FINALIST.to_string(), act(m.dora), act(m.anna), act(m.berta)],
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_final_combines_into_a_vorlauf_block() {
+    let m = mixed().await;
+    ok(&m.combine(&m.ewu17, &m.final_block).await);
+    assert_eq!(
+        m.blocks().await,
+        [
+            vec![],
+            vec![FINALIST.to_string(), act(m.dora), act(m.anna), act(m.berta)],
+            vec![],
+        ]
+    );
+    let items = predicted(&m.app, Some(&m.admin), false).await;
+    let combined = &items[1]["timeplan_entry"]["Acts"];
+    assert_eq!(combined["name"], format!("{FINAL} + EWU17"));
+    assert_eq!(items[2]["timeplan_entry"]["Acts"]["merged_into"], m.ewu17);
+    // It runs there: the warm-up, then the finalist.
+    for _ in 0..8 {
+        m.forward().await;
+    }
+    let items = predicted(&m.app, Some(&m.admin), false).await;
+    let combined = items[1]["timeplan_entry"]["Acts"]["slots"]
+        .as_array()
+        .unwrap();
+    assert_eq!(combined[0]["Finalist"]["status"], "Ended");
+    // A started start stays where it is.
+    rejected(
+        &m.order(&m.final_block, json!([finalist(&m.app, "E EW", 1).await]))
+            .await,
+        "begonnen",
+    );
+}
+
+#[tokio::test]
+async fn a_place_in_the_vorlauf_is_none_in_the_final() {
+    let m = mixed().await;
+    // Berta's Vorlauf start sits in the block of EWU17 ...
+    ok(&set_skip(&m.app, &m.admin, "JE EW", false).await);
+    ok(&m
+        .order(&m.ewu17, json!([act_input(m.berta), act_input(m.dora)]))
+        .await);
+    // ... which says nothing about her start in the final, and stays.
+    ok(&set_skip(&m.app, &m.admin, "JE EW", true).await);
+    assert_eq!(
+        m.blocks().await,
+        [
+            vec![],
+            vec![act(m.dora)],
+            vec![FINALIST.to_string(), act(m.anna), act(m.berta)],
+        ]
+    );
+    ok(&set_skip(&m.app, &m.admin, "JE EW", false).await);
+    let [ewu13, ewu17, _] = m.blocks().await;
+    assert_eq!(ewu13, [act(m.anna)]);
+    assert_eq!(ewu17, [act(m.berta), act(m.dora)]);
+
+    // The other way round: a place in the final is none in the Vorlauf.
+    ok(&set_skip(&m.app, &m.admin, "JE EW", true).await);
+    ok(&m
+        .order(&m.ewu17, json!([act_input(m.anna), act_input(m.dora)]))
+        .await);
+    ok(&set_skip(&m.app, &m.admin, "JE EW", false).await);
+    let [ewu13, ewu17, _] = m.blocks().await;
+    assert_eq!(ewu13, [act(m.anna)]);
+    // Berta's Vorlauf place from above is still there.
+    assert_eq!(ewu17, [act(m.berta), act(m.dora)]);
+}
+
+#[tokio::test]
+async fn a_finals_starts_never_go_back_into_its_ended_block() {
+    let m = mixed().await;
+    // The final's block first: all of its starts run with EWU17 instead, so
+    // it is skipped.
+    ok(&m.combine(&m.ewu17, &m.final_block).await);
+    sqlx::query("UPDATE timeplan SET started_at = datetime('now'), ended_at = datetime('now') WHERE final_id IS NOT NULL")
+        .execute(&m.app.db)
+        .await
+        .unwrap();
+    // Left out finalist, then left out direct acts.
+    for slots in [
+        json!([act_input(m.dora), act_input(m.anna), act_input(m.berta)]),
+        json!([act_input(m.dora), finalist(&m.app, "E EW", 1).await]),
+    ] {
+        rejected(&m.order(&m.ewu17, slots).await, "beendet");
+    }
+}
+
+#[tokio::test]
+async fn a_finals_own_block_stays_while_its_starts_run_elsewhere() {
+    let m = mixed().await;
+    ok(&m.combine(&m.ewu17, &m.final_block).await);
+    let combined = m.blocks().await;
+    let delete = async || {
+        m.app
+            .post(
+                "/api/command/delete_timeplan_entry",
+                json!({ "id": m.final_block }),
+                Some(&m.admin),
+            )
+            .await
+    };
+    rejected(&delete().await, "in anderen Blöcken");
+    let mut category = block(&m.app, Some("EWU15"), None, None).await;
+    category["id"] = m.final_block.clone();
+    category["category_id"] = json!(m.app.category_id("EWU15").await);
+    let response = m
+        .app
+        .post("/api/command/edit_timeplan_entry", category, Some(&m.admin))
+        .await;
+    rejected(&response, "in anderen Blöcken");
+    assert_eq!(m.blocks().await, combined);
+
+    // Once they are back, it can go.
+    ok(&m.order(&m.ewu17, json!([act_input(m.dora)])).await);
+    ok(&delete().await);
+}
+
+#[tokio::test]
+async fn a_finals_jury_has_the_day_its_starts_run() {
+    let m = mixed().await;
+    let day = async || {
+        let response = m
+            .app
+            .get("/api/query/list_jury_units", Some(&m.admin))
+            .await;
+        ok(&response);
+        response
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|unit| unit["kind"] == "final" && unit["name"] == FINAL)
+            .unwrap()["day"]
+            .clone()
+    };
+    // The final's own block runs a day later.
+    sqlx::query("UPDATE timeplan SET earliest_start_time = '2026-04-20T09:00:00Z' WHERE final_id IS NOT NULL")
+        .execute(&m.app.db)
+        .await
+        .unwrap();
+    assert_eq!(day().await, "2026-04-20");
+    ok(&m.combine(&m.ewu17, &m.final_block).await);
+    assert_eq!(day().await, "2026-04-19");
+}
+
+/// The migration before `timeplan_slots.in_final`.
+const BEFORE_IN_FINAL: i64 = 20261221120000;
+
+#[tokio::test]
+async fn the_migration_keeps_every_place_where_it_was() {
+    let m = mixed().await;
+    ok(&m
+        .order(
+            &m.final_block,
+            json!([act_input(m.berta), act_input(m.anna)]),
+        )
+        .await);
+    let before = m.blocks().await;
+    let migrator = sqlx::migrate!("./migrations");
+    migrator.undo(&m.app.db, BEFORE_IN_FINAL).await.unwrap();
+    migrator.run(&m.app.db).await.unwrap();
+    assert_eq!(m.blocks().await, before);
 }

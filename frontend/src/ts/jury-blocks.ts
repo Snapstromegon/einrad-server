@@ -16,16 +16,17 @@ export interface PlanBlock {
   title: string;
   isCustom: boolean;
   categoryIds: string[];
-  finalId: string | null;
+  /** The finals whose starts run in the block. */
+  finalIds: string[];
   /** Ids of the `Act` slots of the block. */
   actIds: string[];
   start: string;
 }
 
 /**
- * The timeplan as positions. Blocks of a skipped Vorlauf and empty start
- * blocks (no act and no finalist slot) are dropped, so their neighbours
- * become adjacent; custom entries stay and break adjacency.
+ * The timeplan as positions. Empty start blocks (no act and no finalist
+ * slot, e.g. of a skipped Vorlauf) are dropped, so their neighbours become
+ * adjacent; custom entries stay and break adjacency.
  */
 export const planBlocks = (items: TimeplanItem[]): PlanBlock[] => {
   const blocks: PlanBlock[] = [];
@@ -39,16 +40,13 @@ export const planBlocks = (items: TimeplanItem[]): PlanBlock[] => {
         title: entry.Custom.label,
         isCustom: true,
         categoryIds: [],
-        finalId: null,
+        finalIds: [],
         actIds: [],
         start: item.planned_start,
       });
       continue;
     }
     const block = entry.Acts;
-    if (block.preliminary_skipped) {
-      continue;
-    }
     const slots = block.slots ?? [];
     if (!slots.some((slot) => "Act" in slot || "Finalist" in slot)) {
       continue;
@@ -58,8 +56,29 @@ export const planBlocks = (items: TimeplanItem[]): PlanBlock[] => {
       day,
       title: block.description,
       isCustom: false,
-      categoryIds: block.home_category_id ? [block.home_category_id] : [],
-      finalId: block.final_id ?? null,
+      // Where the starts are, not the block's home: several categories and
+      // finals can interleave in one block. An act that starts directly in a
+      // final counts for that.
+      categoryIds: [
+        ...new Set(
+          slots.flatMap((slot) =>
+            "Act" in slot && !slot.Act.final_id ? [slot.Act.category_id] : [],
+          ),
+        ),
+      ],
+      finalIds: [
+        ...new Set(
+          slots.flatMap((slot) => {
+            const id =
+              "Act" in slot
+                ? slot.Act.final_id
+                : "Finalist" in slot
+                  ? slot.Finalist.final_id
+                  : null;
+            return id ? [id] : [];
+          }),
+        ),
+      ],
       actIds: slots.flatMap((slot) => ("Act" in slot ? [slot.Act.id] : [])),
       start: item.planned_start,
     });
@@ -167,17 +186,17 @@ export const rideIndex = (
     index.set(riderId, list);
   };
   for (const block of blocks) {
-    const final = block.finalId
-      ? finals.find((f) => f.id === block.finalId)
-      : undefined;
+    const running = finals.filter((f) => block.finalIds.includes(f.id));
     for (const act of acts) {
       const rides =
         block.actIds.includes(act.id) ||
-        (!!final &&
-          (final.placedActIds.includes(act.id) ||
+        running.some(
+          (final) =>
+            final.placedActIds.includes(act.id) ||
             (!final.allSlotsFilled &&
               !!act.category_id &&
-              final.categoryIds.includes(act.category_id))));
+              final.categoryIds.includes(act.category_id)),
+        );
       if (!rides) {
         continue;
       }
@@ -193,7 +212,8 @@ export const rideIndex = (
 };
 
 /**
- * The block positions of a Durchgang: a heat's categories' blocks, a final's
+ * The block position of a Durchgang, as a list of none or one: the first
+ * block with an act of a heat's categories (like the jury plan), or a final's
  * own block.
  */
 export const sessionPositions = (
@@ -202,13 +222,12 @@ export const sessionPositions = (
   blocks: PlanBlock[],
 ): number[] => {
   const ids = new Set(session.categories.map((c) => c.id));
-  return blocks
-    .filter((b) =>
-      unit.kind === "final"
-        ? b.finalId === unit.id
-        : b.categoryIds.some((id) => ids.has(id)),
-    )
-    .map((b) => b.position);
+  const block = blocks.find((b) =>
+    unit.kind === "final"
+      ? b.finalIds.includes(unit.id)
+      : b.categoryIds.some((id) => ids.has(id)),
+  );
+  return block ? [block.position] : [];
 };
 
 export interface RideConflict {

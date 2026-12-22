@@ -491,7 +491,8 @@ pub async fn load_settings(conn: &mut SqliteConnection) -> Result<LoadedSettings
     .await?;
     let first_entry_start = sqlx::query_scalar!(
         r#"SELECT earliest_start_time as "start: OffsetDateTime"
-        FROM timeplan ORDER BY position, id LIMIT 1"#
+        FROM timeplan WHERE earliest_start_time IS NOT NULL
+        ORDER BY position, id LIMIT 1"#
     )
     .fetch_optional(&mut *conn)
     .await?

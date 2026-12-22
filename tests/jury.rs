@@ -245,6 +245,59 @@ async fn the_day_of_a_unit_follows_the_timeplan() {
     );
 }
 
+/// A unit runs where its acts start, not in the block of its category when
+/// acts of several categories interleave in another block (#476).
+#[tokio::test]
+async fn the_day_of_a_unit_follows_where_its_acts_start() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    // E EW (EWU17) starts on the second day, JE EW (EWU11) on the first.
+    sqlx::query(
+        "UPDATE timeplan SET earliest_start_time = '2027-06-06T09:00:00+02:00' WHERE category_id = (SELECT id FROM categories WHERE name = 'EWU17')",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let mut acts = vec![];
+    for (name, born) in [("Anna", "2018"), ("Berta", "2011")] {
+        let mut body = common::rider_body(club_id, name, true, false);
+        body["birthdate"] = json!(format!("{born}-05-01T00:00:00.000Z"));
+        let rider = app.add_rider(&owner, body).await;
+        acts.push(app.act_of(rider).await);
+    }
+    let day_of = |units: &[Value], name: &str| {
+        units.iter().find(|u| u["name"] == name).unwrap()["day"].clone()
+    };
+    let units = jury_units(&app, &admin).await;
+    assert_eq!(day_of(&units, "JE EW"), "2027-06-05");
+    assert_eq!(day_of(&units, "E EW"), "2027-06-06");
+
+    // Anna (JE EW) starts in E EW's block on the second day: the interleaved
+    // block decides the day of both units, JE EW's own block stays empty.
+    let ewu17_block: i64 = sqlx::query_scalar(
+        "SELECT id FROM timeplan WHERE category_id = (SELECT id FROM categories WHERE name = 'EWU17')",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let response = app
+        .post(
+            "/api/command/set_block_order",
+            json!({ "timeplan_id": ewu17_block, "slots": [
+                { "Act": { "act_id": acts[1] } },
+                { "Act": { "act_id": acts[0] } },
+            ] }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let units = jury_units(&app, &admin).await;
+    assert_eq!(day_of(&units, "JE EW"), "2027-06-06");
+    assert_eq!(day_of(&units, "E EW"), "2027-06-06");
+}
+
 #[tokio::test]
 async fn the_jury_lead_changes_the_settings_of_a_unit() {
     let db = common::in_memory_migrated().await;

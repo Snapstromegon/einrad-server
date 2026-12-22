@@ -372,7 +372,7 @@ async fn a_final_runs_in_one_block_with_its_slots() {
         .await;
     rejected(&response, "nicht beides");
 
-    // Its slots can be re-ordered (#344), but never leave it.
+    // Its slots can be re-ordered (#344); left out, they stay in it.
     let response = app
         .post(
             "/api/command/set_block_order",

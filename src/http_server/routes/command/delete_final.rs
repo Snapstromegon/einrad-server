@@ -10,6 +10,7 @@ use crate::{
     jury::{self, JuryUnitKind},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
+    timeplan::load,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -52,6 +53,18 @@ pub async fn delete_final(
         ));
     }
     jury::ensure_unit_unused(&mut tx, JuryUnitKind::Final, body.id.into()).await?;
+    // What else runs in its block goes back to its home blocks, which mustn't
+    // be over.
+    let timeplan = load(&mut tx).await?;
+    if let Some(block) = timeplan
+        .entries
+        .iter()
+        .find(|e| e.final_id == Some(body.id))
+    {
+        timeplan
+            .check_way_home(&block.slots, Some(block.id))
+            .map_err(HttpError::ErrorMessages)?;
+    }
     info!("Deleting final {}", body.id);
     sqlx::query!("DELETE FROM timeplan WHERE final_id = ?", body.id)
         .execute(&mut *tx)

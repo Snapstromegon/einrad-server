@@ -11,11 +11,15 @@ import {
 } from "../src/ts/jury-blocks.ts";
 import { dayKey, formatTime } from "../src/ts/utils.ts";
 
-const act = (id) => ({ Act: { id } });
+/** An act in its Vorlauf, or directly in the final `final_id`. */
+const act = (id, category_id, final_id = null) => ({
+  Act: { id, category_id, final_id },
+});
+const finalist = (final_id) => ({ Finalist: { final_id } });
 const day1 = (time) => `+002027-05-08T${time}:00.000000000Z`;
 const day2 = (time) => `+002027-05-09T${time}:00.000000000Z`;
 
-/** A start block item; `slots` default to one act. */
+/** A start block item; `slots` default to one act of the home category. */
 const start = (planned_start, description, extra = {}) => ({
   planned_start,
   timeplan_entry: {
@@ -24,7 +28,7 @@ const start = (planned_start, description, extra = {}) => ({
       home_category_id: null,
       final_id: null,
       preliminary_skipped: false,
-      slots: [act(`a-${description}`)],
+      slots: [act(`a-${description}`, extra.home_category_id)],
       ...extra,
     },
   },
@@ -56,10 +60,65 @@ describe("planBlocks", () => {
     assert.equal(blocks[0].start, day1("10:00"));
   });
 
+  test("a block runs the categories of its acts, not its home category", () => {
+    const blocks = planBlocks([
+      start(day1("10:00"), "Einzel W", {
+        home_category_id: "c1",
+        slots: [
+          act("a1", "c1"),
+          act("a3", "c2"),
+          act("a2", "c1"),
+          act("a4", "c2"),
+        ],
+      }),
+      start(day1("11:00"), "Einzel M", {
+        home_category_id: "c2",
+        slots: [],
+      }),
+      start(day2("10:00"), "Finale", {
+        final_id: "f1",
+        slots: [act("d1", "c1", "f1")],
+      }),
+    ]);
+    assert.deepEqual(blocks[0].categoryIds, ["c1", "c2"]);
+    // The emptied home block is dropped; a final takes the acts of a skipped
+    // heat, it runs the final.
+    assert.equal(blocks.length, 2);
+    assert.deepEqual(blocks[1].categoryIds, []);
+    const positions = (category) =>
+      sessionPositions(
+        { id: "u", kind: "heat" },
+        { categories: [{ id: category }] },
+        blocks,
+      );
+    assert.deepEqual(positions("c1"), [0]);
+    assert.deepEqual(positions("c2"), [0]);
+  });
+
+  test("a block runs the finals of its starts, whatever its home is", () => {
+    const blocks = planBlocks([
+      start(day1("10:00"), "Einzel W", {
+        home_category_id: "c1",
+        slots: [act("a1", "c1"), finalist("f1"), act("d1", "c2", "f2")],
+      }),
+      start(day1("11:00"), "Finale", { final_id: "f1", slots: [] }),
+    ]);
+    assert.equal(blocks.length, 1);
+    assert.deepEqual(blocks[0].categoryIds, ["c1"]);
+    assert.deepEqual(blocks[0].finalIds, ["f1", "f2"]);
+    assert.deepEqual(
+      sessionPositions({ id: "f2", kind: "final" }, { categories: [] }, blocks),
+      [0],
+    );
+  });
+
   test("drops a skipped Vorlauf and an empty start block", () => {
     const blocks = planBlocks([
       start(day1("10:00"), "A"),
-      start(day1("10:30"), "Skipped", { preliminary_skipped: true }),
+      start(day1("10:30"), "Skipped", {
+        preliminary_skipped: true,
+        slots: [],
+      }),
       start(day1("10:45"), "Empty", { slots: [{ Break: {} }] }),
       start(day1("11:00"), "NoSlots", { slots: [] }),
       start(day1("11:15"), "B"),
@@ -77,11 +136,11 @@ describe("planBlocks", () => {
     const blocks = planBlocks([
       start(day2("10:00"), "Finale", {
         final_id: "f1",
-        slots: [{ Finalist: {} }, { Finalist: {} }],
+        slots: [finalist("f1"), finalist("f1")],
       }),
     ]);
     assert.equal(blocks.length, 1);
-    assert.equal(blocks[0].finalId, "f1");
+    assert.deepEqual(blocks[0].finalIds, ["f1"]);
     assert.deepEqual(blocks[0].actIds, []);
   });
 
@@ -89,7 +148,12 @@ describe("planBlocks", () => {
     const blocks = planBlocks([
       start(day2("10:00"), "Finale", {
         final_id: "f1",
-        slots: [act("d1"), { Finalist: {} }, { Break: {} }, act("d2")],
+        slots: [
+          act("d1", "c1", "f1"),
+          finalist("f1"),
+          { Break: {} },
+          act("d2", "c1", "f1"),
+        ],
       }),
     ]);
     assert.deepEqual(blocks[0].actIds, ["d1", "d2"]);
@@ -137,7 +201,10 @@ describe("rideLevel", () => {
   test("skipped and empty blocks in between do not separate", () => {
     const b = planBlocks([
       start(day1("10:00"), "A"),
-      start(day1("10:30"), "Skipped", { preliminary_skipped: true }),
+      start(day1("10:30"), "Skipped", {
+        preliminary_skipped: true,
+        slots: [],
+      }),
       start(day1("10:40"), "Empty", { slots: [] }),
       start(day1("11:00"), "B"),
     ]);
@@ -151,24 +218,24 @@ const plan = () =>
   planBlocks([
     start(day1("10:15"), "Einzel W Expert 1", {
       home_category_id: "c1",
-      slots: [act("a1")],
+      slots: [act("a1", "c1")],
     }),
     start(day1("10:45"), "Einzel W Expert 2", {
       home_category_id: "c2",
-      slots: [act("a2")],
+      slots: [act("a2", "c2")],
     }),
     custom(day1("11:30"), "Mittagspause"),
     start(day1("12:00"), "Paar", {
       home_category_id: "c3",
-      slots: [act("a3")],
+      slots: [act("a3", "c3")],
     }),
     start(day1("12:30"), "Gruppe", {
       home_category_id: "c4",
-      slots: [act("a4")],
+      slots: [act("a4", "c4")],
     }),
     start(day2("10:00"), "Finale EW", {
       final_id: "f1",
-      slots: [act("d1"), { Finalist: {} }, { Finalist: {} }],
+      slots: [act("d1", "c5", "f1"), finalist("f1"), finalist("f1")],
     }),
   ]);
 const member = (id, is_replacement = false) => ({ id, is_replacement });
@@ -338,12 +405,27 @@ describe("sessionPositions", () => {
   const cats = (...ids) => ({ categories: ids.map((id) => ({ id })) });
   test("heat sessions and finals", () => {
     const heat = { id: "h", kind: "heat" };
-    assert.deepEqual(sessionPositions(heat, cats("c1", "c2"), blocks), [0, 1]);
+    // A Durchgang of several categories runs in the first of their blocks.
+    assert.deepEqual(sessionPositions(heat, cats("c1", "c2"), blocks), [0]);
     assert.deepEqual(sessionPositions(heat, cats("c2"), blocks), [1]);
     assert.deepEqual(sessionPositions(heat, cats("c9"), blocks), []);
     assert.deepEqual(
       sessionPositions({ id: "f1", kind: "final" }, cats("c1"), blocks),
       [5],
+    );
+  });
+});
+
+describe("sessionPositions of interleaved acts", () => {
+  test("a category with acts in two blocks belongs to the earlier one", () => {
+    const blocks = planBlocks([
+      start(day1("10:00"), "A", { slots: [act("a1", "c1"), act("a2", "c2")] }),
+      start(day1("11:00"), "B", { slots: [act("a3", "c2")] }),
+    ]);
+    const heat = { id: "h", kind: "heat" };
+    assert.deepEqual(
+      sessionPositions(heat, { categories: [{ id: "c2" }] }, blocks),
+      [0],
     );
   });
 });

@@ -105,6 +105,19 @@ export const startActId = (start: TimeplanStart | undefined) =>
 export const startCategory = (start: TimeplanStart) =>
   isFinalist(start) ? start.final_description : start.category_description;
 
+/** How many starts a block has, by what they are: "3 Küren". */
+export const startCountLabel = (block: ActsEntry | undefined) => {
+  const starts = blockStarts(block);
+  const finalists = starts.filter(isFinalist).length;
+  const [one, many] =
+    finalists === 0
+      ? ["Kür", "Küren"]
+      : finalists === starts.length
+        ? ["Finalplatz", "Finalplätze"]
+        : ["Start", "Starts"];
+  return `${starts.length} ${starts.length === 1 ? one : many}`;
+};
+
 /** The start of a slot: its act or finalist; `undefined` for a break. */
 export const slotStart = (slot: TimeplanSlot): TimeplanStart | undefined =>
   "Act" in slot ? slot.Act : "Finalist" in slot ? slot.Finalist : undefined;

@@ -251,7 +251,7 @@ _Avoid_: Finalrunde
 A reserved start in a final, named after the **code** of the heat that fills it, e.g. "1. Finalist (JE EM)", filled with an act of that heat once the heats are ranked. A heat whose preliminary round is skipped leaves its slots unused; a group final has one such slot for its heat.
 
 **Direct act** (direkt im Finale startende Kür):
-An act of a heat whose preliminary round is skipped: it starts in the final as an act, with its own progress and its category's times, in the start order the organizer sets among the finalist slots.
+An act of a heat whose preliminary round is skipped: it starts in the final as an act, with its own progress and its category's times, judged by the final's jury, in the start order the organizer sets among the finalist slots.
 _Avoid_: Finalist (it fills no slot)
 
 ### Timeplan and event day
@@ -261,7 +261,7 @@ The order of everything on the competition days, from which the expected times a
 _Avoid_: Schedule, Ablaufplan
 
 **Block** (Startblock):
-A timeplan entry in which one category or one final starts.
+A timeplan entry that is the home of one **Category** or one **Final**, whose starts run there by default. It can hold any acts and finalist slots, of several categories and finals, and they may interleave (ADR 0036). An emptied block whose starts all run in one other block shows as part of it, under both names.
 _Avoid_: Heat, Vorlauf, Vorlaufklasse, Session
 
 **Custom entry** (eigener Eintrag):
@@ -394,7 +394,7 @@ An assignment the Jury lead marks as missing on the day: it stays as history but
 _Avoid_: No-show, Cancelled
 
 **Double jury** (Doppeljury):
-Two or more whole Jury sessions of the same planned day that the Jury lead links because their juries share one table and one set of seat numbers; a session is in at most one, and a judge sits in one session of it. It carries no timing. (ADR 0027)
+Two or more whole Jury sessions of the same planned day that the Jury lead links because their juries share one table and one set of seat numbers; a session is in at most one, and a judge sits in one session of it. The link itself carries no timing. (ADR 0027)
 _Avoid_: Parallel jury, Jury pair
 
 **Seat offset** (Platzversatz):
@@ -496,9 +496,9 @@ _Avoid_: Mapping, storage config
 - An **Act** belongs to one **Category** once it is complete; a withdrawn act keeps its category but starts nowhere (the startlist and timeplan leave it out); a **Category** belongs to at most one **Heat**, all of whose categories share its discipline.
 - The best acts of a **Heat** fill the **Finalist slots** reserved for it in a **Final**; a final takes its acts only from the heats its slots name, and its categories are theirs. A heat fills at most one final.
 - A **Heat** runs its **Preliminary round** as the **Blocks** of its categories; it has no block of its own. When the preliminary round is skipped, those blocks stay but run none of its acts, and its acts are **Direct acts** of its final.
-- A **Block** runs one **Category** or one **Final**; **Custom entries** and **Breaks** fill the rest of the **Timeplan**.
+- A **Block** has one home **Category** or runs one **Final**; its acts may interleave (A1, A3, A2, A4), each keeping its own category, heat and durations. A **Heat** belongs to the earliest **Block** holding its acts. **Custom entries** and **Breaks** fill the rest of the **Timeplan**.
 - A **Judge** may be a **Linked judge** of one **Rider** of the same club (a rider is linked to at most one judge). A **Judge** registers for **Jury units** (the Vorlauf of a **Heat**, or a **Final**) for **Tasks**; the **Jury plan** assigns each judge at most one task per jury unit.
-- A **Double jury** links two or more **Jury sessions** of one day; each has a **Seat offset** per **Task**, and no two linked sessions overlap on a **Seat** number.
+- A **Double jury** links two or more **Jury sessions** of one day; each has a **Seat offset** per **Task**, and no two linked sessions overlap on a **Seat** number. On the timeplan, interleaved acts of separate heats overlap: an act starts when the floor and its own heat's jury are free (ADR 0027).
 - A **Linked judge** gets a **Ride warning** for a **Jury session** that sits in or next to a block the rider rides in.
 - A **Linked judge** can't be registered for the Vorlauf of a **Heat** whose categories the rider rides in (a **Ride conflict**); a conflict that arises later is kept and flagged.
 - A **Booking** is a **Payment** of one **Club**, an **Unassigned booking** or an **Ignored booking**; a club's **Paid** amount is the sum of its payments, set against its **Amount due**.

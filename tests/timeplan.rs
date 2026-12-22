@@ -156,6 +156,10 @@ async fn timeplan_commands_require_admin() {
             json!({ "timeplan_id": 1 }),
         ),
         (
+            "/api/command/combine_blocks",
+            json!({ "first_id": 1, "second_id": 2 }),
+        ),
+        (
             "/api/command/set_block_warmup",
             json!({ "timeplan_id": 1, "einfahrzeit_seconds": 60 }),
         ),
@@ -797,15 +801,18 @@ async fn acts_of_several_categories_run_in_any_order() {
     assert!(slot_names(&items[2]).is_empty());
     assert_eq!(items[1]["planned_duration"], 0);
 
-    // Each act takes its own category's act and judging time.
+    // Each act takes its own category's act and judging time. EWU13 is in
+    // the heat JE EW, EMU17 and EMU13 have no heat: three juries judge while
+    // the others ride.
     let acts: Vec<Value> = (0..6).map(|i| slot(&items[0], i)).collect();
     assert_eq!(acts[1]["category"], "EMU17");
     assert_eq!(acts[1]["category_description"], "Einzel Männlich U17");
     assert_eq!(acts[1]["judge_duration_seconds"], 6 * 60);
     let gaps: Vec<i64> = acts.windows(2).map(|w| planned_gap(&w[0], &w[1])).collect();
-    assert_eq!(gaps, [7 * 60, 9 * 60, 7 * 60, 9 * 60, 7 * 60]);
-    // 10 min warm-up, then 2 × 7 + 2 × 9 + 2 × 7 minutes.
-    assert_eq!(items[0]["planned_duration"], (10 + 14 + 18 + 14) * 60);
+    assert_eq!(gaps, [3 * 60, 3 * 60, 6 * 60, 3 * 60, 3 * 60]);
+    // The block ends with the last judging: EWU13's final act ends at
+    // 10 + 21 min, its jury needs 4 more.
+    assert_eq!(items[0]["planned_duration"], (10 + 21 + 4) * 60);
 
     // The CSV lists each act with its own category, in the new order.
     let csv = app.get("/api/query/get_startlist_csv", None).await;
@@ -826,6 +833,104 @@ async fn acts_of_several_categories_run_in_any_order() {
             "Einzel Weiblich U13"
         ]
     );
+}
+
+/// A double jury (#476): acts of two heats alternate in one block, A1, B1,
+/// A2, B2, with A in EWU11 (heat JE EW) and B in EWU17 (heat E EW).
+#[tokio::test]
+async fn acts_of_two_heats_interleave_in_one_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let a1 = single(&app, &owner, club_id, "Anna", false, "2018").await;
+    let a2 = single(&app, &owner, club_id, "Berta", false, "2018").await;
+    let b1 = single(&app, &owner, club_id, "Bernd", false, "2011").await;
+    let b2 = single(&app, &owner, club_id, "Bodo", false, "2011").await;
+    replace_timeplan(
+        &app,
+        &admin,
+        &[
+            category_entry("EWU11", Some(START)),
+            category_entry("EWU17", None),
+        ],
+    )
+    .await;
+    let blocks = ids(&list_timeplan(&app).await);
+    let order = [a1, b1, a2, b2];
+    let response = set_order(&app, &admin, blocks[0], order.map(act).to_vec()).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    let block = &items[0]["timeplan_entry"]["Acts"];
+    assert_eq!(
+        slot_names(&items[0]),
+        order.map(|id| id.to_string()).to_vec()
+    );
+    assert_eq!(block["categories"], json!(["EWU11", "EWU17"]));
+    // One warm-up for the block, none for the emptied home block of EWU17.
+    assert!(block["warmup_seconds"].as_i64().unwrap() > 0);
+    assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 0);
+    assert_eq!(items[1]["planned_duration"], 0);
+
+    // Every act keeps its category and takes its category's durations.
+    let acts: Vec<Value> = (0..4).map(|i| slot(&items[0], i)).collect();
+    let categories: Vec<&str> = acts
+        .iter()
+        .map(|a| a["category"].as_str().unwrap())
+        .collect();
+    assert_eq!(categories, ["EWU11", "EWU17", "EWU11", "EWU17"]);
+    assert_ne!(acts[0]["category_id"], acts[1]["category_id"]);
+    assert_ne!(
+        acts[0]["judge_duration_seconds"],
+        acts[1]["judge_duration_seconds"]
+    );
+    // EWU11 rides 3 min and is judged 4, EWU17 3 and 6, each by its own
+    // jury: A2 waits for its jury (7), B2 for the EWU17 jury (12), and the
+    // block ends with the last judging.
+    let warmup = block["warmup_seconds"].as_i64().unwrap();
+    let starts: Vec<i64> = acts
+        .iter()
+        .map(|a| {
+            (time_of(&a["planned_start"]) - time_of(&items[0]["planned_start"])).whole_seconds()
+                - warmup
+        })
+        .collect();
+    assert_eq!(starts, [0, 3 * 60, 7 * 60, 12 * 60]);
+    assert_eq!(
+        items[0]["planned_duration"].as_i64().unwrap(),
+        warmup + 21 * 60
+    );
+
+    // Weiter / Zurück walk the acts in the interleaved order.
+    let started = async || -> Vec<String> {
+        let items = predicted_items(&app).await;
+        block_acts(&items[0])
+            .iter()
+            .map(|a| a["status"].as_str().unwrap().to_string())
+            .collect()
+    };
+    step_ok(&app, &admin, "timeplan_forward").await;
+    step_ok(&app, &admin, "timeplan_forward").await;
+    assert_eq!(
+        started().await,
+        ["Started", "Planned", "Planned", "Planned"]
+    );
+    step_ok(&app, &admin, "timeplan_forward").await;
+    step_ok(&app, &admin, "timeplan_forward").await;
+    assert_eq!(started().await, ["Ended", "Started", "Planned", "Planned"]);
+    step_ok(&app, &admin, "timeplan_backward").await;
+    assert_eq!(started().await, ["Ended", "Planned", "Planned", "Planned"]);
+
+    // An act the order leaves out goes back to its home block.
+    let response = set_order(&app, &admin, blocks[0], vec![act(a1), act(b1), act(a2)]).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let items = predicted_items(&app).await;
+    assert_eq!(
+        slot_names(&items[0]),
+        [a1, b1, a2].map(|id| id.to_string()).to_vec()
+    );
+    assert_eq!(slot_names(&items[1]), [b2.to_string()]);
 }
 
 #[tokio::test]
@@ -1948,6 +2053,344 @@ async fn start_blocks_cant_be_internal() {
         )
         .await;
     assert_ne!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+async fn combine(app: &TestApp, admin: &str, first_id: i64, second_id: i64) -> TestResponse {
+    app.post(
+        "/api/command/combine_blocks",
+        json!({ "first_id": first_id, "second_id": second_id }),
+        Some(admin),
+    )
+    .await
+}
+
+/// Two start blocks, EWU13 with Anna, Berta, Clara and EMU13 with Max and
+/// Moritz, in their default order; returns their ids and the act ids.
+async fn two_age_groups(app: &TestApp, admin: &str) -> ([i64; 2], [ActId; 3], [ActId; 2]) {
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let mut girls = vec![];
+    for name in ["Anna", "Berta", "Clara"] {
+        girls.push(single(app, &owner, club_id, name, false, "2015").await);
+    }
+    let mut boys = vec![];
+    for name in ["Max Müller", "Moritz"] {
+        boys.push(single(app, &owner, club_id, name, true, "2015").await);
+    }
+    set_act_order(
+        app,
+        admin,
+        &[girls[0], girls[1], girls[2], boys[0], boys[1]],
+    )
+    .await;
+    replace_timeplan(
+        app,
+        admin,
+        &[
+            category_entry("EWU13", Some(START)),
+            category_entry("EMU13", None),
+        ],
+    )
+    .await;
+    let blocks = ids(&list_timeplan(app).await);
+    (
+        [blocks[0], blocks[1]],
+        [girls[0], girls[1], girls[2]],
+        [boys[0], boys[1]],
+    )
+}
+
+fn names(acts: &[ActId]) -> Vec<String> {
+    acts.iter().map(ToString::to_string).collect()
+}
+
+/// A start block's name, description and the block it is combined into.
+fn naming(item: &Value) -> [&Value; 3] {
+    let block = &item["timeplan_entry"]["Acts"];
+    [&block["name"], &block["description"], &block["merged_into"]]
+}
+
+#[tokio::test]
+async fn combine_blocks_starts_with_the_bigger_group_in_the_first_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+
+    let response = combine(&app, &admin, boys_block, girls_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    // The girls' block was the first entry: the boys' takes over its start.
+    let entries = list_timeplan(&app).await;
+    assert_eq!(ids(&entries), [boys_block, girls_block]);
+    assert_eq!(entries[0]["earliest_start_time"], START);
+    assert!(entries[1]["earliest_start_time"].is_null());
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, b1, a2, b2, a3]));
+    assert!(slot_names(&items[1]).is_empty());
+}
+
+#[tokio::test]
+async fn combined_blocks_show_as_one_until_they_are_separated() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], _, _) = two_age_groups(&app, &admin).await;
+    let before = predicted_items(&app).await;
+    let [girls_name, girls_description, girls_merged] = naming(&before[0]);
+    let [boys_name, boys_description, boys_merged] = naming(&before[1]);
+    assert_eq!((girls_name, boys_name), (&json!("EWU13"), &json!("EMU13")));
+    assert!(girls_merged.is_null() && boys_merged.is_null());
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let items = predicted_items(&app).await;
+    let description = format!(
+        "{} + {}",
+        girls_description.as_str().unwrap(),
+        boys_description.as_str().unwrap()
+    );
+    assert_eq!(
+        naming(&items[0]),
+        [&json!("EWU13 + EMU13"), &json!(description), &Value::Null]
+    );
+    assert_eq!(naming(&items[1])[2], &json!(girls_block));
+
+    let response = app
+        .post(
+            "/api/command/reset_block_order",
+            json!({ "timeplan_id": girls_block }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let items = predicted_items(&app).await;
+    assert_eq!(naming(&items[0]), naming(&before[0]));
+    assert_eq!(naming(&items[1]), naming(&before[1]));
+}
+
+#[tokio::test]
+async fn an_emptied_block_with_an_own_start_time_still_shows() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([_, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+
+    // By hand; the girls' block is the first entry and holds the start.
+    let slots = [a1, a2, a3, b1, b2].map(act).to_vec();
+    let response = set_order(&app, &admin, boys_block, slots).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    assert!(slot_names(&items[0]).is_empty());
+    assert!(naming(&items[0])[2].is_null());
+    assert_eq!(naming(&items[1])[0], "EMU13");
+}
+
+#[tokio::test]
+async fn combine_blocks_hands_the_second_blocks_start_time_on() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], _, _) = two_age_groups(&app, &admin).await;
+    let mut boys = category_entry("EMU13", Some("2026-04-19T11:00:00Z"));
+    boys["id"] = json!(boys_block);
+    for (path, body) in [
+        ("edit_timeplan_entry", boys),
+        ("add_timeplan_entry", custom_entry("Mittagspause", 900)),
+    ] {
+        let response = app
+            .post(&format!("/api/command/{path}"), body, Some(&admin))
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let entries = list_timeplan(&app).await;
+    assert!(entries[1]["earliest_start_time"].is_null());
+    assert_eq!(entries[2]["earliest_start_time"], "2026-04-19T11:00:00Z");
+}
+
+#[tokio::test]
+async fn a_combined_block_moves_past_what_shows_and_takes_its_parts_along() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], _, _) = two_age_groups(&app, &admin).await;
+    let response = app
+        .post(
+            "/api/command/add_timeplan_entry",
+            custom_entry("Mittagspause", 900),
+            Some(&admin),
+        )
+        .await;
+    let pause = response.body["id"].as_i64().unwrap();
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let step = async |path: &str, id: i64| {
+        app.post(
+            &format!("/api/command/{path}"),
+            json!({ "id": id }),
+            Some(&admin),
+        )
+        .await
+        .status
+    };
+
+    assert_eq!(
+        step("move_timeplan_down", girls_block).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        ids(&list_timeplan(&app).await),
+        [pause, girls_block, boys_block]
+    );
+    assert_eq!(
+        step("move_timeplan_down", girls_block).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(step("move_timeplan_down", pause).await, StatusCode::OK);
+    assert_eq!(
+        ids(&list_timeplan(&app).await),
+        [girls_block, boys_block, pause]
+    );
+}
+
+#[tokio::test]
+async fn combine_blocks_lets_the_longer_group_finish_alone() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, b1, a2, b2, a3]));
+    assert!(slot_names(&items[1]).is_empty());
+}
+
+#[tokio::test]
+async fn combine_blocks_keeps_the_breaks_of_both_blocks_at_the_end() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    let response = set_order(
+        &app,
+        &admin,
+        girls_block,
+        vec![act(a1), new_break("Mädchenpause", 60), act(a2), act(a3)],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let response = set_order(
+        &app,
+        &admin,
+        boys_block,
+        vec![new_break("Jungenpause", 60), act(b1), act(b2)],
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    let mut expected = names(&[a1, b1, a2, b2, a3]);
+    expected.extend(["Pause Mädchenpause".into(), "Pause Jungenpause".into()]);
+    assert_eq!(slot_names(&items[0]), expected);
+    assert!(slot_names(&items[1]).is_empty());
+}
+
+#[tokio::test]
+async fn combine_blocks_keeps_the_started_slots_of_the_first_block_first() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    // Warm-up and a1 starts.
+    for _ in 0..2 {
+        step_ok(&app, &admin, "timeplan_forward").await;
+    }
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, a2, b1, a3, b2]));
+    assert_eq!(
+        slot_states(&items[0]),
+        ["Started", "Planned", "Planned", "Planned", "Planned"]
+    );
+}
+
+#[tokio::test]
+async fn combine_blocks_refuses_a_started_second_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    for _ in 0..2 {
+        step_ok(&app, &admin, "timeplan_forward").await;
+    }
+
+    let response = combine(&app, &admin, boys_block, girls_block).await;
+
+    rejected(&response, "begonnen");
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, a2, a3]));
+    assert_eq!(slot_names(&items[1]), names(&[b1, b2]));
+}
+
+#[tokio::test]
+async fn combine_blocks_refuses_an_ended_first_block() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], _, _) = two_age_groups(&app, &admin).await;
+    // Warm-up, three acts with their ends: EWU13 ends, EMU13 starts.
+    for _ in 0..7 {
+        step_ok(&app, &admin, "timeplan_forward").await;
+    }
+    assert_eq!(predicted_items(&app).await[0]["status"], "Ended");
+
+    let response = combine(&app, &admin, girls_block, boys_block).await;
+
+    rejected(&response, "beendet");
+}
+
+#[tokio::test]
+async fn combine_blocks_refuses_invalid_pairs() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let ([girls_block, boys_block], [a1, a2, a3], [b1, b2]) = two_age_groups(&app, &admin).await;
+    let response = app
+        .post(
+            "/api/command/add_timeplan_entry",
+            custom_entry("Mittagspause", 900),
+            Some(&admin),
+        )
+        .await;
+    let custom = response.body["id"].as_i64().unwrap();
+
+    let same = combine(&app, &admin, girls_block, girls_block).await;
+    rejected(&same, "zwei verschiedene");
+    let not_a_block = combine(&app, &admin, girls_block, custom).await;
+    rejected(&not_a_block, "Startblöcke");
+    let not_a_block = combine(&app, &admin, custom, boys_block).await;
+    rejected(&not_a_block, "Startblöcke");
+    let unknown = combine(&app, &admin, girls_block, 999_999).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    let unknown = combine(&app, &admin, 999_999, boys_block).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+
+    let items = predicted_items(&app).await;
+    assert_eq!(slot_names(&items[0]), names(&[a1, a2, a3]));
+    assert_eq!(slot_names(&items[1]), names(&[b1, b2]));
 }
 
 async fn set_warmup(
