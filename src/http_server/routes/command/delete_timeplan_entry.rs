@@ -7,7 +7,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{Slot, load},
+    timeplan::load,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -44,11 +44,12 @@ pub async fn delete_timeplan_entry(
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
 
-    // Its acts go back to their home blocks, which mustn't be over.
+    // Its starts go back to their home blocks, which mustn't be over.
     let timeplan = load(&mut tx).await?;
     if let Some(block) = timeplan.entries.iter().find(|e| e.id == body.id) {
         timeplan
-            .check_way_home(block.slots.iter().filter_map(Slot::act), Some(block.id))
+            .check_final_can_leave(block)
+            .and_then(|()| timeplan.check_way_home(&block.slots, Some(block.id)))
             .map_err(HttpError::ErrorMessages)?;
     }
 

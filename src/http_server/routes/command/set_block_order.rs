@@ -20,12 +20,10 @@ pub struct SetBlockOrderResponse {}
 /// One slot of a start block.
 #[derive(Debug, Deserialize, ToSchema)]
 pub enum BlockSlotInput {
-    /// An act, from this block or any other (if it hasn't started). In a
-    /// final's block: an act of a heat whose Vorlauf is skipped, which
-    /// starts directly in this final.
+    /// An act, from this block or any other (if it hasn't started).
     Act { act_id: ActId },
-    /// A final's block only: one of its finalist slots, by heat and number
-    /// ("2. Finalist (E EM 1)").
+    /// A finalist slot of a planned final, by heat and number ("2. Finalist
+    /// (E EM 1)"), from this block or any other (if it hasn't started).
     Finalist { heat_id: HeatId, number: i64 },
     /// A break. With `id`: an existing break of this block, whose label and
     /// duration change, also while it runs. Without: a new break.
@@ -48,17 +46,15 @@ fn invalid(message: &str) -> HttpError {
     HttpError::ErrorMessages(message.to_string())
 }
 
-/// Sets the order of a start block: which acts (of any category) and breaks
-/// run in it, and in which order.
+/// Sets the order of a start block: which starts (acts of any category,
+/// finalist slots of any final) and breaks run in it, and in which order.
 ///
-/// Acts from other blocks leave them. Acts of this block that the list leaves
-/// out go back to their home block (the first block of their category), to
-/// its end; breaks it leaves out are deleted. Only slots that haven't started
-/// can be moved, also in the running block. Ended blocks can't be changed.
-///
-/// A final's block orders its finalist slots and the acts of its skipped
-/// heats the same way; it takes no other acts, and they go to no other
-/// block. Slots and acts it leaves out follow at its end.
+/// Starts from other blocks leave them. Starts of this block that the list
+/// leaves out go back to their home block, to its end: the first block of
+/// their category, or their final's block for finalist slots and for acts
+/// whose Vorlauf is skipped. Breaks it leaves out are deleted. Only slots that
+/// haven't started can be moved, also in the running block. Ended blocks can't
+/// be changed.
 #[utoipa::path(
     post,
     tags=["command", "timeplan"],
@@ -90,8 +86,6 @@ pub async fn set_block_order(
     if block.kind != EntryKind::Acts {
         return Err(invalid("Nur Startblöcke haben eine Reihenfolge."));
     }
-    let final_id = block.final_id;
-    let final_name = block.final_name.as_deref();
     if block.ended_at.is_some() {
         return Err(invalid("Der Block ist schon beendet."));
     }
@@ -147,36 +141,18 @@ pub async fn set_block_order(
                         act.name
                     )));
                 }
-                match (final_id, timeplan.direct_acts.get(act_id)) {
-                    (Some(id), Some(direct)) if id == *direct => {}
-                    (Some(_), _) => {
-                        return Err(invalid(&format!(
-                            "„{}“ startet nicht direkt im Finale „{}“: ins Finale kommen nur die Küren von Vorlaufklassen, deren Vorlauf entfällt.",
-                            act.name,
-                            final_name.unwrap_or_default()
-                        )));
-                    }
-                    (None, Some(direct)) => {
-                        let direct = crate::finals::name_of(&mut tx, *direct)
-                            .await?
-                            .unwrap_or_default();
-                        return Err(invalid(&format!(
-                            "„{}“ startet direkt im Finale „{direct}“, ihr Vorlauf entfällt.",
-                            act.name
-                        )));
-                    }
-                    (None, None) => {}
-                }
                 if !acts.insert(*act_id) {
                     return Err(invalid("Eine Kür kann nur einmal im Block stehen."));
                 }
             }
             BlockSlotInput::Finalist { heat_id, number } => {
-                if final_id.is_none() {
-                    return Err(invalid("Finalplätze stehen nur im Block ihres Finales."));
-                }
-                let heat = block.slots[started..].iter().find_map(|slot| match slot {
-                    Slot::Finalist(f) if f.heat_id == *heat_id && f.number == *number => {
+                let mut slots = timeplan.entries.iter().flat_map(|e| &e.slots);
+                let heat = slots.find_map(|slot| match slot {
+                    Slot::Finalist(f)
+                        if f.heat_id == *heat_id
+                            && f.number == *number
+                            && f.started_at.is_none() =>
+                    {
                         Some(f.group_label.as_str())
                     }
                     _ => None,
@@ -193,7 +169,7 @@ pub async fn set_block_order(
                 let label = crate::finals::finalist_label(*number, &heat_name);
                 if !open {
                     return Err(invalid(&format!(
-                        "„{label}“ gibt es in diesem Finale nicht, er hat schon begonnen oder der Vorlauf seiner Vorlaufklasse entfällt."
+                        "„{label}“ gibt es in keinem geplanten Finale, er hat schon begonnen oder der Vorlauf seiner Vorlaufklasse entfällt."
                     )));
                 }
                 if !finalists.insert((heat_id, *number)) {
@@ -226,10 +202,11 @@ pub async fn set_block_order(
         }
     }
 
-    // Acts left out go back to their home block, which mustn't be over.
-    let left_out = block.slots.iter().filter_map(|slot| match slot {
-        Slot::Act(act) if !acts.contains(&act.id) => Some(act),
-        _ => None,
+    // Starts left out go back to their home block, which mustn't be over.
+    let left_out = block.slots.iter().filter(|slot| match slot {
+        Slot::Act(act) => !acts.contains(&act.id),
+        Slot::Finalist(f) => !finalists.contains(&(&f.heat_id, f.number)),
+        Slot::Break(_) => false,
     });
     timeplan
         .check_way_home(left_out, None)
@@ -240,7 +217,7 @@ pub async fn set_block_order(
         block.id,
         body.slots.len()
     );
-    // Breaks left out are deleted; acts left out go home, since they no
+    // Breaks left out are deleted; starts left out go home, since they no
     // longer sit in any block's slots.
     for id in own_breaks.iter().filter(|id| {
         !body.slots.iter().any(
@@ -285,16 +262,26 @@ pub async fn set_block_order(
                 sqlx::query!("DELETE FROM timeplan_slots WHERE act_id = ?", act_id)
                     .execute(&mut *tx)
                     .await?;
+                let in_final = timeplan.direct_acts.contains_key(act_id);
                 sqlx::query!(
-                    "INSERT INTO timeplan_slots (timeplan_id, position, act_id) VALUES (?, ?, ?)",
+                    "INSERT INTO timeplan_slots (timeplan_id, position, act_id, in_final) VALUES (?, ?, ?, ?)",
                     block.id,
                     position,
-                    act_id
+                    act_id,
+                    in_final
                 )
                 .execute(&mut *tx)
                 .await?;
             }
             BlockSlotInput::Finalist { heat_id, number } => {
+                // From any other block.
+                sqlx::query!(
+                    "DELETE FROM timeplan_slots WHERE heat_id = ? AND number = ?",
+                    heat_id,
+                    number
+                )
+                .execute(&mut *tx)
+                .await?;
                 sqlx::query!(
                     "INSERT INTO timeplan_slots (timeplan_id, position, heat_id, number) VALUES (?, ?, ?, ?)",
                     block.id,

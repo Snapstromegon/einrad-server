@@ -446,13 +446,13 @@ describe("jury seats: summary and days", () => {
 });
 
 describe("jury seats: block line", () => {
-  const block = (position, title, categoryIds, finalId = null) => ({
+  const block = (position, title, categoryIds, finalIds = []) => ({
     position,
     day: "2027-4-3",
     title,
     isCustom: false,
     categoryIds,
-    finalId,
+    finalIds,
     actIds: [],
     start: "2027-04-03T13:30:00",
   });

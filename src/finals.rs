@@ -4,8 +4,9 @@
 //! A final has slot groups, each filled from a heat (see `crate::heats`),
 //! e.g. 4 × "E EM 1", then 4 × "E EM 2". They are stored as one
 //! `final_slots` row per slot, which also holds the slot's live state, like
-//! an act's. A final runs in at most one timeplan block
-//! (`timeplan.final_id`); see `crate::timeplan`. Its categories are those
+//! an act's. A final is the home of at most one timeplan block
+//! (`timeplan.final_id`), but its starts can run in any; see
+//! `crate::timeplan`. Its categories are those
 //! of its heats.
 //!
 //! Once the heats are judged, admins place acts of a slot's heat in it. The
@@ -355,7 +356,7 @@ pub async fn check_plannable(
     .map_err(|e| e.to_string())?;
     if planned {
         return Err(format!(
-            "Das Finale „{final_name}“ ist schon im Zeitplan; jedes Finale läuft in einem Block."
+            "Das Finale „{final_name}“ ist schon im Zeitplan; jedes Finale hat einen eigenen Block."
         ));
     }
     Ok(())

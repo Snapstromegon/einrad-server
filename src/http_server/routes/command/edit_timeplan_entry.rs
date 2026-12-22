@@ -9,7 +9,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{EntryFields, EntryKind, Slot, load},
+    timeplan::{EntryFields, EntryKind, load},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -88,18 +88,23 @@ pub async fn edit_timeplan_entry(
             .await
             .map_err(HttpError::ErrorMessages)?;
     }
-    // A final's block holds only the final's slots.
-    let drops_slots = fields.kind == EntryKind::Custom || fields.final_id.is_some();
+    let drops_slots = fields.kind == EntryKind::Custom;
 
-    // Acts that leave the block go back to their home blocks, which mustn't
-    // be over: all of them when it becomes a custom entry or a final's block,
-    // those of its old category when that changes.
+    // Starts that leave the block go back to their home blocks, which mustn't
+    // be over: all of them when it becomes a custom entry, the acts of its old
+    // category when that changes.
     let timeplan = load(&mut tx).await?;
     if let Some(block) = timeplan.entries.iter().find(|e| e.id == body.id) {
-        let leaving =
-            block.slots.iter().filter_map(Slot::act).filter(|act| {
-                drops_slots || (fields.category_id != block.category_id && !act.stored)
-            });
+        if fields.final_id != block.final_id {
+            timeplan
+                .check_final_can_leave(block)
+                .map_err(HttpError::ErrorMessages)?;
+        }
+        let leaving = block.slots.iter().filter(|slot| {
+            drops_slots
+                || (fields.category_id != block.category_id
+                    && slot.act().is_some_and(|act| !act.stored))
+        });
         timeplan
             .check_way_home(leaving, Some(block.id))
             .map_err(HttpError::ErrorMessages)?;
@@ -137,7 +142,7 @@ pub async fn edit_timeplan_entry(
         return Err(HttpError::StatusCode(StatusCode::NOT_FOUND));
     }
     if drops_slots {
-        // Its acts go back to their home blocks.
+        // Its starts go back to their home blocks.
         sqlx::query!("DELETE FROM timeplan_slots WHERE timeplan_id = ?", body.id)
             .execute(&mut *tx)
             .await?;

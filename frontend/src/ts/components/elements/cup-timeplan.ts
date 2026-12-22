@@ -12,6 +12,7 @@ import {
   actClubNames,
   blockPlayedActs,
   blockStarts,
+  startCountLabel,
   type CheckInMap,
   checkInStats,
   finalistAct,
@@ -732,7 +733,7 @@ export default class CupTimeplan extends LitElement {
         ${
           block.final_name
             ? html`<span class="count"
-                >${blockStarts(block).length} Finalplätze</span
+                >${startCountLabel(block)}</span
               >`
             : // For admins the music chip ("♪ x/y") already counts the acts.
               this.isAdmin

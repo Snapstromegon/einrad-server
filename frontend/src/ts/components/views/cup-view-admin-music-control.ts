@@ -30,6 +30,7 @@ import {
   blockOf,
   blockPlayedActs,
   blockStarts,
+  startCountLabel,
   breakEnd,
   type CheckInMap,
   checkInMap,
@@ -1327,9 +1328,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         ? actPosition(live.acts, start)
         : // Empty blocks: the "Ohne Küren" chip says it already.
           count
-          ? live.acts?.final_name
-            ? `${count} ${count === 1 ? "Finalplatz" : "Finalplätze"}`
-            : `${count} ${count === 1 ? "Kür" : "Küren"}`
+          ? startCountLabel(live.acts)
           : "";
     return html`<div class="status">
       <h1>${title}</h1>

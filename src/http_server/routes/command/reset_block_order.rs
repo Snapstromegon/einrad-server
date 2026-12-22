@@ -10,7 +10,7 @@ use crate::{
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{Slot, load},
+    timeplan::load,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -23,10 +23,11 @@ pub struct ResetBlockOrderBody {
 
 /// Puts a start block back to category order.
 ///
-/// Deletes the block's stored order and its breaks. Acts that came from
+/// Deletes the block's stored order and its breaks. Starts that came from
 /// other blocks go back to their home blocks, unless one of those has ended;
-/// acts of its category that sit in other blocks stay there. A final's block
-/// gets its slots' order back, followed by the acts of its skipped heats.
+/// starts of its category or final that sit in other blocks stay there. A
+/// final's block gets its slots' order back, followed by the acts of its
+/// skipped heats.
 /// Blocks that have started keep their order.
 #[utoipa::path(
     post,
@@ -61,9 +62,9 @@ pub async fn reset_block_order(
             "Gestartete Blöcke behalten ihre Reihenfolge.".to_string(),
         ));
     }
-    // Acts from other blocks go back to theirs, which mustn't be over.
+    // Starts from other blocks go back to theirs, which mustn't be over.
     timeplan
-        .check_way_home(block.slots.iter().filter_map(Slot::act), None)
+        .check_way_home(&block.slots, None)
         .map_err(HttpError::ErrorMessages)?;
 
     info!("Resetting the order of timeplan block {}", body.timeplan_id);

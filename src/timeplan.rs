@@ -15,21 +15,26 @@
 //! 3. Slots that have started come first (keeping their order), so "Weiter"
 //!    and "Zurück" always see the done part of a block as a prefix.
 //!
-//! A block running a final (`timeplan.final_id`) holds the final's reserved
-//! slots instead ("1. Finalist (JE EM)", see `crate::finals`). They run and
-//! are judged like acts, with the final's durations. Once the final's
-//! placement is published, each slot carries its placed act, whose song
-//! plays in it; the act's own progress (in its heat) stays untouched.
+//! A block's home is a category or a final (`timeplan.final_id`). A final's
+//! starts are its reserved slots ("1. Finalist (JE EM)", see
+//! `crate::finals`). They run and are judged like acts, with the final's
+//! durations. Once the final's placement is published, each slot carries its
+//! placed act, whose song plays in it; the act's own progress (in its heat)
+//! stays untouched.
 //!
 //! A heat whose Vorlauf is skipped (`heats.skip`, #344) starts directly in
 //! its final, if that is planned: its acts run there as acts (*direct
 //! acts*, with their own progress and their category's durations), its
 //! finalist slots go unused, and its categories' blocks run none of its
 //! acts ("Vorlauf entfällt"), so they take no time unless other acts or
-//! breaks sit in them. A final's block runs its stored slots (direct acts,
-//! finalist slots by heat and number, breaks), then its other finalist
-//! slots, then its other direct acts in category order. Running the Vorlauf
-//! again puts everything back where it was.
+//! breaks sit in them.
+//!
+//! Like acts, a final's starts can be stored in any block, by act or by heat
+//! and number; those not stored follow in the final's own block: first the
+//! finalist slots, then the direct acts in category order. A stored act
+//! counts only for the start it was placed for (`timeplan_slots.in_final`),
+//! so running the Vorlauf again puts everything back where it was. A final
+//! without an own block isn't planned: none of its starts run.
 //!
 //! A start block is *empty* when it has no acts (or finalist slots) at the
 //! moment of reading. Empty blocks are skipped: they take no time, and
@@ -453,37 +458,77 @@ impl Timeplan {
         self.entries.iter().find(|e| e.id == *id)
     }
 
-    /// Checks that acts leaving their slots can go back to their home block:
-    /// one that has ended would never run them. `without` as in
+    /// The block that runs the starts of a final that aren't stored in
+    /// another one, leaving out `without` as in [`Self::home_block`].
+    fn final_block(&self, final_id: FinalId, without: Option<i64>) -> Option<&Entry> {
+        self.entries
+            .iter()
+            .find(|e| e.final_id == Some(final_id) && Some(e.id) != without)
+    }
+
+    /// Checks that `block` can stop being its final's own block: without one
+    /// the final isn't planned, so its starts in other blocks would vanish.
+    pub fn check_final_can_leave(&self, block: &Entry) -> Result<(), String> {
+        let Some(final_id) = block.final_id else {
+            return Ok(());
+        };
+        let elsewhere = self
+            .entries
+            .iter()
+            .filter(|e| e.id != block.id)
+            .flat_map(|e| &e.slots)
+            .any(|slot| match slot {
+                Slot::Act(act) => self.direct_acts.get(&act.id) == Some(&final_id),
+                Slot::Finalist(finalist) => finalist.final_id == final_id,
+                Slot::Break(_) => false,
+            });
+        if !elsewhere {
+            return Ok(());
+        }
+        Err(format!(
+            "Starts des Finales „{}“ laufen in anderen Blöcken und würden ohne diesen Block aus dem Zeitplan fallen. Er kann leer stehen bleiben, dann wird er übersprungen.",
+            block.final_name.as_deref().unwrap_or_default()
+        ))
+    }
+
+    /// Checks that starts leaving their slots can go back to their home
+    /// block: one that has ended would never run them. `without` as in
     /// [`Self::home_block`].
     pub fn check_way_home<'a>(
         &self,
-        acts: impl IntoIterator<Item = &'a ActSlot>,
+        slots: impl IntoIterator<Item = &'a Slot>,
         without: Option<i64>,
     ) -> Result<(), String> {
-        let stranded: Vec<String> = acts
+        let stranded: Vec<String> = slots
             .into_iter()
-            .filter(|act| act.started_at.is_none())
-            // A direct act's home is its final's block, not its category's.
-            .filter(|act| !self.direct_acts.contains_key(&act.id))
-            .filter(|act| {
-                self.home_block(act.category_id, without)
-                    .is_some_and(|home| home.ended_at.is_some())
-            })
-            .map(|act| {
-                let name = if act.name.trim().is_empty() {
-                    "ohne Titel"
-                } else {
-                    act.name.trim()
+            .filter(|slot| !slot.is_started())
+            .filter_map(|slot| {
+                let (home, name) = match slot {
+                    Slot::Act(act) => {
+                        let home = match self.direct_acts.get(&act.id) {
+                            Some(final_id) => self.final_block(*final_id, without),
+                            None => self.home_block(act.category_id, without),
+                        };
+                        let name = match act.name.trim() {
+                            "" => "ohne Titel",
+                            name => name,
+                        };
+                        (home, format!("„{name}“ ({})", act.category))
+                    }
+                    Slot::Finalist(finalist) => (
+                        self.final_block(finalist.final_id, without),
+                        format!("„{}“", finalist.label()),
+                    ),
+                    Slot::Break(_) => return None,
                 };
-                format!("„{name}“ ({})", act.category)
+                home?.ended_at.map(|_| name)
             })
             .collect();
         if stranded.is_empty() {
             return Ok(());
         }
         Err(format!(
-            "Der Startblock ihrer Kategorie ist schon beendet, dort würden sie nie aufgerufen: {}. Bitte erst in einen anderen Block verschieben.",
+            "Der Startblock ihrer Kategorie oder ihres Finales ist schon beendet, dort würden sie nie aufgerufen: {}. Bitte erst in einen anderen Block verschieben.",
             stranded.join(", ")
         ))
     }
@@ -705,11 +750,11 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
     .fetch_all(&mut *db)
     .await?
     {
-        // A withdrawn act has no category at the moment: the slot shows as
-        // open.
-        if skipped_heats.contains(&row.heat_id) {
+        if skipped_heats.contains(&row.heat_id) || !planned_finals.contains(&row.final_id) {
             continue;
         }
+        // A withdrawn act has no category at the moment: the slot shows as
+        // open.
         let act = row
             .act_id
             .filter(|_| row.placement_published)
@@ -733,12 +778,10 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
     }
 
     let mut stored: HashMap<i64, Vec<Slot>> = HashMap::new();
-    // Acts in a block's slots, also those hidden at the moment: they never
-    // show up in their home block on top.
+    // Acts and finalist slots in a block's slots: they don't show up in their
+    // home block on top.
     let mut placed: HashSet<ActId> = HashSet::new();
-    // The direct acts and finalist slots a final's block stores.
-    let mut placed_in_final: HashSet<FinalSlotId> = HashSet::new();
-    let mut placed_direct: HashSet<ActId> = HashSet::new();
+    let mut placed_finalists: HashSet<FinalSlotId> = HashSet::new();
     // The start blocks, with the final running in them.
     let act_blocks: HashMap<i64, Option<FinalId>> = rows
         .iter()
@@ -751,6 +794,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             id as "id!",
             timeplan_id,
             act_id as "act_id: ActId",
+            in_final,
             label,
             duration_seconds,
             started_at as "started_at: OffsetDateTime",
@@ -769,38 +813,29 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         };
         let slots = stored.entry(row.timeplan_id).or_default();
         match (row.act_id, row.heat_id, row.number) {
-            // In a final's block: only its direct acts. Elsewhere: no
-            // direct act, it runs in its final.
-            (Some(act_id), _, _) => match (final_id, direct_acts.get(&act_id)) {
-                (Some(id), Some(direct)) if id == *direct => {
-                    placed_direct.insert(act_id);
+            // Placed for its other start (Vorlauf or final): doesn't count.
+            (Some(act_id), _, _) => {
+                if row.in_final == direct_acts.contains_key(&act_id)
+                    && let Some(act) = acts.get(&act_id)
+                {
+                    placed.insert(act_id);
                     slots.push(Slot::Act(ActSlot {
                         stored: true,
-                        ..acts[&act_id].clone()
+                        ..act.clone()
                     }));
                 }
-                (None, None) => {
-                    placed.insert(act_id);
-                    if let Some(act) = acts.get(&act_id) {
-                        slots.push(Slot::Act(ActSlot {
-                            stored: true,
-                            ..act.clone()
-                        }));
-                    }
-                }
-                _ => {}
-            },
+            }
             // A final's slot, by heat and number; gone or unused ones are
-            // left out.
+            // left out. The block's own final first, should old data have a
+            // heat in two.
             (None, Some(heat_id), Some(number)) => {
                 let finalist = final_id
                     .and_then(|id| finalists.get(&id))
-                    .and_then(|slots| {
-                        slots
-                            .iter()
-                            .find(|slot| slot.heat_id == heat_id && slot.number == number)
-                    })
-                    .filter(|slot| placed_in_final.insert(slot.id));
+                    .into_iter()
+                    .chain(finalists.values())
+                    .flatten()
+                    .find(|slot| slot.heat_id == heat_id && slot.number == number)
+                    .filter(|slot| placed_finalists.insert(slot.id));
                 if let Some(finalist) = finalist {
                     slots.push(Slot::Finalist(finalist.clone()));
                 }
@@ -829,7 +864,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         let mut einfahrzeit_seconds = 0;
         let mut preliminary_skipped = false;
         if row.kind == EntryKind::Acts {
-            // A final's block holds its stored slots, then its other
+            // After its stored slots, a final's block runs the final's other
             // finalist slots, then the other acts of its skipped heats, by
             // category.
             if let Some(final_id) = row.final_id {
@@ -838,14 +873,13 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
                         .remove(&final_id)
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|slot| !placed_in_final.contains(&slot.id))
+                        .filter(|slot| !placed_finalists.contains(&slot.id))
                         .map(Slot::Finalist),
                 );
                 let mut direct: Vec<&ActSlot> = acts_in_order
                     .iter()
                     .filter(|act| {
-                        direct_acts.get(&act.id) == Some(&final_id)
-                            && !placed_direct.contains(&act.id)
+                        direct_acts.get(&act.id) == Some(&final_id) && !placed.contains(&act.id)
                     })
                     .collect();
                 direct.sort_by_key(|act| category_order.get(&act.category_id));
