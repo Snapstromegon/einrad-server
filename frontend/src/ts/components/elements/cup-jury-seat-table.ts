@@ -30,7 +30,12 @@ import {
   type RideBlock,
   type RideConflict,
 } from "../../jury-blocks";
-import { linkNames, seatGroups } from "../../double-jury";
+import {
+  linkMembers,
+  linkNames,
+  linkWarnings,
+  seatGroups,
+} from "../../double-jury";
 import {
   canSubstitute,
   formatLongDay,
@@ -866,18 +871,21 @@ export class CupJurySeatTable extends LitElement {
 
   /** The ride conflicts of the linked judges with one Durchgang. */
   private conflictsOf(unit: JuryUnit, session: JurySession) {
+    const link = session.double_jury?.id;
     return this.rides
       ? judgeConflicts(
           this.judges,
-          unit,
-          session,
+          link ? linkMembers(this.units, link) : [{ unit, session }],
           this.rides.index,
           this.rides.blocks,
         )
       : new Map<string, RideConflict>();
   }
 
-  /** Every warning of the plan once: empty seats, 15-year-olds, over max, rides. */
+  /**
+   * Every warning of the plan once: empty seats, 15-year-olds, over max,
+   * rides, double juries.
+   */
   private summaryLines(
     units: JuryUnit[],
     conflicts: Map<string, Map<string, RideConflict>>,
@@ -922,6 +930,9 @@ export class CupJurySeatTable extends LitElement {
       this.judges,
       this.units,
     )) {
+      add(text, "warn");
+    }
+    for (const text of linkWarnings(this.units, this.rides?.blocks ?? [])) {
       add(text, "warn");
     }
     return lines;

@@ -12,7 +12,7 @@ This refines ADR 0019 and ADR 0020. Two heats can be judged by two juries at the
 
 **Reserve seats take no offset** (ADR 0029). They keep their local number ("Ersatz T1") also in a double jury, and are part neither of the default offsets nor of the overlap check: they are no places in the shared numbering. A reserve still is the judge's one seat in the link.
 
-**The day is checked when the link is saved.** A later timeplan change that moves a linked session to another day leaves the link as it is.
+**The day is checked when the link is saved.** A later timeplan change that moves a linked session to another day leaves the link as it is; the jury plan warns about it.
 
 **A judge sits in one session per double jury.** The rule "once per Durchgang" (ADR 0020) widens to the whole link.
 

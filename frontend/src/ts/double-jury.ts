@@ -3,12 +3,13 @@
 // without a DOM.
 import type { schemas } from "./apiClient";
 import { neededFor, overrideValue, sessionLabel, TASKS } from "./jury";
+import type { PlanBlock } from "./jury-blocks";
 
 type Task = (typeof TASKS)[number];
 
 interface LinkSession {
   id: string;
-  categories: { name: string }[];
+  categories: { id: string; name: string }[];
   needed_technical: number;
   needed_performance: number;
   needed_dismounts: number;
@@ -32,7 +33,7 @@ const allSessions = <U extends LinkUnit>(units: U[]): Member<U>[] =>
     (unit.sessions ?? []).map((session) => ({ unit, session })),
   );
 
-const linkMembers = <U extends LinkUnit>(units: U[], id: string) =>
+export const linkMembers = <U extends LinkUnit>(units: U[], id: string) =>
   allSessions(units)
     .filter((m) => m.session.double_jury?.id === id)
     .sort(
@@ -47,6 +48,85 @@ export const memberName = ({ unit, session }: Member) =>
 /** The names of a link's sessions, in seat order. */
 export const linkNames = (units: LinkUnit[], id: string) =>
   linkMembers(units, id).map(memberName);
+
+/**
+ * What's wrong with the double juries (#479): sessions of two units whose
+ * starts alternate (within one block, a start of one lies between two of the
+ * other) without being linked, and links whose sessions moved to different
+ * days. A final counts as a whole, as its finalist slots name no session.
+ */
+export const linkWarnings = (
+  units: (LinkUnit & {
+    id: string;
+    kind: "heat" | "final";
+    skipped: boolean;
+  })[],
+  blocks: Pick<PlanBlock, "title" | "starts">[],
+) => {
+  const judged = units.filter((unit) => !unit.skipped);
+  const sides = judged.flatMap((unit) =>
+    unit.kind === "final"
+      ? [
+          {
+            unit,
+            name: unit.name,
+            sessions: unit.sessions ?? [],
+            has: (start: PlanBlock["starts"][number]) =>
+              start.final && start.id === unit.id,
+          },
+        ]
+      : (unit.sessions ?? []).map((session) => ({
+          unit,
+          name: memberName({ unit, session }),
+          sessions: [session],
+          has: (start: PlanBlock["starts"][number]) =>
+            !start.final && session.categories.some((c) => c.id === start.id),
+        })),
+  );
+  const lines: string[] = [];
+  sides.forEach((a, i) => {
+    const links = new Set(
+      a.sessions.flatMap((s) => (s.double_jury ? [s.double_jury.id] : [])),
+    );
+    for (const b of sides.slice(i + 1)) {
+      if (
+        a.unit === b.unit ||
+        b.sessions.some((s) => s.double_jury && links.has(s.double_jury.id))
+      ) {
+        continue;
+      }
+      const found = blocks.find((block) => {
+        const order = block.starts.flatMap((start) =>
+          a.has(start) ? [a] : b.has(start) ? [b] : [],
+        );
+        return order.filter((side, n) => n && side !== order[n - 1]).length > 1;
+      });
+      if (found) {
+        lines.push(
+          `${a.name} und ${b.name} wechseln sich in ${found.title} ab, sind aber keine Doppeljury`,
+        );
+      }
+    }
+  });
+  const linkIds = new Set(
+    allSessions(judged).flatMap((m) =>
+      m.session.double_jury ? [m.session.double_jury.id] : [],
+    ),
+  );
+  for (const id of linkIds) {
+    const days = new Set(
+      linkMembers(judged, id).flatMap((m) =>
+        m.session.day ? [m.session.day] : [],
+      ),
+    );
+    if (days.size > 1) {
+      lines.push(
+        `Doppeljury ${linkNames(judged, id).join(" + ")}: die Durchgänge laufen nicht mehr am selben Tag`,
+      );
+    }
+  }
+  return lines;
+};
 
 /**
  * The seat table's rows: each session alone, except that a link shows once,

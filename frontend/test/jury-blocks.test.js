@@ -16,6 +16,7 @@ const act = (id, category_id, final_id = null) => ({
   Act: { id, category_id, final_id },
 });
 const finalist = (final_id) => ({ Finalist: { final_id } });
+const cats = (...ids) => ({ categories: ids.map((id) => ({ id })) });
 const day1 = (time) => `+002027-05-08T${time}:00.000000000Z`;
 const day2 = (time) => `+002027-05-09T${time}:00.000000000Z`;
 
@@ -402,7 +403,6 @@ describe("finalInfos", () => {
 
 describe("sessionPositions", () => {
   const blocks = plan();
-  const cats = (...ids) => ({ categories: ids.map((id) => ({ id })) });
   test("heat sessions and finals", () => {
     const heat = { id: "h", kind: "heat" };
     // A Durchgang of several categories runs in the first of their blocks.
@@ -535,8 +535,7 @@ describe("judgeConflicts", () => {
   test("only linked judges with a conflict", () => {
     const result = judgeConflicts(
       judges,
-      { id: "h", kind: "heat" },
-      { categories: [{ id: "c2" }] },
+      [{ unit: { id: "h", kind: "heat" }, session: cats("c2") }],
       index,
       blocks,
     );
@@ -549,19 +548,29 @@ describe("judgeConflicts", () => {
     const idx = rideIndex(blocks, [actOf("a1", "c1", member("r1"))], noFinals);
     const a = judgeConflicts(
       judges,
-      heat,
-      { categories: [{ id: "c1" }] },
+      [{ unit: heat, session: cats("c1") }],
       idx,
       blocks,
     );
     const b = judgeConflicts(
       judges,
-      heat,
-      { categories: [{ id: "c3" }] },
+      [{ unit: heat, session: cats("c3") }],
       idx,
       blocks,
     );
     assert.equal(a.get("j1").level, "same");
     assert.equal(b.size, 0);
+  });
+
+  test("a link is judged over the blocks of all its sessions (#479)", () => {
+    const own = { unit: { id: "h", kind: "heat" }, session: cats("c1") };
+    const partner = { unit: { id: "g", kind: "heat" }, session: cats("c3") };
+    const idx = rideIndex(blocks, [actOf("a1", "c1", member("r1"))], noFinals);
+    const level = (members) =>
+      judgeConflicts(judges, members, idx, blocks).get("j1")?.level;
+    assert.equal(level([partner]), undefined);
+    assert.equal(level([partner, own]), "same");
+    const next = { unit: { id: "g", kind: "heat" }, session: cats("c2") };
+    assert.equal(level([next]), "adjacent");
   });
 });

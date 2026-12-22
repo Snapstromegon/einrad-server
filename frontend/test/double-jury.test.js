@@ -7,6 +7,7 @@ import {
   doubleJuryBody,
   draftFor,
   linkNames,
+  linkWarnings,
   moveMember,
   removeMember,
   seatGroups,
@@ -117,5 +118,88 @@ describe("double jury", () => {
       { session_id: "a" },
     ]);
     assert.equal(moveMember(draft, 0, -1), draft);
+  });
+});
+
+describe("link warnings (#479)", () => {
+  const heat = (name, ...sessions) => ({
+    id: name,
+    name,
+    kind: "heat",
+    skipped: false,
+    sessions,
+  });
+  const final = (name, ...sessions) => ({
+    ...heat(name, ...sessions),
+    kind: "final",
+  });
+  const s = (cat, fields = {}) => ({
+    id: cat,
+    categories: [{ id: cat, name: cat }],
+    day: day1,
+    ...fields,
+  });
+  /** A block whose starts are written as category ids, finals as "F…". */
+  const block = (starts) => ({
+    title: "Block 1",
+    starts: starts.split(" ").map((id) => ({ id, final: id.startsWith("F") })),
+  });
+  const warnings = (units, ...blocks) => linkWarnings(units, blocks.map(block));
+  const pair = () => [heat("A", s("a")), heat("B", s("b"))];
+  const alternate = (a, b) =>
+    `${a} und ${b} wechseln sich in Block 1 ab, sind aber keine Doppeljury`;
+
+  test("two units alternate when one start lies between two of the other", () => {
+    assert.deepEqual(warnings(pair(), "a a b b"), []);
+    assert.deepEqual(warnings(pair(), "a b"), []);
+    assert.deepEqual(warnings(pair(), "a b a"), [alternate("A", "B")]);
+    assert.deepEqual(warnings(pair(), "a b a b"), [alternate("A", "B")]);
+  });
+
+  test("only within one block, once per pair", () => {
+    assert.deepEqual(warnings(pair(), "a", "b", "a"), []);
+    assert.deepEqual(warnings(pair(), "a b a", "a b a"), [alternate("A", "B")]);
+    const three = [...pair(), heat("C", s("c"))];
+    assert.deepEqual(warnings(three, "a b c a"), [
+      alternate("A", "B"),
+      alternate("A", "C"),
+    ]);
+  });
+
+  test("sessions of one unit and skipped Vorläufe don't count", () => {
+    assert.deepEqual(warnings([heat("A", s("a"), s("b"))], "a b a"), []);
+    const [a, b] = pair();
+    assert.deepEqual(warnings([a, { ...b, skipped: true }], "a b a"), []);
+  });
+
+  test("finals count as one, also with finalist slots", () => {
+    const units = [final("F1", s("x")), heat("A", s("a"))];
+    assert.deepEqual(warnings(units, "F1 a F1"), [alternate("F1", "A")]);
+    const finals = [final("F1", s("x")), final("F2", s("y"))];
+    assert.deepEqual(warnings(finals, "F1 F2 F1"), [alternate("F1", "F2")]);
+  });
+
+  test("only the same link clears the warning", () => {
+    const linked = (one, two) => [
+      heat("A", s("a", { double_jury: link(1, 0, one) })),
+      heat("B", s("b", { double_jury: link(2, 5, two) })),
+    ];
+    assert.deepEqual(warnings(linked("l", "l"), "a b a"), []);
+    assert.deepEqual(warnings(linked("l", "m"), "a b a"), [
+      alternate("A", "B"),
+    ]);
+  });
+
+  test("a link whose sessions moved apart gets one line", () => {
+    const units = (day, skipped = false) => [
+      heat("A", s("a", { double_jury: link(1) })),
+      { ...heat("B", s("b", { double_jury: link(2, 5), day })), skipped },
+    ];
+    assert.deepEqual(warnings(units(day2), "a"), [
+      "Doppeljury A + B: die Durchgänge laufen nicht mehr am selben Tag",
+    ]);
+    assert.deepEqual(warnings(units(day1), "a"), []);
+    assert.deepEqual(warnings(units(null), "a"), []);
+    assert.deepEqual(warnings(units(day2, true), "a"), []);
   });
 });
