@@ -113,3 +113,8 @@ player-client = ["dep:futures-util", "dep:tokio-tungstenite"]
 # The command-line player `cup-player`: plays on the sound card of the
 # computer it runs on. Needs the ALSA headers like local-audio.
 cli-player = ["player-client", "local-audio"]
+
+# Tests spend most of their time in dependencies (SQLite, Argon2, image
+# decoding). Debug assertions and overflow checks stay on.
+[profile.dev.package."*"]
+opt-level = 3
