@@ -398,7 +398,7 @@ Two or more whole Jury sessions of the same planned day that the Jury lead links
 _Avoid_: Parallel jury, Jury pair
 
 **Seat offset** (Platzversatz):
-The number added to a session's local seat numbers of one task in a Double jury, so the first session sits at T1 to T5 and the second at T6 to T10. (ADR 0027)
+The number added to a session's local seat numbers of one task in a Double jury, so the first session sits at T1 to T5 and the second at T6 to T10. **Reserve seats** take none. (ADR 0027)
 
 **Ride warning** (Fahrwarnung):
 A warning in the Jury plan that a linked judge rides in the block of a Durchgang (red) or in the block directly before or after it on the same day (amber); it never blocks the assignment.
