@@ -33,11 +33,15 @@ use super::{Event, LiveBus, Topic};
 use crate::{
     http_server::{
         HttpServerOptions,
-        extractor::{auth::Auth, startlist::startlist_visible},
+        extractor::{
+            auth::{self, Auth},
+            startlist::startlist_visible,
+        },
     },
     jwt::JWTConfig,
     player::{IDLE_TIMEOUT, Timing, ws::Heartbeat},
     reloadable_sqlite::ReloadableSqlite,
+    roles::Permission,
 };
 
 /// The biggest message a client may send; a subscription is far smaller.
@@ -70,14 +74,24 @@ pub enum LiveMessage {
     Error { message: String },
 }
 
-/// What the lookups need to tell who is on the other end.
-struct Viewer {
-    cookies: CookieJar,
-    jwt: Arc<JWTConfig>,
-    db: ReloadableSqlite,
+/// What the lookups need to tell who is on the other end of a websocket.
+pub(crate) struct Viewer {
+    pub(crate) cookies: CookieJar,
+    pub(crate) jwt: Arc<JWTConfig>,
+    pub(crate) db: ReloadableSqlite,
 }
 
 impl Viewer {
+    /// Whether the viewer holds `permission` now; `None` if the database
+    /// couldn't be read.
+    pub(crate) async fn may(&self, permission: Permission) -> Option<bool> {
+        match Auth::lookup(&self.cookies, &self.jwt, &self.db).await {
+            Ok(auth) => Some(auth.is_some_and(|auth| auth.can(permission))),
+            Err(auth::Error::Database) => None,
+            Err(_) => Some(false),
+        }
+    }
+
     /// The one audience rule of each topic.
     async fn may_see(&self, topic: Topic) -> bool {
         match topic {

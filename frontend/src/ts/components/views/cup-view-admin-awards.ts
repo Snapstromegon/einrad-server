@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
+import { consume } from "@lit/context";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { keyed } from "lit/directives/keyed.js";
@@ -19,6 +20,8 @@ import {
   playerSocketUrl,
   type ToController,
 } from "../../player";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import {
@@ -209,6 +212,17 @@ export default class CupViewAdminAwards extends LitElement {
   );
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());
+
+  @consume({ context: userContext, subscribe: true })
+  @state()
+  private user?: User | null;
+
+  override updated(changed: Map<PropertyKey, unknown>) {
+    super.updated(changed);
+    if (changed.has("user")) {
+      this.remote.allow(can(this.user, "control_music"));
+    }
+  }
 
   override connectedCallback() {
     super.connectedCallback?.();

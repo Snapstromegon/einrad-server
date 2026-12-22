@@ -73,6 +73,10 @@ const lowViewport = "(max-height: 500px)";
  * rest of the viewport (`height: 100%` inside it works) and the document
  * doesn't scroll.
  *
+ * `?keep=${true}` (the pages that play music): a view that was once shown
+ * stays when the access is lost, so the song plays on; the server refuses
+ * what it does from then on.
+ *
  * The bar's real height is published as `--admin-sticky-top`, so sticky table
  * headers (`adminStyles`) stick right below it. Once it wraps to three or
  * more rows, and on low viewports (landscape phones), it scrolls away
@@ -307,7 +311,11 @@ export default class CupAdminShell extends LitElement {
   /** Without the bar, for display screens like the moderation. */
   @property({ type: Boolean, reflect: true }) bare = false;
 
-  /** Renders the page; only called for users whose roles open it. */
+  @property({ type: Boolean }) keep = false;
+  /** Whether the view was shown once. */
+  private opened = false;
+
+  /** Renders the page; see `keep` for users who lost access. */
   @property({ attribute: false }) view?: () => unknown;
 
   @query("header") private header?: HTMLElement | null;
@@ -317,9 +325,19 @@ export default class CupAdminShell extends LitElement {
   /** A height-only change of the viewport doesn't resize the bar. */
   private lowViewportQuery?: MediaQueryList;
 
+  private get allowed() {
+    return (
+      !!this.user && canOpen(location.pathname, this.user.permissions ?? [])
+    );
+  }
+
+  override willUpdate() {
+    this.opened ||= this.allowed;
+  }
+
   override render() {
-    const permissions = this.user?.permissions ?? [];
-    const allowed = !!this.user && canOpen(location.pathname, permissions);
+    const allowed = this.allowed;
+    const shown = allowed || (this.keep && this.opened);
     if (this.bare && allowed) {
       return this.view?.();
     }
@@ -341,7 +359,7 @@ export default class CupAdminShell extends LitElement {
         </button>
       </header>
       ${
-        allowed
+        shown
           ? html`<main>${this.view?.()}</main>`
           : html`<main class="denied">
             <h1>Kein Zugriff</h1>

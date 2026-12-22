@@ -147,11 +147,20 @@ impl Controller {
 
     /// Skips state updates until one matches; fails after [`TIMEOUT`].
     async fn wait_state(&mut self, what: &str, matches: impl Fn(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + TIMEOUT;
+        self.wait_state_within(TIMEOUT, what, matches).await
+    }
+
+    async fn wait_state_within(
+        &mut self,
+        limit: Duration,
+        what: &str,
+        matches: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let deadline = Instant::now() + limit;
         let mut last = Value::Null;
         loop {
             let Ok(message) = timeout_at(deadline, self.0.next()).await else {
-                panic!("no state with {what} within 5 s, last: {last:#}");
+                panic!("no state with {what} within {limit:?}, last: {last:#}");
             };
             let Message::Text(text) = message.unwrap().unwrap() else {
                 continue;
@@ -264,4 +273,52 @@ async fn a_cli_player_with_the_same_id_takes_over() {
         })
         .await;
     assert_eq!(player(&state, "Tonpult").unwrap()["connected"], true);
+}
+
+#[tokio::test]
+async fn a_cli_player_without_access_keeps_running_and_comes_back() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    app.create_admin().await;
+    let max = app.create_user_with_roles("Max", &["music_control"]).await;
+    let address = app.serve().await;
+    let mut controller = Controller::connect(address, &app.cookie_for(max)).await;
+    let id = PlayerId::new();
+    let (_, output, task) = start_player(address, "Tonpult", id, PASSWORD);
+    controller
+        .wait_state("the player", |s| player(s, "Tonpult").is_some())
+        .await;
+    controller
+        .send(json!({ "type": "select_player", "player_id": id }))
+        .await;
+    controller
+        .wait_state("it active", |s| s["active_player"] == json!(id))
+        .await;
+
+    sqlx::query("DELETE FROM user_roles WHERE role = 'system_admin'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let before = output.playback().len();
+    controller.send(json!({ "type": "stop" })).await;
+    controller
+        .wait_state("the player gone", |s| {
+            player(s, "Tonpult").is_some_and(|p| p["connected"] == false)
+        })
+        .await;
+    // Long enough for a login and a refused connection.
+    tokio::time::sleep(Duration::from_millis(4000)).await;
+    assert!(!task.is_finished());
+    assert_eq!(output.playback().len(), before);
+
+    sqlx::query("INSERT INTO user_roles (user_id, role) SELECT id, 'system_admin' FROM users WHERE name = 'Admin'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    // The next attempt is at most the longest retry wait away.
+    controller
+        .wait_state_within(Duration::from_secs(20), "the player back", |s| {
+            player(s, "Tonpult").is_some_and(|p| p["connected"] == true)
+        })
+        .await;
 }

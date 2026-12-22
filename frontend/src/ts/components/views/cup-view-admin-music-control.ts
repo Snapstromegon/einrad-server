@@ -707,6 +707,7 @@ export default class CupViewAdminMusicControl extends LitElement {
     }
     // Only the music control may control the players; opening twice is a
     // no-op.
+    this.remote.allow(can(this.user, "control_music"));
     if (can(this.user, "control_music") && this.isConnected) {
       this.remote.open();
     }

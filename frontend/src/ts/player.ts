@@ -339,7 +339,7 @@ export type ConnectionState = "connecting" | "open" | "closed";
 /** The part of `WebSocket` the client uses; replaced in the tests. */
 export interface SocketLike {
   onopen: ((event: unknown) => void) | null;
-  onclose: ((event: unknown) => void) | null;
+  onclose: ((event: { code?: number; reason?: string }) => void) | null;
   onerror: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   send(data: string): void;
@@ -357,10 +357,17 @@ export interface PlayerSocketOptions<In> {
   createSocket?: (url: string) => SocketLike;
 }
 
+/** The player websocket's close code for a lost login or role. */
+export const ACCESS_LOST = 4001;
+/** What the server says when it closes with `ACCESS_LOST`. */
+const ACCESS_LOST_REASON = "Kein Zugriff mehr: abgemeldet oder Rolle entzogen.";
+
 /**
  * A JSON websocket that reconnects on its own: after 1 s, then twice as long
  * each time up to 10 s, starting over at 1 s once a connection worked.
- * `send` drops messages while disconnected and returns `false` then.
+ * `send` drops messages while disconnected and returns `false` then. A close
+ * with `ACCESS_LOST` ends the retries until `reconnect`, or until `allow` says
+ * the viewer has the permission again.
  */
 export class PlayerSocket<In, Out> {
   state: ConnectionState = "closed";
@@ -368,6 +375,9 @@ export class PlayerSocket<In, Out> {
   failures = 0;
   /** When the next attempt starts (ms since the epoch), while waiting. */
   retryAt: number | null = null;
+  /** Why the server refuses this viewer, after it closed with `ACCESS_LOST`. */
+  refused: string | null = null;
+  private allowed = true;
 
   private socket?: SocketLike;
   private timer?: ReturnType<typeof setTimeout>;
@@ -391,6 +401,7 @@ export class PlayerSocket<In, Out> {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.retryAt = null;
+    this.refused = null;
     this.drop();
     this.setState("closed");
   }
@@ -399,6 +410,29 @@ export class PlayerSocket<In, Out> {
   reconnect() {
     this.close();
     this.open();
+  }
+
+  /**
+   * Follows the viewer's permission, which the server can't tell a socket
+   * that is down: without it the retries end, with it again it connects.
+   */
+  allow(allowed: boolean) {
+    if (allowed === this.allowed) {
+      return;
+    }
+    this.allowed = allowed;
+    if (!this.running) {
+      return;
+    }
+    if (allowed) {
+      this.reconnect();
+      return;
+    }
+    clearTimeout(this.timer);
+    this.retryAt = null;
+    this.refused = ACCESS_LOST_REASON;
+    this.drop();
+    this.setState("closed", true);
   }
 
   /** Sends a message if connected; returns whether it was sent. */
@@ -455,11 +489,17 @@ export class PlayerSocket<In, Out> {
     };
     // `error` is always followed by `close`.
     socket.onerror = () => undefined;
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (this.socket !== socket) {
         return;
       }
       this.socket = undefined;
+      // Stays "running", so `open` doesn't try again.
+      if (event.code === ACCESS_LOST) {
+        this.refused = event.reason ?? "";
+        this.setState("closed");
+        return;
+      }
       this.scheduleRetry();
     };
   }
@@ -500,9 +540,14 @@ export class PlayerSocket<In, Out> {
   }
 }
 
-/** "verbunden", "verbinde …" or "getrennt – neuer Versuch in 4 s". */
+/**
+ * "verbunden", "verbinde …", "getrennt – neuer Versuch in 4 s", or why the
+ * server refuses.
+ */
 export const connectionLabel = (
-  socket: Pick<PlayerSocket<unknown, unknown>, "state" | "retryAt">,
+  socket: Pick<PlayerSocket<unknown, unknown>, "state" | "retryAt"> & {
+    refused?: string | null;
+  },
   now = Date.now(),
 ) => {
   switch (socket.state) {
@@ -511,6 +556,9 @@ export const connectionLabel = (
     case "connecting":
       return "verbinde …";
     case "closed":
+      if (socket.refused) {
+        return socket.refused;
+      }
       return socket.retryAt
         ? `getrennt – neuer Versuch in ${Math.max(0, Math.ceil((socket.retryAt - now) / 1000))} s`
         : "getrennt";

@@ -263,7 +263,7 @@ enum Ended {
 }
 
 /// Runs the player: logs in, connects and serves the connection, and
-/// connects again whenever it's lost. Returns an error if the login is
+/// connects again whenever it's lost. Returns an error if the first login is
 /// rejected, another player with the same id takes over or `output` stops.
 ///
 /// `output` gets the commands in order. A cue of a song that isn't
@@ -294,11 +294,14 @@ pub async fn run(
     let mut last_status: Option<PlayerStatus> = None;
     let mut retry = Duration::from_secs(1);
     let mut logged_in = false;
+    let mut connected = false;
     loop {
         if !logged_in {
             match session.login().await {
                 Ok(()) => logged_in = true,
-                Err(LoginError::Rejected(e)) => return Err(e),
+                // Once connected, the music may be playing: keep trying.
+                Err(LoginError::Rejected(e)) if !connected => return Err(e),
+                Err(LoginError::Rejected(e)) => warn!("{e}"),
                 Err(LoginError::Failed(e)) => warn!("{e}"),
             }
         }
@@ -307,6 +310,7 @@ pub async fn run(
                 Ok(socket) => {
                     info!("Connected to {server} as {:?}", session.options.name);
                     retry = Duration::from_secs(1);
+                    connected = true;
                     let ended = serve(
                         socket,
                         &session,
@@ -330,8 +334,9 @@ pub async fn run(
                 }
                 Err(ConnectError::Unauthorized) => {
                     warn!("The server wants a new login");
+                    // Not at once: without the role, a new login is
+                    // refused again.
                     logged_in = false;
-                    continue;
                 }
                 Err(ConnectError::Failed(e)) => warn!("Can't connect to {server}: {e}"),
             }
@@ -402,10 +407,11 @@ async fn serve(
                         Err(e) => warn!("Unknown command: {e}"),
                     },
                     Message::Close(frame) => {
-                        if frame.is_some_and(|frame| u16::from(frame.code) == REPLACED) {
+                        if frame.as_ref().is_some_and(|frame| u16::from(frame.code) == REPLACED) {
                             return Ended::Replaced;
                         }
-                        return Ended::Lost("closed by the server".into());
+                        let reason = frame.map(|frame| frame.reason.to_string()).unwrap_or_default();
+                        return Ended::Lost(format!("closed by the server: {reason}"));
                     }
                     // tungstenite answers the pings.
                     _ => {}

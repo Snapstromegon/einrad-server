@@ -319,8 +319,8 @@ class FakeSocket {
     this.onopen?.({});
   }
 
-  serverCloses() {
-    this.onclose?.({});
+  serverCloses(code = 1006, reason = "") {
+    this.onclose?.({ code, reason });
   }
 
   serverSends(data) {
@@ -440,6 +440,46 @@ describe("PlayerSocket", () => {
     );
     FakeSocket.all[1].serverOpens();
     assert.equal(opens, 2);
+  });
+
+  test("stops reconnecting when access is lost, and says why", () => {
+    const socket = create();
+    socket.open();
+    FakeSocket.all[0].serverOpens();
+    FakeSocket.all[0].serverCloses(4001, "Kein Zugriff mehr.");
+    assert.equal(socket.state, "closed");
+    assert.equal(connectionLabel(socket), "Kein Zugriff mehr.");
+    // The views open the socket again on every update.
+    socket.open();
+    vi.advanceTimersByTime(60_000);
+    assert.equal(FakeSocket.all.length, 1);
+    // Unless asked to, e.g. after a new login.
+    socket.reconnect();
+    assert.equal(FakeSocket.all.length, 2);
+    assert.equal(connectionLabel(socket), "verbinde …");
+  });
+
+  test("follows the permission of the viewer", () => {
+    const socket = create();
+    socket.allow(true);
+    socket.open();
+    FakeSocket.all[0].serverOpens();
+    // Removed while the connection was down, when the server can't say so.
+    FakeSocket.all[0].serverCloses();
+    socket.allow(false);
+    assert.equal(
+      connectionLabel(socket),
+      "Kein Zugriff mehr: abgemeldet oder Rolle entzogen.",
+    );
+    vi.advanceTimersByTime(60_000);
+    assert.equal(FakeSocket.all.length, 1);
+    socket.allow(true);
+    assert.equal(FakeSocket.all.length, 2);
+    assert.equal(connectionLabel(socket), "verbinde …");
+    // Told again with every update: no new connection.
+    FakeSocket.all[1].serverCloses(4001, "Kein Zugriff mehr.");
+    socket.allow(true);
+    assert.equal(FakeSocket.all.length, 2);
   });
 
   test("labels the connection", () => {

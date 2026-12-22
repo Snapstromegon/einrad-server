@@ -20,16 +20,18 @@ const authed = (x: TemplateResult) =>
 /**
  * An organizer page: logged in, inside the admin shell. The shell only
  * renders `view` for users whose roles open the page, so it doesn't load or
- * poll anything otherwise. `bare` leaves out the shell's bar.
+ * poll anything otherwise. `bare` leaves out the shell's bar; see the shell for
+ * `keep`.
  */
 const admin = (
   view: () => TemplateResult,
-  { fullscreen = false, bare = false } = {},
+  { fullscreen = false, bare = false, keep = false } = {},
 ) =>
   authed(
     html`<cup-admin-shell
       ?fullscreen=${fullscreen}
       ?bare=${bare}
+      ?keep=${keep}
       .view=${view}
     ></cup-admin-shell>`,
   );
@@ -55,7 +57,7 @@ export default class CupApp extends LitElement {
         admin(
           () =>
             html`<cup-view-admin-music-control></cup-view-admin-music-control>`,
-          { fullscreen: true },
+          { fullscreen: true, keep: true },
         ),
     },
     {
@@ -64,13 +66,15 @@ export default class CupApp extends LitElement {
       render: () =>
         admin(() => html`<cup-view-admin-awards></cup-view-admin-awards>`, {
           fullscreen: true,
+          keep: true,
         }),
     },
     {
       // The web player of remote playback, e.g. on the sound-desk laptop.
       path: new URLPattern({ pathname: "/player" }),
       load: loadAdmin(() => import("./views/cup-view-player.js")),
-      render: () => admin(() => html`<cup-view-player></cup-view-player>`),
+      render: () =>
+        admin(() => html`<cup-view-player></cup-view-player>`, { keep: true }),
     },
     {
       path: new URLPattern({ pathname: "/admin" }),
