@@ -1,9 +1,10 @@
 import { consume } from "@lit/context";
-import { Task } from "@lit/task";
+import { Task, TaskStatus } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { ApiError, errorMessage, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import {
   type SystemStatus,
@@ -150,6 +151,9 @@ const buildStartlist = (
   };
 };
 
+const unpublished = (error: unknown) =>
+  error instanceof ApiError && error.status === 403;
+
 @customElement("cup-view-startlist")
 export default class CupViewStartlist extends LitElement {
   @consume({ context: systemStatusContext, subscribe: true })
@@ -270,6 +274,22 @@ export default class CupViewStartlist extends LitElement {
     `,
   ];
 
+  /** Stays on screen while a reload runs or fails. */
+  private last?: Startlist;
+
+  poll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    async () => {
+      await this.startlist.run();
+      return (
+        this.startlist.status !== TaskStatus.ERROR ||
+        unpublished(this.startlist.error)
+      );
+    },
+    60_000,
+  );
+
   startlist = new Task(this, {
     args: () => [],
     task: async (): Promise<Startlist> => {
@@ -283,7 +303,14 @@ export default class CupViewStartlist extends LitElement {
         }),
       ]);
       // Without the timeplan the list still works, just without times.
-      return buildStartlist(categories, acts, timeplan.data);
+      this.last = buildStartlist(categories, acts, timeplan.data);
+      return this.last;
+    },
+    // Unpublished again: the old list must not come back.
+    onError: (error) => {
+      if (unpublished(error)) {
+        this.last = undefined;
+      }
     },
   });
 
@@ -378,17 +405,24 @@ export default class CupViewStartlist extends LitElement {
           vorne UND hinten verschieben.</i
         >
         ${this.startlist.render({
-          pending: () => html`<p>Startliste wird geladen …</p>`,
-          error: (error) =>
-            error instanceof ApiError && error.status === 403
-              ? html`<p>
-                  Die Startliste ist noch nicht veröffentlicht. Schau bald
-                  wieder vorbei.
-                </p>`
+          pending: () =>
+            this.last
+              ? this.renderStartlist(this.last)
+              : html`<p>Startliste wird geladen …</p>`,
+          error: (error) => {
+            if (unpublished(error)) {
+              return html`<p>
+                Die Startliste ist noch nicht veröffentlicht. Schau bald wieder
+                vorbei.
+              </p>`;
+            }
+            return this.last
+              ? this.renderStartlist(this.last)
               : html`<p class="error">
                   Die Startliste konnte nicht geladen werden:
                   ${errorMessage(error)}
-                </p>`,
+                </p>`;
+          },
           complete: (startlist) => this.renderStartlist(startlist),
         })}
       </main>`;

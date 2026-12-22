@@ -3,6 +3,7 @@ import { provide } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { client } from "../../apiClient.js";
+import { LivePoll, liveHub } from "../../live-socket.js";
 import { type User, userContext } from "../../contexts/user.js";
 import "./cup-centered-icon-box.js";
 import {
@@ -109,6 +110,16 @@ export default class CupContextUser extends LitElement {
   @provide({ context: userContext }) user: User | null = null;
   @state() error?: string;
 
+  // Roles may change any time: menu and permissions follow.
+  live = new LivePoll(
+    this,
+    () => (this.user ? [`user.${this.user.id}`] : []),
+    () => this.getLogin(),
+    Infinity,
+  );
+  /** The last answer about who is logged in; unset before the first. */
+  private loginId?: string | null;
+
   override render() {
     return this.user
       ? html`<slot @login=${this.getLogin} @logout=${this.getLogin}></slot>`
@@ -191,15 +202,20 @@ export default class CupContextUser extends LitElement {
 
   async getLogin() {
     const response = await fetch("/api/query/whoami");
-    if (!response.ok) {
-      this.user = null;
-      this.requestUpdate();
-      return;
+    // A restarting server or a proxy error says nothing about the login.
+    if (!response.ok && response.status !== 401 && this.user) {
+      throw new Error(`whoami: ${response.status}`);
     }
-    const user = await response.json();
-    this.user = user;
-    this.error = undefined;
-    this.requestUpdate();
-    console.log("User context updated", this.user);
+    const user: User | null = response.ok ? await response.json() : null;
+    const id = user?.id ?? null;
+    if (this.loginId !== undefined && this.loginId !== id) {
+      liveHub.reconnect();
+    }
+    this.loginId = id;
+    if (JSON.stringify(user) !== JSON.stringify(this.user)) {
+      this.user = user;
+      this.error = undefined;
+      this.requestUpdate();
+    }
   }
 }

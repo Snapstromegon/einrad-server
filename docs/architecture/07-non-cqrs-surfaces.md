@@ -39,7 +39,7 @@ The setup router runs before the database exists, so it can't use the normal `Ex
 
 ## Live state
 
-Views poll their queries (`PollController` in `frontend/src/ts/api.ts`). Live events (ADR 0038) replace that view by view: the websocket pushes *"topic X changed"* notices and the client still reads through queries.
+Views poll their queries (`PollController` in `frontend/src/ts/api.ts`). Live events (ADR 0038) push *"topic X changed"* notices and the client still reads through queries. A page shares one socket (`LiveHub` in `frontend/src/ts/live-socket.ts`); a component refetches through `LivePoll`, which names its topics and polls only every 60 s while events arrive. A poll polls more often than that where its callback also reads data without an event or shows what moves with the clock.
 
 ### `GET /api/ws/live`
 

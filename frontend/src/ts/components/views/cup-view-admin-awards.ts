@@ -4,6 +4,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client } from "../../apiClient";
 import type { schemas } from "../../apiClient";
 import {
@@ -195,12 +196,17 @@ export default class CupViewAdminAwards extends LitElement {
     onChange: () => this.requestUpdate(),
   });
 
-  actsPoll = new PollController(this, 60_000, async (signal) => {
-    [this.acts, this.categories] = await Promise.all([
-      unwrap(client.listActs({ signal })),
-      unwrap(client.listCategories({ signal })),
-    ]);
-  });
+  actsPoll = new LivePoll(
+    this,
+    () => ["startlist"],
+    async (signal) => {
+      [this.acts, this.categories] = await Promise.all([
+        unwrap(client.listActs({ signal })),
+        unwrap(client.listCategories({ signal })),
+      ]);
+    },
+    60_000,
+  );
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());
 

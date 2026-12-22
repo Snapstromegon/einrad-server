@@ -189,16 +189,22 @@ export async function unwrap<T>(call: Promise<{ data: T }>): Promise<T> {
  *
  * `poll = new PollController(this, 2000, (signal) => this.load(signal));`
  * `… await unwrap(client.predictTimeplan({ signal })) …`
+ *
+ * With an interval of `Infinity` it only runs when asked to.
  */
 export class PollController implements ReactiveController {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
+  /** `request` was called during a run: run once more after it. */
+  private again = false;
 
   constructor(
     host: ReactiveControllerHost,
-    private readonly intervalMs: number,
+    private intervalMs: number,
     private readonly callback: (signal: AbortSignal) => unknown,
-    private readonly timeoutMs = Math.max(10_000, intervalMs * 3),
+    private readonly timeoutMs = Number.isFinite(intervalMs)
+      ? Math.max(10_000, intervalMs * 3)
+      : 10_000,
   ) {
     host.addController(this);
   }
@@ -211,6 +217,27 @@ export class PollController implements ReactiveController {
   hostDisconnected() {
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.stop();
+    this.again = false;
+  }
+
+  /** Like `runNow`, but a run that is already going is followed by another. */
+  request() {
+    if (this.running) {
+      this.again = true;
+    } else {
+      void this.runNow();
+    }
+  }
+
+  protected setInterval(intervalMs: number) {
+    if (intervalMs === this.intervalMs) {
+      return;
+    }
+    this.intervalMs = intervalMs;
+    if (this.timer !== undefined) {
+      this.stop();
+      this.start();
+    }
   }
 
   /** Runs the callback now, e.g. right after a command changed the data. */
@@ -235,11 +262,19 @@ export class PollController implements ReactiveController {
     } finally {
       clearTimeout(timeout);
       this.running = false;
+      if (this.again) {
+        this.again = false;
+        void this.runNow();
+      }
     }
   }
 
   private start() {
-    if (this.timer !== undefined || document.visibilityState === "hidden") {
+    if (
+      this.timer !== undefined ||
+      !Number.isFinite(this.intervalMs) ||
+      document.visibilityState === "hidden"
+    ) {
       return;
     }
     this.timer = setInterval(() => this.runNow(), this.intervalMs);
@@ -253,7 +288,7 @@ export class PollController implements ReactiveController {
   private onVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
       this.stop();
-    } else {
+    } else if (Number.isFinite(this.intervalMs)) {
       this.runNow();
       this.start();
     }

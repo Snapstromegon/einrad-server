@@ -3,6 +3,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { pairingUrl } from "../../displays";
 import { client, type schemas } from "../../apiClient";
 import { displayColors, lightColors } from "../../styles/theme";
@@ -41,7 +42,8 @@ import {
 } from "../../utils";
 
 /** How often the info board asks for new sponsors, in ms. */
-const SPONSORS_RELOAD_MS = 60_000;
+// Just under the slow poll, so it doesn't skip every other run.
+const SPONSORS_RELOAD_MS = 55_000;
 
 type Act = schemas.Act;
 type Timeplan = schemas.Timeplan;
@@ -403,7 +405,23 @@ export default class CupViewInfoBoard extends LitElement {
   /** Set once the login is known; the display poll waits for it. */
   private started = false;
 
-  poll = new PollController(this, 1000, (signal) => this.refresh(signal));
+  poll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    (signal, changed) => {
+      if (changed.has("startlist")) {
+        this.actsLoadedFor = undefined;
+      }
+      return this.refresh(signal);
+    },
+    1000,
+  );
+  // The status also changes with the clock alone, e.g. when judging ends.
+  clock = new PollController(this, 1000, () => {
+    if (this.predictedTimeplan) {
+      this.status = timeplanStatus(this.predictedTimeplan);
+    }
+  });
   /** A paired display polls the server too, so it is seen and can be unpaired. */
   displayPoll = new PollController(this, 2000, (signal) =>
     this.refreshDisplay(signal),
@@ -435,7 +453,12 @@ export default class CupViewInfoBoard extends LitElement {
       client.pollDisplay({ signal }),
     );
     if (status.state === "paired") {
+      const newlyPaired = this.access === "pairing";
       this.access = "granted";
+      // The slow poll would leave the board empty for a while.
+      if (newlyPaired) {
+        this.poll.request();
+      }
       return;
     }
     if (this.access !== "pairing") {

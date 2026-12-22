@@ -5,6 +5,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { live } from "lit/directives/live.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import {
   type SystemStatus,
@@ -512,14 +513,19 @@ export default class CupViewAdminCheckIn extends LitElement {
     this.pollCheckIns(signal),
   );
   // Predicted start times shift during the day; payments may come in.
-  readonly slowPoll = new PollController(this, 60000, () =>
-    this.riders
-      ? Promise.all([
-          this.loadActs(),
-          this.loadTimeplan(),
-          this.loadClubInfos(),
-        ])
-      : undefined,
+  readonly slowPoll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    (_signal, changed) =>
+      this.riders
+        ? Promise.all([
+            this.loadActs(),
+            this.loadTimeplan(),
+            // Payments send no events.
+            changed.size === 0 ? this.loadClubInfos() : undefined,
+          ])
+        : undefined,
+    60000,
   );
 
   override connectedCallback() {

@@ -2,6 +2,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { PollController, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import {
   actPosition,
@@ -294,22 +295,37 @@ export default class CupViewAdminModeration extends LitElement {
   @state() private categories: Category[] = [];
   private actsLoadedAt = 0;
 
-  poll = new PollController(this, 1000, (signal) => this.load(signal));
-
-  private async load(signal: AbortSignal) {
-    const [timeplan, playback] = await Promise.all([
-      unwrap(client.predictTimeplan({ signal })),
-      unwrap(client.getPlayback({ signal })),
-    ]);
+  timeplanPoll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    (signal, changed) => this.load(signal, changed.has("startlist")),
+    1000,
+    // The delay grows with the clock, without an event.
+    { slowMs: 10_000 },
+  );
+  // Playback sends no events yet; this also ticks the clock.
+  playbackPoll = new PollController(this, 1000, async (signal) => {
+    const playback = await unwrap(client.getPlayback({ signal }));
     this.now = Date.now();
-    this.timeplan = timeplan;
     this.playback = playback;
-    // The riders: at the start, every minute and for acts not seen yet.
+  });
+
+  override connectedCallback() {
+    super.connectedCallback?.();
+    // The poll's first run is only after its interval.
+    void this.timeplanPoll.runNow();
+  }
+
+  private async load(signal: AbortSignal, startlistChanged: boolean) {
+    this.timeplan = await unwrap(client.predictTimeplan({ signal }));
+    this.now = Date.now();
+    // The riders: at the start, every minute, when the start list changed and
+    // for acts not seen yet.
     const live = liveState(this.timeplan, this.now);
     const unknown = [live.act?.id, live.next?.act.id].some(
       (id) => id && !this.actsById.has(id),
     );
-    if (unknown || this.now - this.actsLoadedAt > 60_000) {
+    if (startlistChanged || unknown || this.now - this.actsLoadedAt > 55_000) {
       this.actsLoadedAt = this.now;
       const [acts, categories] = await Promise.all([
         unwrap(client.listActs({ signal })),

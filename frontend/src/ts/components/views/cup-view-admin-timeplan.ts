@@ -4,7 +4,8 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, PollController, unwrap } from "../../api";
+import { errorMessage, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import { heatsOnSeveralDays, skippedWithoutPlannedFinal } from "../../heats";
 import {
@@ -529,14 +530,23 @@ export default class CupViewAdminTimeplan extends LitElement {
 
   // Started/ended entries and the predicted times change during the event.
   // Not while something is edited or dragged, so nothing changes under it.
-  poll = new PollController(this, 20000, () =>
-    this.busy ||
-    this.editing ||
-    this.warmupEdit ||
-    this.breakDraft ||
-    this.dragging
-      ? undefined
-      : this.data.run(),
+  poll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    async () => {
+      if (
+        this.busy ||
+        this.editing ||
+        this.warmupEdit ||
+        this.breakDraft ||
+        this.dragging
+      ) {
+        return false;
+      }
+      await this.data.run();
+      return this.data.status !== TaskStatus.ERROR;
+    },
+    20000,
   );
 
   /**
