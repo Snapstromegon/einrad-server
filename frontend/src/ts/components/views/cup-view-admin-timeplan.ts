@@ -581,7 +581,8 @@ export default class CupViewAdminTimeplan extends LitElement {
           >
           ${allOpen ? "Alle zuklappen" : "Alle aufklappen"}
         </button>
-        ${this.renderPublication()} ${this.renderStartNumbers()}
+        <span class="row">${this.renderPublication()}</span>
+        <span class="row">${this.renderStartNumbers()}</span>
         <button
           class="btn primary small"
           title=${this.editing ? "Erst speichern oder abbrechen" : nothing}
