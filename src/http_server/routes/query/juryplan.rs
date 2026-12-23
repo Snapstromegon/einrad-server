@@ -4,6 +4,7 @@ use tracing::instrument;
 use crate::{
     http_server::{ClientError, HttpError, extractor::jury_plan::JuryPlanAccess},
     jury::{self, JuryAssignment},
+    jury_sessions::SessionDoubleJury,
     reloadable_sqlite::ReloadableSqlite,
 };
 
@@ -40,6 +41,8 @@ pub struct PublicJurySession {
     pub reserve_technical: i64,
     pub reserve_performance: i64,
     pub reserve_dismounts: i64,
+    /// The Double jury the Durchgang is in.
+    pub double_jury: Option<SessionDoubleJury>,
 }
 
 /// The public, complete Juryplan.
@@ -97,6 +100,7 @@ pub async fn juryplan(
                     reserve_technical: session.reserve_technical,
                     reserve_performance: session.reserve_performance,
                     reserve_dismounts: session.reserve_dismounts,
+                    double_jury: session.double_jury,
                 }
             })
         })

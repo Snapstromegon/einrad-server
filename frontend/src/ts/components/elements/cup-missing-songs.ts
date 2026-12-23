@@ -6,11 +6,9 @@ import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { formatSongDuration } from "../../utils";
+import { MAX_SONG_SIZE } from "./club/club-actions";
 
 type MissingSong = schemas.MissingSong;
-
-/** The server accepts song files up to 50 MiB. */
-const MAX_SONG_SIZE = 50 * 1024 * 1024;
 
 /**
  * The acts whose song file is missing from the data directory: the name, the
@@ -193,7 +191,7 @@ export class CupMissingSongs extends LitElement {
       return;
     }
     if (file.size > MAX_SONG_SIZE) {
-      this.error = `„${file.name}“ ist zu groß (höchstens 10 MB).`;
+      this.error = `„${file.name}“ ist zu groß (höchstens 50 MB).`;
       input.value = "";
       return;
     }
@@ -212,7 +210,7 @@ export class CupMissingSongs extends LitElement {
     } catch (e) {
       this.error =
         e instanceof ApiError && e.status === 413
-          ? `„${file.name}“ ist zu groß (höchstens 10 MB).`
+          ? `„${file.name}“ ist zu groß (höchstens 50 MB).`
           : `Hochladen fehlgeschlagen: ${errorMessage(e)}`;
       input.value = "";
     } finally {

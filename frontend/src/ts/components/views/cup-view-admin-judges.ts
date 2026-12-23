@@ -45,10 +45,24 @@ import {
   taskNames,
   unitName,
 } from "../../jury";
+import {
+  addMember,
+  candidates,
+  defaultOffsets,
+  doubleJuryBody,
+  type DoubleJuryDraft,
+  draftFor,
+  draftMembers,
+  memberName,
+  moveMember,
+  removeMember,
+  setOffset,
+} from "../../double-jury";
 import { finalInfos, planBlocks, rideIndex } from "../../jury-blocks";
-import { seatOutcomeMessage } from "../../jury-seats";
+import { formatWeekday, seatOutcomeMessage } from "../../jury-seats";
 import { adminStyles } from "../../styles/admin";
 import type {
+  DoubleJuryDetail,
   SeatAbsentDetail,
   SeatAssignDetail,
   SeatClearDetail,
@@ -166,9 +180,38 @@ export default class CupViewAdminJudges extends LitElement {
         min-width: 0;
       }
 
+      .members-list {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        gap: 0.75rem;
+      }
+
+      .members-list .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem 0.5rem;
+      }
+
+      .members-list .row b {
+        flex: 1;
+        min-width: 10rem;
+        overflow-wrap: anywhere;
+      }
+
+      .members-list input {
+        width: 4.5rem;
+        min-width: 0;
+      }
+
+      .dialog select {
+        max-width: 100%;
+      }
+
       /* The merge question is a popover in the top layer, like the rider
          delete question: it must escape the table's overflow. */
-      .merge-dialog {
+      .dialog {
         position: fixed;
         inset: 0;
         margin: auto;
@@ -187,15 +230,15 @@ export default class CupViewAdminJudges extends LitElement {
       }
 
       /* ::backdrop cannot read custom properties everywhere: literal. */
-      .merge-dialog::backdrop {
+      .dialog::backdrop {
         background: rgb(0 0 0 / 0.6); /* color-literal-ok */
       }
 
-      .merge-dialog h3 {
+      .dialog h3 {
         margin-top: 0;
       }
 
-      .merge-dialog ul {
+      .dialog ul {
         list-style: none;
         padding: 0;
         margin: 0 0 1rem;
@@ -203,13 +246,13 @@ export default class CupViewAdminJudges extends LitElement {
         gap: 0.5rem;
       }
 
-      .merge-dialog li label {
+      .dialog li label {
         display: flex;
         gap: 0.5rem;
         align-items: flex-start;
       }
 
-      .merge-dialog .actions {
+      .dialog .actions {
         display: flex;
         flex-wrap: wrap;
         gap: 0.5rem;
@@ -343,15 +386,17 @@ export default class CupViewAdminJudges extends LitElement {
     rows: MergeRow[];
     keep: KeepState;
   } | null = null;
+  /** The double jury being created or edited in its dialog. */
+  @state() private doubleDraft: DoubleJuryDraft | null = null;
   /** What the last split did (kept and deleted Einteilungen). */
   @state() private status: string | null = null;
 
-  @query(".merge-dialog") private mergeDialog?: HTMLElement;
+  @query(".dialog") private dialog?: HTMLElement;
   @query(".error-banner") private errorBanner?: HTMLElement;
 
   override updated() {
-    // The merge question is a popover: open it once it is rendered.
-    const dialog = this.mergeDialog;
+    // The dialogs are popovers: open the one that is rendered.
+    const dialog = this.dialog;
     if (dialog && !dialog.matches(":popover-open")) {
       dialog.showPopover();
     }
@@ -428,7 +473,7 @@ export default class CupViewAdminJudges extends LitElement {
             </div>`
           : nothing
       }
-      ${this.renderMergeDialog()}
+      ${this.renderMergeDialog()} ${this.renderDoubleJuryDialog()}
       ${
         this.error
           ? html`<div class="error-banner" role="alert">
@@ -533,6 +578,13 @@ export default class CupViewAdminJudges extends LitElement {
               </button>`
             : nothing
         }
+        <button
+          class="btn small no-print"
+          ?disabled=${this.saving}
+          @click=${this.onDoubleNew}
+        >
+          Doppeljury anlegen
+        </button>
         <button class="btn small no-print" @click=${this.printPlan}>
           <span class="material-icon">print</span> Juryplan drucken
         </button>
@@ -567,9 +619,11 @@ export default class CupViewAdminJudges extends LitElement {
         @seat-clear=${this.onSeatClear}
         @seat-absent=${this.onSeatAbsent}
         @seat-substitute=${this.onSeatSubstitute}
+        @double-jury-edit=${this.onDoubleEdit}
+        @double-jury-dissolve=${this.onDoubleDissolve}
       ></cup-jury-seat-table>
       <cup-juryplan-print
-        .sections=${adminJuryPlanSections(shownUnits(units, this.showSkipped), judges, plan)}
+        .sections=${adminJuryPlanSections(units, judges, plan, shownUnits(units, this.showSkipped))}
         .competition=${this.systemStatus?.competition ?? null}
         .publishedAt=${plan.published_at ?? null}
       ></cup-juryplan-print>
@@ -736,7 +790,7 @@ export default class CupViewAdminJudges extends LitElement {
       </li>`;
     });
     return html`<div
-      class="merge-dialog"
+      class="dialog"
       popover="auto"
       @toggle=${this.onMergeToggle}
     >
@@ -758,6 +812,119 @@ export default class CupViewAdminJudges extends LitElement {
           Zusammenführen
         </button>
         <button class="btn" @click=${this.closeMerge}>Abbrechen</button>
+      </div>
+    </div>`;
+  }
+
+  /**
+   * Create or edit a double jury: the sessions of one day in seat order, and
+   * per task what their seat numbers start after.
+   */
+  private renderDoubleJuryDialog() {
+    const draft = this.doubleDraft;
+    const units = this.units.value;
+    if (!draft || !units) {
+      return nothing;
+    }
+    const members = draftMembers(units, draft);
+    const defaults = defaultOffsets(units, draft);
+    const rows = members.map(({ unit, session, offsets }, index) => {
+      const name = memberName({ unit, session });
+      // A task the Durchgang has no seats for has nothing to shift.
+      const inputs = TASKS.filter((task) => neededFor(session, task) > 0).map(
+        (task) => html`<label
+          >${taskLabels[task]} nach
+          <input
+            type="number"
+            min="0"
+            inputmode="numeric"
+            aria-label="${name}: ${taskNames[task]} zählt weiter nach Platz"
+            placeholder=${defaults[index][task]}
+            .value=${offsets[task]}
+            data-index=${index}
+            data-task=${task}
+            @input=${this.onDoubleOffset}
+          />
+        </label>`,
+      );
+      return html`<li>
+        <div class="row">
+          <b>${index + 1}. ${unitName(unit)} ${sessionLabel(unit, session)}</b>
+          <button
+            class="btn small"
+            aria-label="${name} nach vorne"
+            data-index=${index}
+            data-by="-1"
+            ?disabled=${index === 0}
+            @click=${this.onDoubleMove}
+          >
+            ↑
+          </button>
+          <button
+            class="btn small"
+            aria-label="${name} nach hinten"
+            data-index=${index}
+            data-by="1"
+            ?disabled=${index === members.length - 1}
+            @click=${this.onDoubleMove}
+          >
+            ↓
+          </button>
+          <button
+            class="btn small"
+            aria-label="${name} entfernen"
+            data-index=${index}
+            @click=${this.onDoubleRemove}
+          >
+            Entfernen
+          </button>
+        </div>
+        <div class="row">${inputs}</div>
+      </li>`;
+    });
+    const options = candidates(units, draft).map(
+      ({ unit, session }) =>
+        html`<option value=${session.id}>
+          ${formatWeekday(session.day)} · ${unitName(unit)}
+          ${sessionLabel(unit, session)}
+        </option>`,
+    );
+    return html`<div
+      class="dialog no-print"
+      popover="auto"
+      role="dialog"
+      aria-label="Doppeljury"
+      @toggle=${this.onDoubleToggle}
+    >
+      <h3>Doppeljury ${draft.id ? "bearbeiten" : "anlegen"}</h3>
+      <p class="muted small">
+        Durchgänge eines Tages an einem Tisch: ihre Platznummern laufen in
+        dieser Reihenfolge weiter. Leere Felder zählen automatisch nach den
+        benötigten Plätzen davor.
+      </p>
+      ${
+        this.error
+          ? html`<div class="error-banner" role="alert">${this.error}</div>`
+          : nothing
+      }
+      <ol class="members-list">
+        ${rows}
+      </ol>
+      <p>
+        <select aria-label="Durchgang hinzufügen" @change=${this.onDoubleAdd}>
+          <option value="">Durchgang hinzufügen …</option>
+          ${options}
+        </select>
+      </p>
+      <div class="actions">
+        <button
+          class="btn primary"
+          ?disabled=${this.saving || draft.members.length < 2}
+          @click=${this.onDoubleSave}
+        >
+          Speichern
+        </button>
+        <button class="btn" @click=${this.closeDouble}>Abbrechen</button>
       </div>
     </div>`;
   }
@@ -1358,6 +1525,77 @@ export default class CupViewAdminJudges extends LitElement {
     );
   }
 
+  private onDoubleNew() {
+    this.error = null;
+    this.doubleDraft = draftFor(this.units.value ?? []);
+  }
+
+  private onDoubleEdit(e: CustomEvent<DoubleJuryDetail>) {
+    this.error = null;
+    this.doubleDraft = draftFor(this.units.value ?? [], e.detail.id);
+  }
+
+  private async onDoubleDissolve(e: CustomEvent<DoubleJuryDetail>) {
+    const body = { id: e.detail.id };
+    await this.change(
+      () => unwrap(client.dissolveDoubleJury({ body })),
+      "Auflösen",
+    );
+  }
+
+  private onDoubleAdd(e: Event) {
+    const select = e.target as HTMLSelectElement;
+    if (this.doubleDraft && select.value) {
+      this.doubleDraft = addMember(this.doubleDraft, select.value);
+      select.value = "";
+    }
+  }
+
+  private onDoubleMove(e: Event) {
+    const { index, by } = (e.currentTarget as HTMLElement).dataset;
+    this.doubleDraft = moveMember(this.doubleDraft!, Number(index), Number(by));
+  }
+
+  private onDoubleRemove(e: Event) {
+    const { index } = (e.currentTarget as HTMLElement).dataset;
+    this.doubleDraft = removeMember(this.doubleDraft!, Number(index));
+  }
+
+  private onDoubleOffset(e: Event) {
+    const input = e.target as HTMLInputElement;
+    this.doubleDraft = setOffset(
+      this.doubleDraft!,
+      Number(input.dataset.index),
+      input.dataset.task as JudgeTask,
+      input.value,
+    );
+  }
+
+  /** The dialog stays open on a refusal, showing why. */
+  private async onDoubleSave() {
+    const body = doubleJuryBody(this.doubleDraft!);
+    const saved = await this.change(
+      () => unwrap(client.saveDoubleJury({ body })),
+      "Doppeljury speichern",
+    );
+    if (saved) {
+      this.closeDouble();
+    }
+  }
+
+  private onDoubleToggle(e: Event) {
+    if ((e as ToggleEvent).newState === "closed") {
+      this.doubleDraft = null;
+    }
+  }
+
+  private closeDouble() {
+    if (this.dialog?.matches(":popover-open")) {
+      this.dialog.hidePopover();
+    }
+    this.doubleDraft = null;
+  }
+
   private onSplitToggle(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset.unit!;
     if (this.splitting === id) {
@@ -1461,7 +1699,7 @@ export default class CupViewAdminJudges extends LitElement {
   }
 
   private closeMerge() {
-    const dialog = this.mergeDialog;
+    const dialog = this.dialog;
     if (dialog?.matches(":popover-open")) {
       dialog.hidePopover();
     }
