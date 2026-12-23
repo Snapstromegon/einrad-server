@@ -298,14 +298,16 @@ const SILENT: &str = "
     create_db_backup delete_all_video_downloads delete_booking delete_club_judge
     delete_db_backups delete_display delete_federation_representative
     delete_federation_representative_group delete_nextcloud_profile
-    delete_video_application_pdf delete_video_download delete_video_share_root edit_booking
+    delete_video_application_pdf delete_video_download delete_video_share_root
+    dissolve_double_jury edit_booking
     edit_club_judge edit_jury_session edit_jury_unit edit_video_qualification_settings
     image_support import_federation_representative_preset login logout move_judge_registrations
     pair_display poll_display preview_club_mail preview_competition_import refresh_images
     register remove_break_image remove_competition_logo remove_sponsor rename_display
     renormalize_all_songs renormalize_song reorder_sponsors request_pairing_code
     request_password_reset resend_mail_validation reset_password resolve_unmapped_registration
-    retry_video_download revoke_display save_act_song save_federation_representative
+    retry_video_download revoke_display save_act_song save_double_jury
+    save_federation_representative
     save_federation_representative_group save_nextcloud_profile save_video_application
     save_video_share_root seat_judge send_club_mail set_act_format set_assignment_absent
     set_break_image set_checked_in set_club_responsible set_competition_logo set_fee_waived
