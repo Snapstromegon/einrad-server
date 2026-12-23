@@ -99,7 +99,8 @@ pub struct EntryFields {
     pub label: Option<String>,
     pub duration_seconds: Option<i64>,
     pub einfahrzeit_seconds: Option<i64>,
-    /// Custom entries: photos next to the clock on the info board.
+    /// Custom entries: the break image next to the clock on the info board.
+    /// Kürfotos shown by hand appear either way.
     pub show_photos: bool,
     /// Custom entries: only the organizer team sees it (Interner
     /// Zeitplaneintrag).
@@ -167,7 +168,7 @@ impl EntryFields {
         }
     }
 
-    /// Custom entries: with or without photos next to the clock. Start
+    /// Custom entries: with or without a picture next to the clock. Start
     /// blocks always keep them.
     #[must_use]
     pub fn with_photos(self, show_photos: bool) -> Self {
@@ -434,7 +435,7 @@ pub struct Entry {
     pub final_name: Option<String>,
     /// Start blocks: overrides the home category's Einfahrzeit.
     pub einfahrzeit_override: Option<i64>,
-    /// Custom entries: photos next to the clock on the info board.
+    /// Custom entries: the break image next to the clock on the info board.
     pub show_photos: bool,
     /// Custom entries: only the organizer team sees it.
     pub internal: bool,

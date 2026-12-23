@@ -70,6 +70,7 @@ import { formatClock } from "../../waveform";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-timeplan.js";
+import "../elements/cup-photo-preview.js";
 import "../elements/cup-act-video.js";
 import type CupActVideo from "../elements/cup-act-video.js";
 
@@ -77,7 +78,6 @@ type Act = schemas.Act;
 type Category = schemas.Category;
 type Playback = schemas.Playback;
 type TimeplanSlot = schemas.TimeplanSlot;
-type PhotosOverview = schemas.PhotosOverview;
 
 /** Lets a reload after a command release the buttons after this long. */
 const RELOAD_TIMEOUT_MS = 5000;
@@ -217,35 +217,6 @@ export default class CupViewAdminMusicControl extends LitElement {
         flex: 1 1 auto;
         min-height: 0;
         overflow: auto;
-      }
-
-      /*
-       * The photo the info board shows after the act: below the act, filling
-       * the space down to "Als Nächstes".
-       */
-      .photo-preview {
-        flex: 1 1 auto;
-        min-height: 10rem;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        margin: 0;
-      }
-
-      .photo-preview figcaption {
-        font-weight: 650;
-      }
-
-      .photo-preview img {
-        flex: 1 1 auto;
-        min-height: 0;
-        width: 100%;
-        object-fit: contain;
-        object-position: left center;
-      }
-
-      .photo-preview .row {
-        flex: none;
       }
 
       /* ---------- Main ---------- */
@@ -624,8 +595,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   @state() private checkIns?: CheckInMap;
   @state() private loadErrors: string[] = [];
   @state() private commandError = "";
-  /** Acts whose original song is played instead of the normalized copy. */
-  @state() private originalSongs = new Set<string>();
   @state() private busy = false;
   /** Riders being checked in from a "nicht eingecheckt" banner. */
   @state() private checkingIn: ReadonlySet<string> = new Set();
@@ -649,8 +618,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   @state() private localOverride = false;
   /** The volume slider's value while it is dragged and not yet confirmed. */
   @state() private volumeDraft?: number;
-  /** The info board's photos (`[competition.photos]`). */
-  @state() private photos?: PhotosOverview;
 
   @queryAll("audio") private audios!: NodeListOf<HTMLAudioElement>;
   @query("cup-act-video") private actVideo?: CupActVideo | null;
@@ -684,9 +651,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   private timeplanSeq = 0;
 
   poll = new PollController(this, 3000, (signal) => this.load(signal));
-  photosPoll = new PollController(this, 15_000, (signal) =>
-    this.loadPhotos(signal),
-  );
   // Ticks the phase timer.
   clock = new PollController(this, 1000, () => {
     this.now = Date.now();
@@ -714,7 +678,6 @@ export default class CupViewAdminMusicControl extends LitElement {
     super.connectedCallback?.();
     window.addEventListener("beforeunload", this.onBeforeUnload);
     this.load();
-    void this.photosPoll.runNow();
     if (can(this.user, "control_music")) {
       this.remote.open();
     }
@@ -962,85 +925,6 @@ export default class CupViewAdminMusicControl extends LitElement {
     this.remote.send({ type: "local_playback", ...playback });
   }
 
-  private async loadPhotos(signal: AbortSignal) {
-    this.photos = await unwrap(client.getPhotos({ signal }));
-  }
-
-  /**
-   * The newest photo, which the info board shows after the act, with a hint
-   * if it was taken before the act started.
-   */
-  private renderPhotoPreview(live: Live) {
-    const photos = this.photos;
-    if (!photos?.configured) {
-      return nothing;
-    }
-    const newest = photos.newest;
-    const minutes = newest
-      ? Math.floor((this.now - Date.parse(newest.modified)) / 60_000)
-      : 0;
-    const actStart = live.act?.started_at;
-    const older =
-      newest && actStart && Date.parse(newest.modified) < Date.parse(actStart);
-    return html`<figure class="photo-preview">
-      <figcaption>
-        ${live.phase === "judging" ? "Jetzt" : "Nach der Kür"} auf dem
-        Info-Board
-      </figcaption>
-      ${
-        newest
-          ? html`<img src=${newest.url} alt="Neuestes Foto" />
-            <div class="row small">
-              <span
-                >${formatTime(newest.modified)}
-                <span class="muted"
-                  >(${minutes < 1 ? "gerade eben" : `vor ${minutes} min`})</span
-                ></span
-              >
-              <button
-                class="btn small"
-                data-id=${newest.id}
-                title="Das Info-Board zeigt dann das nächstneuere Foto"
-                @click=${this.hidePhoto}
-              >
-                Nicht zeigen
-              </button>
-            </div>`
-          : html`<span class="muted small">Noch keine Fotos.</span>`
-      }
-      ${
-        older
-          ? html`<span class="text-warn small">Noch kein Foto von dieser Kür</span>`
-          : nothing
-      }
-      ${
-        photos.error
-          ? html`<span class="text-bad small" title=${photos.error}
-              >Fotos nicht erreichbar</span
-            >`
-          : nothing
-      }
-    </figure>`;
-  }
-
-  /** Hides the newest photo from the info board. */
-  private async hidePhoto(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset.id;
-    if (!id) {
-      return;
-    }
-    try {
-      await unwrap(
-        client.setPhotoHidden({
-          body: { id, hidden: true },
-        }),
-      );
-      await this.photosPoll.runNow();
-    } catch (error) {
-      this.commandError = `Foto nicht ausgeblendet: ${errorMessage(error)}`;
-    }
-  }
-
   /**
    * The act time of an act's category (or of the final it is placed in) in
    * seconds; 0 if unknown. An act placed in a final runs twice: the run
@@ -1165,11 +1049,7 @@ export default class CupViewAdminMusicControl extends LitElement {
   private onCueClick(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset.id;
     if (id) {
-      this.sendRemote({
-        type: "cue",
-        act_id: id,
-        original: this.originalSongs.has(id),
-      });
+      this.sendRemote({ type: "cue", act_id: id });
     }
   }
 
@@ -1415,7 +1295,18 @@ export default class CupViewAdminMusicControl extends LitElement {
     // The player comes first, so a large group can't push it out of view.
     // It keeps its place in this template in both phases, so the playing
     // element isn't recreated when the act ends.
-    const file = songFile(act, this.originalSongs.has(act.id));
+    // A song mid-way keeps its version: another file would restart it.
+    const held = [...this.audios].find(
+      (audio) =>
+        audio.dataset.act === act.id &&
+        audio.dataset.rerun === `${live.act?.rerun ?? ""}` &&
+        audio.dataset.name === (act.song_file_name ?? "") &&
+        (!audio.paused || (audio.currentTime > 0 && !audio.ended)),
+    );
+    const original = held
+      ? held.dataset.original === "true"
+      : !!act.use_original_song;
+    const file = songFile(act, original);
     // A remote player plays it instead (see `renderPlayback`).
     const video = live.act.act_format === "video";
     return html`${this.renderFormat(live.act)}
@@ -1431,7 +1322,9 @@ export default class CupViewAdminMusicControl extends LitElement {
                 preload="auto"
                 src=${songUrl(file)}
                 data-act=${act.id}
-                data-original=${this.originalSongs.has(act.id) ? "true" : "false"}
+                data-name=${act.song_file_name ?? ""}
+                data-rerun=${live.act.rerun ?? ""}
+                data-original=${original ? "true" : "false"}
                 @playing=${this.onLocalPlaying}
                 @play=${this.reportLocalPlayback}
                 @pause=${this.reportLocalPlayback}
@@ -1440,6 +1333,14 @@ export default class CupViewAdminMusicControl extends LitElement {
               ></audio
             ></cup-waveform>`,
             )
+          : nothing
+      }
+      ${
+        held && original !== !!act.use_original_song && !this.remotePlayer
+          ? html`<div class="muted small" role="status">
+              Die neue Auswahl gilt, sobald der Song zu Ende oder wieder am
+              Anfang ist.
+            </div>`
           : nothing
       }
       ${
@@ -1472,7 +1373,10 @@ export default class CupViewAdminMusicControl extends LitElement {
           ? html`<p class="description">${act.description}</p>`
           : nothing
       }
-      ${this.renderPhotoPreview(live)}`;
+      <cup-photo-preview
+        .live=${live}
+        .now=${this.now}
+      ></cup-photo-preview>`;
   }
 
   /** Live or video, switchable on the spot, with the missing-video warning. */
@@ -1602,7 +1506,10 @@ export default class CupViewAdminMusicControl extends LitElement {
               >`
         }
       </div>
-      ${this.renderPhotoPreview(live)}`;
+      <cup-photo-preview
+        .live=${live}
+        .now=${this.now}
+      ></cup-photo-preview>`;
   }
 
   /** The next start is a final's reserved slot. */
@@ -2218,7 +2125,7 @@ export default class CupViewAdminMusicControl extends LitElement {
               title="Das Original statt der Version mit angeglichener Lautstärke abspielen"
               ><input
                 type="checkbox"
-                .checked=${this.isOriginal(act.id)}
+                .checked=${!!act.use_original_song}
                 data-id=${act.id}
                 @change=${this.onOriginalChange}
               />
@@ -2230,32 +2137,25 @@ export default class CupViewAdminMusicControl extends LitElement {
     </div>`;
   }
 
-  /** Whether the original is played; remotely as the cued song says. */
-  private isOriginal(actId: string) {
-    const cue = this.hub?.cue;
-    return this.remotePlayer && cue?.act_id === actId
-      ? cue.original
-      : this.originalSongs.has(actId);
-  }
-
-  private onOriginalChange(e: Event) {
+  /** Saves the act's choice; the server reloads its cued song. */
+  private async onOriginalChange(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
-    const id = input.dataset.id ?? "";
-    const next = new Set(this.originalSongs);
-    if (input.checked) {
-      next.add(id);
-    } else {
-      next.delete(id);
+    this.commandError = "";
+    try {
+      await unwrap(
+        client.setOriginalSong({
+          body: {
+            act_id: input.dataset.id ?? "",
+            use_original_song: input.checked,
+          },
+        }),
+      );
+    } catch (error) {
+      input.checked = !input.checked;
+      this.commandError = `Die Songversion konnte nicht gespeichert werden: ${errorMessage(error)}`;
+      return;
     }
-    this.originalSongs = next;
-    // Remotely, the cued act's song (or the one to cue) is cued again.
-    const live = this.timeplan ? liveState(this.timeplan, this.now) : undefined;
-    if (
-      this.remotePlayer &&
-      (this.hub?.cue?.act_id === id || this.expectedAct(live)?.id === id)
-    ) {
-      this.sendRemote({ type: "cue", act_id: id, original: input.checked });
-    }
+    await this.load();
   }
 
   /** Next to the song chip: a song that plays as the original, or not at all (#468). */

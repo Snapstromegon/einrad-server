@@ -26,6 +26,8 @@ use einrad_server::{
     ids::ActId,
     kuerfotos,
     photos::PhotosSettings,
+    player::{ControllerMessage, Playback, PlaybackState, PlayerHub, PlayerKind},
+    reloadable_sqlite::ReloadableSqlite,
     video_download::{DownloadSettings, FetchError, Fetcher, IpPolicy},
 };
 use futures_util::{StreamExt, stream};
@@ -361,6 +363,17 @@ async fn a_pasted_url_is_fetched_and_kept_in_two_copies() {
     assert_eq!(dimensions(&resized), (1920, 1280));
 
     assert_eq!(setup.list(setup.act).await.len(), 1);
+
+    let url = kuerfoto["image_url"].as_str().unwrap();
+    let small = setup
+        .app
+        .get_raw(
+            &format!("{url}&thumbnail=true"),
+            &[(header::COOKIE, &setup.admin)],
+        )
+        .await;
+    assert_eq!(small.status, StatusCode::OK);
+    assert_eq!(dimensions(&small.bytes), (400, 267));
 }
 
 #[tokio::test]
@@ -1024,4 +1037,386 @@ async fn kuerfotos_are_not_in_the_competition_file() {
     let text = export.body.to_string();
     assert!(!text.contains("small.png"), "{text}");
     assert!(!text.to_lowercase().contains("kuerfoto"), "{text}");
+}
+
+/// Kürfotos on the info board during award ceremonies (#448).
+struct Ceremony {
+    setup: Setup,
+    remote: Remote,
+    /// The device cookie of a paired board.
+    board: String,
+    other_act: ActId,
+}
+
+impl Ceremony {
+    /// Two acts with photos (the first has two), a paired board and an award
+    /// entry that hasn't started.
+    async fn start() -> Self {
+        let remote = Remote::start().await;
+        let app = loopback_app().await;
+        let admin = app.create_admin().await;
+        let (owner, club) = app.create_club_owner("Max Müller", "RSV Beispiel").await;
+        let act = app.add_single_act(&owner, club, "Erika").await;
+        let other_act = app.add_single_act(&owner, club, "Paula").await;
+        let setup = Setup { app, admin, act };
+        setup.link_url_ok(&remote.url("/small.png")).await;
+        setup.link_url_ok(&remote.url("/big.jpg")).await;
+        setup.link_url(other_act, &remote.url("/small.png")).await;
+        sqlx::query("DELETE FROM timeplan")
+            .execute(&setup.app.db)
+            .await
+            .unwrap();
+        for label in ["Siegerehrung", "Ehrung der Jury"] {
+            let response = setup
+                .command(
+                    "add_timeplan_entry",
+                    json!({
+                        "kind": "custom", "label": label, "duration_seconds": 600,
+                        "earliest_start_time": "2026-04-19T09:00:00Z",
+                    }),
+                )
+                .await;
+            assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        }
+        let board = paired_board(&setup.app, &setup.admin).await;
+        Self {
+            setup,
+            remote,
+            board,
+            other_act,
+        }
+    }
+
+    async fn step(&self, command: &str) {
+        let response = self.setup.command(command, json!(null)).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+
+    async fn show(&self, act_id: Option<ActId>) -> Result<(), String> {
+        self.setup
+            .app
+            .player_hub
+            .command(ControllerMessage::ShowKuerfotos { act_id })
+            .await
+    }
+
+    /// What the board is told to show.
+    async fn shown(&self) -> Vec<String> {
+        let response = self
+            .setup
+            .app
+            .get("/api/query/get_shown_kuerfotos", Some(&self.board))
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        serde_json::from_value(response.body).unwrap()
+    }
+
+    fn controllers_see(&self) -> Option<ActId> {
+        self.setup.app.player_hub.subscribe().0.shown_kuerfotos
+    }
+
+    async fn image_of(&self, url: &str, cookie: &str) -> common::RawResponse {
+        self.setup
+            .app
+            .get_raw(url, &[(header::COOKIE, cookie)])
+            .await
+    }
+
+    async fn urls_of(&self, act: ActId) -> Vec<String> {
+        self.setup
+            .list(act)
+            .await
+            .iter()
+            .map(|k| k["image_url"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+/// Pairs a board and returns its device cookie.
+async fn paired_board(app: &TestApp, admin: &str) -> String {
+    let cookie = |response: &common::TestResponse, name: &str| {
+        response
+            .headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|c| c.to_str().unwrap().split(';').next().unwrap().to_owned())
+            .find(|c| c.starts_with(&format!("{name}=")))
+            .unwrap()
+    };
+    let code = app
+        .post("/api/command/request_pairing_code", json!({}), None)
+        .await;
+    let pairing = cookie(&code, "display_pairing");
+    let paired = app
+        .post(
+            "/api/command/pair_display",
+            json!({ "pin": code.body["pin"], "name": "Halle" }),
+            Some(admin),
+        )
+        .await;
+    assert_eq!(paired.status, StatusCode::OK, "{:?}", paired.body);
+    let polled = app
+        .post("/api/command/poll_display", json!({}), Some(&pairing))
+        .await;
+    cookie(&polled, "display")
+}
+
+#[tokio::test]
+async fn kuerfotos_can_only_be_shown_during_an_award_entry() {
+    let ceremony = Ceremony::start().await;
+    assert!(ceremony.show(Some(ceremony.setup.act)).await.is_err());
+    assert_eq!(ceremony.controllers_see(), None);
+    assert!(ceremony.shown().await.is_empty());
+
+    ceremony.step("timeplan_forward").await;
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    assert_eq!(ceremony.controllers_see(), Some(ceremony.setup.act));
+}
+
+#[tokio::test]
+async fn the_board_gets_the_shown_acts_photos_and_switches_and_hides() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    let first = ceremony.urls_of(ceremony.setup.act).await;
+    let second = ceremony.urls_of(ceremony.other_act).await;
+    // Nothing until shown by hand, and then only that act's images.
+    assert!(ceremony.shown().await.is_empty());
+    for url in &first {
+        let image = ceremony.image_of(url, &ceremony.board).await;
+        assert_eq!(image.status, StatusCode::FORBIDDEN);
+    }
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    assert_eq!(ceremony.shown().await, first);
+    let image = ceremony.image_of(&first[0], &ceremony.board).await;
+    assert_eq!(image.status, StatusCode::OK);
+    let image = ceremony.image_of(&second[0], &ceremony.board).await;
+    assert_eq!(image.status, StatusCode::FORBIDDEN);
+
+    ceremony.show(Some(ceremony.other_act)).await.unwrap();
+    assert_eq!(ceremony.shown().await, second);
+    let image = ceremony.image_of(&first[0], &ceremony.board).await;
+    assert_eq!(image.status, StatusCode::FORBIDDEN);
+
+    ceremony.show(None).await.unwrap();
+    assert!(ceremony.shown().await.is_empty());
+    let image = ceremony.image_of(&second[0], &ceremony.board).await;
+    assert_eq!(image.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn any_login_is_a_board_and_nobody_else_is() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    let url = ceremony.urls_of(ceremony.setup.act).await.remove(0);
+    let treasurer = ceremony
+        .setup
+        .app
+        .create_user_with_roles("Kasse", &["treasurer"])
+        .await;
+    let treasurer = ceremony.setup.app.cookie_for(treasurer);
+    assert_eq!(
+        ceremony.image_of(&url, &treasurer).await.status,
+        StatusCode::OK
+    );
+    // A paired board whose old login cookie no longer counts.
+    let expired = format!("jwt=expired; {}", ceremony.board);
+    assert_eq!(
+        ceremony.image_of(&url, &expired).await.status,
+        StatusCode::OK
+    );
+    let list = ceremony
+        .setup
+        .app
+        .get("/api/query/get_shown_kuerfotos", Some(&expired))
+        .await;
+    assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
+    // A paired browser keeps its user's rights.
+    ceremony.show(None).await.unwrap();
+    let both = format!("{}; {}", ceremony.setup.admin, ceremony.board);
+    assert_eq!(ceremony.image_of(&url, &both).await.status, StatusCode::OK);
+    // No display and no login: nothing, also for a shown act.
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    assert_eq!(
+        ceremony.image_of(&url, "other=1").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let list = ceremony
+        .setup
+        .app
+        .get("/api/query/get_shown_kuerfotos", None)
+        .await;
+    assert_eq!(list.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn leaving_the_award_entry_hides_the_photos_for_good() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    let url = ceremony.urls_of(ceremony.setup.act).await.remove(0);
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+
+    // On to the next custom entry.
+    ceremony.step("timeplan_forward").await;
+    assert_eq!(ceremony.controllers_see(), None);
+    assert!(ceremony.shown().await.is_empty());
+    let image = ceremony.image_of(&url, &ceremony.board).await;
+    assert_eq!(image.status, StatusCode::FORBIDDEN);
+    // Back again doesn't bring them back.
+    ceremony.step("timeplan_backward").await;
+    assert!(ceremony.shown().await.is_empty());
+
+    // An entry ended in another way (e.g. an import): the board still sees it.
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    sqlx::query("UPDATE timeplan SET ended_at = started_at WHERE started_at IS NOT NULL")
+        .execute(&ceremony.setup.app.db)
+        .await
+        .unwrap();
+    assert!(ceremony.shown().await.is_empty());
+    let image = ceremony.image_of(&url, &ceremony.board).await;
+    assert_eq!(image.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn unlinked_unreachable_and_deleted_photos_leave_the_board() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    let act = ceremony.setup.act;
+    // An unreachable photo is skipped.
+    ceremony
+        .setup
+        .link_url_ok(&ceremony.remote.url("/flaky.jpg"))
+        .await;
+    ceremony.show(Some(act)).await.unwrap();
+    assert_eq!(ceremony.shown().await.len(), 2);
+
+    let photos = ceremony.setup.list(act).await;
+    let unlink = |id: Value| {
+        ceremony
+            .setup
+            .command("unlink_kuerfoto", json!({ "id": id }))
+    };
+    unlink(photos[0]["id"].clone()).await;
+    assert_eq!(ceremony.shown().await.len(), 1);
+    unlink(photos[1]["id"].clone()).await;
+    assert!(
+        ceremony.shown().await.is_empty(),
+        "only the unreachable one is left"
+    );
+
+    ceremony.show(Some(ceremony.other_act)).await.unwrap();
+    assert_eq!(ceremony.shown().await.len(), 1);
+    sqlx::query("DELETE FROM acts WHERE id = ?")
+        .bind(ceremony.other_act)
+        .execute(&ceremony.setup.app.db)
+        .await
+        .unwrap();
+    assert!(ceremony.shown().await.is_empty());
+}
+
+#[tokio::test]
+async fn starting_a_song_shows_nothing_and_a_new_hub_neither() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    let app = &ceremony.setup.app;
+    sqlx::query("UPDATE acts SET song_file = 'song.mp3'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let hub = &app.player_hub;
+    let player = hub.register(None, "Halle".into(), PlayerKind::Web).await;
+    hub.command(ControllerMessage::SelectPlayer {
+        player_id: Some(player.id),
+    })
+    .await
+    .unwrap();
+    hub.command(ControllerMessage::QueueAdd {
+        act_id: ceremony.setup.act,
+    })
+    .await
+    .unwrap();
+    let entry = hub.subscribe().0.queue[0].id;
+    hub.command(ControllerMessage::QueuePlay { id: entry })
+        .await
+        .unwrap();
+    assert_eq!(ceremony.controllers_see(), None);
+    assert!(ceremony.shown().await.is_empty());
+
+    // Nor in a music control's own browser.
+    let controller = hub.controller_connected();
+    let playing = Playback {
+        act_id: Some(ceremony.setup.act),
+        original: false,
+        state: PlaybackState::Playing,
+        position: 1.0,
+        duration: None,
+    };
+    hub.local_playback(controller, playing);
+    hub.command(ControllerMessage::QueuePlayed { id: entry })
+        .await
+        .unwrap();
+    assert!(ceremony.shown().await.is_empty());
+
+    // And another act's song leaves the shown photos alone.
+    ceremony.show(Some(ceremony.other_act)).await.unwrap();
+    hub.command(ControllerMessage::QueuePlay { id: entry })
+        .await
+        .unwrap();
+    hub.command(ControllerMessage::Stop).await.unwrap();
+    assert_eq!(ceremony.controllers_see(), Some(ceremony.other_act));
+    assert_eq!(ceremony.shown().await.len(), 1);
+
+    // Not persisted: after a restart nothing is shown.
+    let restarted = PlayerHub::new(ReloadableSqlite::new(app.db.clone(), String::new()));
+    assert_eq!(restarted.shown_kuerfotos().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn an_unchanged_image_is_answered_with_304_until_a_retry_replaces_it() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    let kuerfoto = ceremony.setup.list(ceremony.setup.act).await.remove(0);
+    let url = kuerfoto["image_url"].as_str().unwrap();
+    let thumbnail = format!("{url}&thumbnail=true");
+    let get = |url: String, cookie: String, tag: Option<String>| {
+        let app = &ceremony.setup.app;
+        async move {
+            let mut headers = vec![(header::COOKIE, cookie.as_str())];
+            if let Some(tag) = &tag {
+                headers.push((header::IF_NONE_MATCH, tag));
+            }
+            app.get_raw(&url, &headers).await
+        }
+    };
+    let board = ceremony.board.clone();
+    let tag_of = |response: &common::RawResponse| {
+        response.headers[header::ETAG].to_str().unwrap().to_owned()
+    };
+    let full = get(url.into(), board.clone(), None).await;
+    let small = get(thumbnail.clone(), board.clone(), None).await;
+    assert_ne!(tag_of(&full), tag_of(&small));
+    for (url, tag) in [(url.to_owned(), tag_of(&full)), (thumbnail, tag_of(&small))] {
+        let again = get(url, board.clone(), Some(tag.clone())).await;
+        assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+        assert!(again.bytes.is_empty());
+        assert_eq!(tag_of(&again), tag);
+        assert_eq!(again.headers[header::CACHE_CONTROL], "private, no-cache");
+    }
+
+    // Access comes first.
+    ceremony.show(None).await.unwrap();
+    let hidden = get(url.into(), board.clone(), Some(tag_of(&full))).await;
+    assert_eq!(hidden.status, StatusCode::FORBIDDEN);
+
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let response = ceremony
+        .setup
+        .command("retry_kuerfoto", json!({ "id": kuerfoto["id"] }))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let replaced = get(url.into(), board, Some(tag_of(&full))).await;
+    assert_eq!(replaced.status, StatusCode::OK);
+    assert_ne!(tag_of(&replaced), tag_of(&full));
 }

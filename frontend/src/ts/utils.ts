@@ -1007,3 +1007,10 @@ export const formatSize = (bytes: number) => {
     bytes < 1024 ** 3 ? [bytes / 1024 ** 2, "MB"] : [bytes / 1024 ** 3, "GB"];
   return `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} ${unit}`;
 };
+
+/**
+ * What an award entry shows while no Kürfotos are: the break image, never
+ * random photos; nothing if the entry asks for the clock alone.
+ */
+export const awardPicture = (custom: { show_photos: boolean } | undefined) =>
+  custom?.show_photos === false ? undefined : breakImage();
