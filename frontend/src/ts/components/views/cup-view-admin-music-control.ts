@@ -624,8 +624,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   @state() private checkIns?: CheckInMap;
   @state() private loadErrors: string[] = [];
   @state() private commandError = "";
-  /** Acts whose original song is played instead of the normalized copy. */
-  @state() private originalSongs = new Set<string>();
   @state() private busy = false;
   /** Riders being checked in from a "nicht eingecheckt" banner. */
   @state() private checkingIn: ReadonlySet<string> = new Set();
@@ -1165,11 +1163,7 @@ export default class CupViewAdminMusicControl extends LitElement {
   private onCueClick(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset.id;
     if (id) {
-      this.sendRemote({
-        type: "cue",
-        act_id: id,
-        original: this.originalSongs.has(id),
-      });
+      this.sendRemote({ type: "cue", act_id: id });
     }
   }
 
@@ -1415,7 +1409,18 @@ export default class CupViewAdminMusicControl extends LitElement {
     // The player comes first, so a large group can't push it out of view.
     // It keeps its place in this template in both phases, so the playing
     // element isn't recreated when the act ends.
-    const file = songFile(act, this.originalSongs.has(act.id));
+    // A song mid-way keeps its version: another file would restart it.
+    const held = [...this.audios].find(
+      (audio) =>
+        audio.dataset.act === act.id &&
+        audio.dataset.rerun === `${live.act?.rerun ?? ""}` &&
+        audio.dataset.name === (act.song_file_name ?? "") &&
+        (!audio.paused || (audio.currentTime > 0 && !audio.ended)),
+    );
+    const original = held
+      ? held.dataset.original === "true"
+      : !!act.use_original_song;
+    const file = songFile(act, original);
     // A remote player plays it instead (see `renderPlayback`).
     const video = live.act.act_format === "video";
     return html`${this.renderFormat(live.act)}
@@ -1431,7 +1436,9 @@ export default class CupViewAdminMusicControl extends LitElement {
                 preload="auto"
                 src=${songUrl(file)}
                 data-act=${act.id}
-                data-original=${this.originalSongs.has(act.id) ? "true" : "false"}
+                data-name=${act.song_file_name ?? ""}
+                data-rerun=${live.act.rerun ?? ""}
+                data-original=${original ? "true" : "false"}
                 @playing=${this.onLocalPlaying}
                 @play=${this.reportLocalPlayback}
                 @pause=${this.reportLocalPlayback}
@@ -1440,6 +1447,14 @@ export default class CupViewAdminMusicControl extends LitElement {
               ></audio
             ></cup-waveform>`,
             )
+          : nothing
+      }
+      ${
+        held && original !== !!act.use_original_song && !this.remotePlayer
+          ? html`<div class="muted small" role="status">
+              Die neue Auswahl gilt, sobald der Song zu Ende oder wieder am
+              Anfang ist.
+            </div>`
           : nothing
       }
       ${
@@ -2209,7 +2224,7 @@ export default class CupViewAdminMusicControl extends LitElement {
               title="Das Original statt der Version mit angeglichener Lautstärke abspielen"
               ><input
                 type="checkbox"
-                .checked=${this.isOriginal(act.id)}
+                .checked=${!!act.use_original_song}
                 data-id=${act.id}
                 @change=${this.onOriginalChange}
               />
@@ -2221,32 +2236,25 @@ export default class CupViewAdminMusicControl extends LitElement {
     </div>`;
   }
 
-  /** Whether the original is played; remotely as the cued song says. */
-  private isOriginal(actId: string) {
-    const cue = this.hub?.cue;
-    return this.remotePlayer && cue?.act_id === actId
-      ? cue.original
-      : this.originalSongs.has(actId);
-  }
-
-  private onOriginalChange(e: Event) {
+  /** Saves the act's choice; the server reloads its cued song. */
+  private async onOriginalChange(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
-    const id = input.dataset.id ?? "";
-    const next = new Set(this.originalSongs);
-    if (input.checked) {
-      next.add(id);
-    } else {
-      next.delete(id);
+    this.commandError = "";
+    try {
+      await unwrap(
+        client.setOriginalSong({
+          body: {
+            act_id: input.dataset.id ?? "",
+            use_original_song: input.checked,
+          },
+        }),
+      );
+    } catch (error) {
+      input.checked = !input.checked;
+      this.commandError = `Die Songversion konnte nicht gespeichert werden: ${errorMessage(error)}`;
+      return;
     }
-    this.originalSongs = next;
-    // Remotely, the cued act's song (or the one to cue) is cued again.
-    const live = this.timeplan ? liveState(this.timeplan, this.now) : undefined;
-    if (
-      this.remotePlayer &&
-      (this.hub?.cue?.act_id === id || this.expectedAct(live)?.id === id)
-    ) {
-      this.sendRemote({ type: "cue", act_id: id, original: input.checked });
-    }
+    await this.load();
   }
 
   /** Next to the song chip: a song that plays as the original, or not at all (#468). */

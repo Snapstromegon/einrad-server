@@ -269,7 +269,7 @@ never open another club's registration: that stays with the club contact.
 | Juryleitung | Jury units, judges, the jury plan, finals placements, the medals, the moderation screen |
 | Kasse | Payments, with the clubs, their contacts and riders |
 | Check-in | The check-in desk with birthdates and club balances, the medals |
-| Musiksteuerung | The music control, players, award ceremonies, the moderation screen and checking riders in at the start |
+| Musiksteuerung | The music control, players, award ceremonies, choosing whether an act plays its original song, the moderation screen and checking riders in at the start |
 | Moderation | The moderation screen |
 | Musikprüfung | Marking songs as checked in the acts overview; sees the start list and the timeplan before they are published |
 
