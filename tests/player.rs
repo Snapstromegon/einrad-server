@@ -1982,6 +1982,43 @@ async fn a_live_act_after_a_video_act_is_not_cued_early() {
     assert_eq!(preloaded, ids(&[clara]));
 }
 
+/// "Abspielen" must not play a later act's song.
+#[tokio::test]
+async fn nothing_is_cued_while_the_act_at_turn_has_no_music() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta", "Clara"]).await;
+    let (berta, clara) = (acts[1], acts[2]);
+    sqlx::query("UPDATE acts SET song_file = NULL WHERE id = ?")
+        .bind(berta)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    // Warm-up, Anna's act, then she is judged and Berta is next.
+    for _ in 0..3 {
+        forward(&app, &admin).await;
+    }
+    tonpult.wait_for("clear", |m| m["type"] == "clear").await;
+    // Berta's act starts and ends: only then it is Clara's turn.
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    loop {
+        let message = tonpult.next().await;
+        assert_ne!(message["type"], "cue", "{message}");
+        if message["type"] == "stop" {
+            break;
+        }
+    }
+    tonpult
+        .wait_for("Clara's cue", |m| m == &cue(original_song(clara, "Clara")))
+        .await;
+}
+
 #[tokio::test]
 async fn the_video_playback_is_kept_for_the_running_video_act() {
     let db = common::in_memory_migrated().await;

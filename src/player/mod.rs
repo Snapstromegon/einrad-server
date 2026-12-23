@@ -5,8 +5,8 @@
 //! The [`PlayerHub`] keeps the shared state: the connected players, the
 //! active one, the cued song and the volume. Only the active player gets
 //! playback commands; every player gets the songs coming up, so it can load
-//! them in advance. "Weiter" in the timeplan cues the next song but never
-//! starts it: the operator starts the music.
+//! them in advance. "Weiter" in the timeplan cues the song of the act at
+//! turn, if it has one, but never starts it: the operator starts the music.
 //!
 //! A player that loses its connection stays for [`RECONNECT_GRACE`], marked
 //! disconnected, and comes back with the same id (`?id=`): it keeps its
@@ -1320,15 +1320,11 @@ impl PlayerHub {
             .map(|(id, ..)| *id)
             .collect();
         let songs = self.songs_of(&live).await?;
-        // Nothing is cued past a video act: its turn comes first.
-        let before_video: Vec<ActId> = acts
-            .iter()
-            .take_while(|(_, format, _)| *format == ActFormat::Live)
-            .map(|(id, ..)| *id)
-            .collect();
+        // Nothing is cued past an act without a song to play: its turn comes
+        // first, and "Abspielen" would play a later act's song.
         let next = songs
             .first()
-            .filter(|song| before_video.contains(&song.act_id))
+            .filter(|song| acts.first().is_some_and(|(id, ..)| *id == song.act_id))
             .cloned();
         let video_runs = matches!(acts.first(), Some((_, ActFormat::Video, true)));
         Ok(Upcoming {
@@ -1425,7 +1421,7 @@ impl PlayerHub {
 struct Upcoming {
     /// The songs to load in advance.
     songs: Vec<Song>,
-    /// The one to cue: none before a video act.
+    /// The one to cue: the first act's, none if it has no music or is a video.
     next: Option<Song>,
     video_runs: bool,
 }
