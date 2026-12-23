@@ -68,7 +68,8 @@ export const juryPlanGroups = (
           (a.day ?? "").localeCompare(b.day ?? "") ||
           a.unit_name.localeCompare(b.unit_name, "de") ||
           a.session_label.localeCompare(b.session_label, "de") ||
-          a.seat_label.localeCompare(b.seat_label, "de"),
+          // numeric: a double jury's T10 follows its T6.
+          a.seat_label.localeCompare(b.seat_label, "de", { numeric: true }),
       ),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "de"));

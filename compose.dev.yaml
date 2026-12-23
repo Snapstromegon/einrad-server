@@ -1,0 +1,24 @@
+# Dev: server plus Mailpit catching every mail (UI on http://localhost:8025).
+services:
+  server:
+    build: .
+    environment:
+      BASE_URL: http://localhost:3000
+      INSECURE_COOKIES: "true"
+      SMTP_SERVER: smtp://mailpit:1025
+      SMTP_USER: anmeldung@example.org # all three SMTP_* are needed; user is the sender
+      SMTP_PASSWORD: dev
+      JWT_SECRET: dev-only-not-secret
+      ADMIN: '{"name":"Max Müller","email":"admin@example.org","password":"admin"}'
+    ports:
+      - "3000:3000"
+    volumes:
+      - data:/data
+    depends_on:
+      - mailpit
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.35.1 # keep in step with deploy/mailpit/Dockerfile
+    ports:
+      - "8025:8025"
+volumes:
+  data:
