@@ -57,6 +57,14 @@ class KuerfotoStore extends EventTarget {
     return this.jobs.filter((job) => job.actId === actId);
   }
 
+  /** The acts with photos still being linked, or that couldn't be. */
+  openActs() {
+    return new Set([
+      ...this.jobs.map((job) => job.actId),
+      ...this.list.filter((k) => k.status !== "available").map((k) => k.act_id),
+    ]);
+  }
+
   /** Whether this photo is linked to the act or on its way. */
   has(actId: string, photoId: string) {
     return (

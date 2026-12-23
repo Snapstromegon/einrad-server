@@ -290,6 +290,10 @@ link-local and metadata addresses are refused). See ADR 0035.
 
 ## Kürfotos
 
+The Fotograf links photos to acts on their page (tab "Fotos") or at an act:
+any photo of the source, narrowed by folder, one by one or as a range. The
+chosen folders are remembered per device.
+
 Photos linked to acts are kept on the server, the originals in
 `data_path/photos/original` (`photos/resized` is rebuilt from them). Database
 backups hold only the rows: **back up `photos/original` yourself.** After a
@@ -376,8 +380,11 @@ Event day setup:
 - **Photos:** set `[competition.photos] source` (see
   `competition.example.toml`): a Nextcloud folder over WebDAV with a user and
   an app password, a Nextcloud share link, or a local folder. The server lists
-  it every 5 s (the folder and its direct subfolders) and gets the images from
-  Nextcloud scaled down to 1920 px where it can. It reads the competition's
+  its whole folder tree every 5 s (from Nextcloud only the folders that
+  changed) and gets the images from Nextcloud scaled down to 1920 px where it
+  can. The info board only shows photos of the folder and its direct
+  subfolders; deeper ones can still be linked as Kürfotos. It reads the
+  competition's
   photo settings just as often, so a changed source is picked up without a
   restart. The music control shows the newest photo below the act ("Nach der
   Kür auf dem Info-Board") and can hide it from the info board until the
