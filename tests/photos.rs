@@ -499,3 +499,83 @@ async fn hidden_photos_survive_a_restart_but_not_a_new_source() {
     restarted.sync(&app.db).await.unwrap();
     assert_eq!(restarted.recent().len(), 2);
 }
+
+/// A real JPEG of `width` x `height`.
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::RgbImage::new(width, height)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn the_picker_lists_the_newest_fifty_without_hidden_ones_and_gifs() {
+    let db = common::in_memory_migrated().await;
+    let folder = Folder::new();
+    for minutes in 1..=52 {
+        folder.write(&format!("{minutes}.jpg"), "photo", minutes);
+    }
+    folder.write("neu.gif", "gif", 0);
+    let app = TestApp::with_photos(db, local(&folder)).await;
+    let admin = app.create_admin().await;
+    app.sync_photos().await.unwrap();
+
+    let list = app.get("/api/query/list_photos", Some(&admin)).await.body;
+    assert_eq!(list.as_array().unwrap().len(), 50);
+    let times: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["modified"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(times.windows(2).all(|pair| pair[0] > pair[1]));
+
+    let newest = list[0]["id"].clone();
+    app.post(
+        "/api/command/set_photo_hidden",
+        json!({ "id": newest, "hidden": true }),
+        Some(&admin),
+    )
+    .await;
+    let list = app.get("/api/query/list_photos", Some(&admin)).await.body;
+    assert_eq!(list.as_array().unwrap().len(), 50);
+    assert_ne!(list[0]["id"], newest);
+
+    let (owner, _) = app.create_club_owner("Owner", "RSV").await;
+    assert_eq!(
+        app.get("/api/query/list_photos", Some(&owner)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.get("/api/query/list_photos", None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_thumbnail_is_a_small_copy() {
+    let db = common::in_memory_migrated().await;
+    let folder = Folder::new();
+    std::fs::write(folder.path().join("gross.jpg"), jpeg(2000, 1000)).unwrap();
+    let app = TestApp::with_photos(db, local(&folder)).await;
+    let admin = app.create_admin().await;
+    app.sync_photos().await.unwrap();
+
+    let url = app.get("/api/query/list_photos", Some(&admin)).await.body[0]["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let response = app
+        .get_raw(
+            &format!("{url}?thumbnail=true"),
+            &[(header::COOKIE, &admin)],
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+    let small = image::load_from_memory(&response.bytes).unwrap();
+    assert_eq!((small.width(), small.height()), (400, 200));
+}

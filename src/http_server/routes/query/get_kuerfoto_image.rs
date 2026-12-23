@@ -24,6 +24,9 @@ use crate::{
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct GetKuerfotoImageQuery {
     id: KuerfotoId,
+    /// A small copy, for grids.
+    #[serde(default)]
+    thumbnail: bool,
 }
 
 /// The resized copy of a Kürfoto, without metadata, for an `<img>` element.
@@ -61,9 +64,14 @@ pub async fn get_kuerfoto_image(
             .fetch_optional(&db)
             .await?
             .ok_or(HttpError::NotFound)?;
-    let bytes = kuerfotos::resized(&options.data_path, &original_file, &resized_file)
+    let mut bytes = kuerfotos::resized(&options.data_path, &original_file, &resized_file)
         .await
         .ok_or(HttpError::NotFound)?;
+    if query.thumbnail {
+        bytes = kuerfotos::thumbnail(bytes)
+            .await
+            .map_err(|_| HttpError::InternalServerError)?;
+    }
     let content_type = image::guess_format(&bytes)
         .map_err(|_| HttpError::NotFound)?
         .to_mime_type();

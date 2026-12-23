@@ -34,6 +34,8 @@ use crate::{
 pub const MAX_BYTES: usize = 25 * 1024 * 1024;
 /// The longest side of the resized copy, in pixels.
 pub const MAX_EDGE: u32 = 1920;
+/// The longest side of a thumbnail, for grids on phones.
+pub const THUMBNAIL_EDGE: u32 = 400;
 /// The most memory the decoded photo may take, about 89 megapixels; a file
 /// within [`MAX_BYTES`] that needs more is a decompression bomb.
 const MAX_DECODED: u64 = 256 * 1024 * 1024;
@@ -121,28 +123,34 @@ pub async fn fetch_url(url: &str, policy: IpPolicy) -> Result<Vec<u8>, String> {
 
 /// Checks that `bytes` are an image (JPEG, PNG or WebP, told from the content)
 /// and makes the resized copy: upright by its EXIF orientation, at most
-/// [`MAX_EDGE`] pixels on the long side, encoded anew, which drops the
+/// `max_edge` pixels on the long side, encoded anew, which drops the
 /// metadata (e.g. the GPS position).
-fn scale(bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn scale(bytes: &[u8], max_edge: u32) -> Result<Vec<u8>, String> {
     let format = match image::guess_format(bytes) {
         Ok(format @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)) => format,
         _ => return Err("Die Datei ist kein Bild im Format JPEG, PNG oder WebP.".to_owned()),
     };
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_DECODED);
-    logo::scale(bytes, format, MAX_EDGE, limits).map_err(|e| e.to_string())
+    logo::scale(bytes, format, max_edge, limits).map_err(|e| e.to_string())
 }
 
 /// [`scale`] off the async runtime; gives the original back.
-async fn process(bytes: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>), String> {
+async fn process(bytes: Vec<u8>, max_edge: u32) -> Result<(Vec<u8>, Vec<u8>), String> {
     let permit = DECODING.acquire().await.map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
         // Held until the work is done, also if the request is gone.
         let _permit = permit;
-        scale(&bytes).map(|resized| (bytes, resized))
+        scale(&bytes, max_edge).map(|resized| (bytes, resized))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A copy of at most [`THUMBNAIL_EDGE`] pixels, made on demand and never
+/// stored.
+pub async fn thumbnail(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    process(bytes, THUMBNAIL_EDGE).await.map(|(_, small)| small)
 }
 
 #[must_use]
@@ -179,7 +187,7 @@ async fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// Checks `bytes` and stores the original and the resized copy. The original
 /// is named as the resized copy is.
 pub async fn store(data_path: &Path, name: &str, bytes: Vec<u8>) -> Result<(), String> {
-    let (original, resized) = process(bytes).await?;
+    let (original, resized) = process(bytes, MAX_EDGE).await?;
     write(&original_path(data_path, name), &original).await?;
     write(&resized_path(data_path, name), &resized).await
 }
@@ -194,7 +202,7 @@ pub async fn resized(data_path: &Path, original_file: &str, resized_file: &str) 
     let original = tokio::fs::read(original_path(data_path, original_file))
         .await
         .ok()?;
-    let (_, resized) = process(original)
+    let (_, resized) = process(original, MAX_EDGE)
         .await
         .map_err(|e| warn!("Couldn't rebuild {resized_file}: {e}"))
         .ok()?;
@@ -304,11 +312,11 @@ mod tests {
 
     #[test]
     fn a_photo_is_scaled_to_the_long_side_and_small_ones_stay() {
-        let landscape = scale(&encode(3840, 2160, ImageFormat::Jpeg)).unwrap();
+        let landscape = scale(&encode(3840, 2160, ImageFormat::Jpeg), MAX_EDGE).unwrap();
         assert_eq!(dimensions(&landscape), (1920, 1080));
-        let portrait = scale(&encode(1000, 3000, ImageFormat::Png)).unwrap();
+        let portrait = scale(&encode(1000, 3000, ImageFormat::Png), MAX_EDGE).unwrap();
         assert_eq!(dimensions(&portrait), (640, 1920));
-        let small = scale(&encode(800, 600, ImageFormat::WebP)).unwrap();
+        let small = scale(&encode(800, 600, ImageFormat::WebP), MAX_EDGE).unwrap();
         assert_eq!(dimensions(&small), (800, 600));
     }
 
@@ -317,7 +325,7 @@ mod tests {
         // Orientation 6: the camera was turned a quarter.
         let photo = with_exif(&encode(64, 32, ImageFormat::Jpeg), 6);
         assert!(contains(&photo, b"Exif"));
-        let resized = scale(&photo).unwrap();
+        let resized = scale(&photo, MAX_EDGE).unwrap();
         assert_eq!(dimensions(&resized), (32, 64));
         assert!(!contains(&resized, b"Exif"));
         assert!(!contains(&resized, b"GPS-MARKER"));
@@ -329,7 +337,7 @@ mod tests {
         let frame = bomb.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
         // Marker, length, precision, then height and width.
         bomb[frame + 5..frame + 9].copy_from_slice(&[0x75, 0x30, 0x75, 0x30]);
-        let error = scale(&bomb).unwrap_err();
+        let error = scale(&bomb, MAX_EDGE).unwrap_err();
         assert!(error.to_lowercase().contains("limit"), "{error}");
     }
 
@@ -341,7 +349,7 @@ mod tests {
             b"GIF89a....",
             b"",
         ] {
-            assert!(scale(bytes).is_err());
+            assert!(scale(bytes, MAX_EDGE).is_err());
         }
     }
 }
