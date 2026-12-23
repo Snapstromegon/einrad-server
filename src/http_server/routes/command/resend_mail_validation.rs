@@ -4,7 +4,7 @@ use crate::{
     competition::Competition,
     http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Auth},
     mailer::Mailer,
-    reloadable_sqlite::ReloadableSqlite,
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
     templates::VerifyMail,
 };
 use askama::Template;
@@ -21,9 +21,7 @@ pub struct ResendMailValidationResponse {}
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ResendMailValidationBody {}
 
-/// ResendMailValidation a new user.
-///
-/// This endpoint is used to create a new user.
+/// Mail the logged-in user a new verification link; older ones stop working.
 #[utoipa::path(
     post,
     tags=["command", "user"],
@@ -45,6 +43,8 @@ pub async fn resend_mail_validation(
     Json(_body): Json<ResendMailValidationBody>,
 ) -> Result<Json<ResendMailValidationResponse>, HttpError> {
     let db = db.get().await.clone();
+    let event_name = Competition::event_name(&db).await?;
+    let mut tx = begin_write(&db).await?;
     // Drop the previous verification tokens
     sqlx::query!(
         r#"
@@ -52,7 +52,7 @@ pub async fn resend_mail_validation(
         "#,
         auth.user_id
     )
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
     // Create a token for email verification
     let email_token = Uuid::new_v4();
@@ -66,15 +66,15 @@ pub async fn resend_mail_validation(
         auth.user_id,
         now
     )
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     let verify_link = Url::parse(&http_options.base_url)
         .expect("Invalid Base URL")
         .join(&format!("/verify_email?token={}", email_token))
         .expect("Invalid URL")
         .to_string();
-    let event_name = Competition::event_name(&db).await?;
     mailer
         .send_text(
             &auth.email,
@@ -86,8 +86,7 @@ pub async fn resend_mail_validation(
             }
             .render()?,
         )
-        .await
-        .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
+        .await?;
 
     Ok(Json(ResendMailValidationResponse {}))
 }

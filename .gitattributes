@@ -1,0 +1,3 @@
+# LF on Windows too: the Linux image build needs it in the makefile, and the
+# migrations' checksums must match those in existing databases.
+* text=auto eol=lf

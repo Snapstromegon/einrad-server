@@ -933,9 +933,22 @@ impl TestApp {
             .await
     }
 
-    /// Returns the single mail received so far.
+    /// [`TestApp::mails`], once at least `count` have arrived: some are sent
+    /// after the response.
+    pub async fn mails_after(&self, count: usize) -> Vec<Mail> {
+        for _ in 0..200 {
+            let mails = self.mails().await;
+            if mails.len() >= count {
+                return mails;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("fewer than {count} mails arrived");
+    }
+
+    /// Returns the single mail received so far, waiting for it if need be.
     pub async fn single_mail(&self) -> Mail {
-        let mut mails = self.mails().await;
+        let mut mails = self.mails_after(1).await;
         assert_eq!(mails.len(), 1, "{mails:#?}");
         mails.pop().unwrap()
     }

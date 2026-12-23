@@ -31,6 +31,12 @@ import {
   type RideConflict,
 } from "../../jury-blocks";
 import {
+  linkMembers,
+  linkNames,
+  linkWarnings,
+  seatGroups,
+} from "../../double-jury";
+import {
   canSubstitute,
   formatLongDay,
   formatWeekday,
@@ -80,6 +86,11 @@ export interface SeatSubstituteDetail {
 export interface SeatClearDetail {
   judgeId: string;
   sessionId: string;
+}
+
+/** A button of a link's head: edit or dissolve that double jury. */
+export interface DoubleJuryDetail {
+  id: string;
 }
 
 interface SummaryLine {
@@ -196,6 +207,27 @@ export class CupJurySeatTable extends LitElement {
       .dg {
         padding: 0.5rem 0;
         border-bottom: 1px solid var(--color-border);
+      }
+
+      .double {
+        margin: 0.5rem 0;
+        padding: 0 0.5rem;
+        border: 2px solid var(--color-primary-strong);
+        border-radius: 0.5rem;
+      }
+
+      .double-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem 0.75rem;
+        padding-top: 0.5rem;
+      }
+
+      .double-head .names {
+        flex: 1 1 15rem;
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
 
       .info {
@@ -395,7 +427,8 @@ export class CupJurySeatTable extends LitElement {
       /* The last row has no room below inside the scroll wrapper (it would add
          a vertical scrollbar), so its tips open upwards. */
       @media (min-width: 721px) {
-        .dg:last-child .task-row:last-child .tip {
+        .grid-wrap > .dg:last-child .task-row:last-child .tip,
+        .double:last-child .task-row:last-child .tip {
           top: auto;
           bottom: 100%;
           margin: 0 0 2px;
@@ -404,6 +437,42 @@ export class CupJurySeatTable extends LitElement {
 
       .tip div + div {
         margin-top: 0.2rem;
+      }
+
+      @media (min-width: 721px) {
+        .members {
+          display: flex;
+          flex-wrap: wrap;
+          column-gap: 1.5rem;
+        }
+
+        .members > .dg {
+          flex: 1 1 0;
+          min-width: min-content;
+          align-content: start;
+          grid-template-columns: 2rem repeat(var(--cols), minmax(6rem, 1fr));
+          border-bottom: 0;
+        }
+
+        .members .info {
+          grid-row: auto;
+          grid-column: 1 / -1;
+        }
+
+        /* Half the width: the seat number goes above the name. */
+        .members .seat {
+          flex-direction: column;
+          flex-wrap: nowrap;
+        }
+
+        .members .tab {
+          min-height: 1.4rem;
+          border-radius: 0.35rem 0.35rem 0 0;
+        }
+
+        .members .absent-note {
+          flex-basis: auto;
+        }
       }
 
       .legend {
@@ -802,18 +871,21 @@ export class CupJurySeatTable extends LitElement {
 
   /** The ride conflicts of the linked judges with one Durchgang. */
   private conflictsOf(unit: JuryUnit, session: JurySession) {
+    const link = session.double_jury?.id;
     return this.rides
       ? judgeConflicts(
           this.judges,
-          unit,
-          session,
+          link ? linkMembers(this.units, link) : [{ unit, session }],
           this.rides.index,
           this.rides.blocks,
         )
       : new Map<string, RideConflict>();
   }
 
-  /** Every warning of the plan once: empty seats, 15-year-olds, over max, rides. */
+  /**
+   * Every warning of the plan once: empty seats, 15-year-olds, over max,
+   * rides, double juries.
+   */
   private summaryLines(
     units: JuryUnit[],
     conflicts: Map<string, Map<string, RideConflict>>,
@@ -860,6 +932,9 @@ export class CupJurySeatTable extends LitElement {
     )) {
       add(text, "warn");
     }
+    for (const text of linkWarnings(this.units, this.rides?.blocks ?? [])) {
+      add(text, "warn");
+    }
     return lines;
   }
 
@@ -891,23 +966,29 @@ export class CupJurySeatTable extends LitElement {
     ];
     const body: TemplateResult[] = [];
     let day: string | null | undefined;
-    units.forEach((unit, index) => {
-      if (index === 0 || (unit.day ?? null) !== day) {
-        day = unit.day ?? null;
+    seatGroups(units, this.units).forEach((group, index) => {
+      if (index === 0 || group.day !== day) {
+        day = group.day;
         body.push(html`<h3 class="day">${formatLongDay(day)}</h3>`);
       }
-      for (const session of sessionsOf(unit)) {
-        body.push(
-          this.renderDurchgang(
-            unit,
-            session,
-            columns,
-            reserves,
-            load,
-            conflicts.get(session.id)!,
-          ),
-        );
-      }
+      // A linked session is only as wide as itself: two tables share the row.
+      const rows = group.members.map(({ unit, session }) =>
+        this.renderDurchgang(
+          unit,
+          session,
+          group.link
+            ? seatColumns([{ sessions: [session] }], plan.assignments)
+            : columns,
+          group.link
+            ? reserveColumns([{ sessions: [session] }], plan.assignments)
+            : reserves,
+          load,
+          conflicts.get(session.id)!,
+        ),
+      );
+      body.push(
+        ...(group.link ? [this.renderDoubleJury(group.link, rows)] : rows),
+      );
     });
     return html`<section class="seat-table">
       ${this.renderSummary(lines)}
@@ -927,6 +1008,54 @@ export class CupJurySeatTable extends LitElement {
       </div>
       ${this.renderPicker(load, conflicts)}
     </section>`;
+  }
+
+  private renderDoubleJury(id: string, rows: TemplateResult[]) {
+    const names = linkNames(this.units, id).join(" + ");
+    return html`<div class="double">
+      <div class="double-head">
+        <b>Doppeljury</b>
+        <span class="names">${names}</span>
+        <button
+          class="btn small no-print"
+          aria-label="Doppeljury ${names} bearbeiten"
+          data-id=${id}
+          ?disabled=${this.saving}
+          @click=${this.onDoubleEdit}
+        >
+          Bearbeiten
+        </button>
+        <button
+          class="btn small no-print"
+          aria-label="Doppeljury ${names} auflösen"
+          data-id=${id}
+          ?disabled=${this.saving}
+          @click=${this.onDoubleDissolve}
+        >
+          Auflösen
+        </button>
+      </div>
+      <div class="members">${rows}</div>
+    </div>`;
+  }
+
+  private onDoubleEdit(e: Event) {
+    this.emitDouble("double-jury-edit", e);
+  }
+
+  private onDoubleDissolve(e: Event) {
+    this.emitDouble("double-jury-dissolve", e);
+  }
+
+  private emitDouble(name: string, e: Event) {
+    const { id } = (e.currentTarget as HTMLElement).dataset;
+    this.dispatchEvent(
+      new CustomEvent<DoubleJuryDetail>(name, {
+        detail: { id: id! },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private renderSummary(lines: SummaryLine[]) {
@@ -1172,7 +1301,7 @@ export class CupJurySeatTable extends LitElement {
       class="picker no-print"
       popover="auto"
       role="dialog"
-      aria-label="${seatLabel(open.task, open.seat, open.reserve)} besetzen"
+      aria-label="${seat?.label ?? seatLabel(open.task, open.seat, open.reserve)} besetzen"
       @toggle=${this.onPickerToggle}
     >
       <input
