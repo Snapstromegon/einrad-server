@@ -54,6 +54,8 @@ type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
 struct Fake {
     /// The Authorization header of every request, by path.
     seen: Seen,
+    /// The Cookie headers received.
+    cookies: Arc<Mutex<Vec<String>>>,
     /// Where `cross.mp4` redirects to.
     cross: Arc<Mutex<String>>,
     broken: Arc<Mutex<bool>>,
@@ -94,6 +96,10 @@ fn record(fake: &Fake, path: &str, headers: &HeaderMap) -> Option<String> {
         .lock()
         .unwrap()
         .push((path.to_string(), auth.clone()));
+    if let Some(cookie) = headers.get(header::COOKIE) {
+        let cookie = cookie.to_str().unwrap().to_string();
+        fake.cookies.lock().unwrap().push(cookie);
+    }
     auth
 }
 
@@ -115,7 +121,7 @@ fn needs(auth: Option<String>, expected: &str) -> Option<Response> {
 fn share_password(token: &str) -> Option<&'static str> {
     match token {
         "tok" => Some("share-pw"),
-        "club" | "away" | "leaving" => Some("club-pw"),
+        "club" | "away" | "leaving" | "moved" => Some("club-pw"),
         _ => None,
     }
 }
@@ -297,6 +303,10 @@ async fn serve_fake() -> (SocketAddr, Fake) {
                     record(&f, &format!("/share/{token}"), &headers);
                     if let Some(denied) = share_denied(&token, &headers) {
                         return denied;
+                    }
+                    // A file the share's server has elsewhere.
+                    if token == "moved" {
+                        return redirect(&f.cross.lock().unwrap().clone());
                     }
                     video()
                 },
@@ -1587,4 +1597,14 @@ async fn a_share_login_never_leaves_the_shares_origin() {
 
     let result = tested(&app, &admin, TEST_ROOT, root_body(&url, Some("club-pw"))).await;
     assert_eq!(result["entries"], Value::Null, "{result:?}");
+
+    // The logged in share redirects the file elsewhere: fetched there
+    // without the session.
+    other_fake.seen.lock().unwrap().clear();
+    let url = format!("http://{addr}/s/moved");
+    save(&app, &club, &act, &url, Some("club-pw")).await;
+    app.download_videos().await;
+    assert_eq!(download_of(&app, &club, &act).await["state"], "ready");
+    assert_eq!(other_fake.auth_of("/v.mp4"), [None]);
+    assert!(other_fake.cookies.lock().unwrap().is_empty());
 }
