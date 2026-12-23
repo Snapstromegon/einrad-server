@@ -386,6 +386,13 @@ async fn mails_after_the_switch_use_the_new_smtp_server_and_base_url() {
         )
         .await;
     assert_eq!(reset.status, StatusCode::OK, "{}", reset.body);
+    // The mail is sent after the response.
+    for _ in 0..200 {
+        if !mails.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let mails = mails.lock().unwrap();
     assert_eq!(mails.len(), 1);
     assert!(mails[0].contains("From: cup@example.org"), "{}", mails[0]);
