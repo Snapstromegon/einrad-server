@@ -98,18 +98,23 @@ describe("start list", () => {
     );
   });
 
-  test("lists a rerun apart from the first run, with the same number", () => {
-    const slot = (start, rerun) => ({
-      Act: { id: "1", rerun, predicted_start: start },
+  test("lists a rerun where it runs, with its start's number", () => {
+    const slot = (start, rerun, id = "1") => ({
+      Act: { id, rerun, predicted_start: start },
     });
-    const { sections } = buildStartlist([{ name: "EWU13" }], [act], {
+    const other = { ...act, id: "2", start_number: 5 };
+    const { sections } = buildStartlist([{ name: "EWU13" }], [act, other], {
       items: [
         {
           timeplan_entry: {
             Acts: {
               categories: ["EWU13"],
               warmup_seconds: 0,
-              slots: [slot("10:00"), slot("11:00", 7)],
+              slots: [
+                slot("10:00"),
+                slot("11:00", 7),
+                slot("12:00", undefined, "2"),
+              ],
             },
           },
         },
@@ -120,6 +125,7 @@ describe("start list", () => {
       [
         [4, "10:00", false],
         [4, "11:00", true],
+        [5, "12:00", false],
       ],
     );
   });
