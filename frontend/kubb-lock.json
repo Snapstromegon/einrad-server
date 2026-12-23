@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "8faff8928e584c56ad1241ff6ef1b16cea6d53428b3af0b48df719b3567c1da0",
+      "hash": "24e6512fc156ccf9253a9d1b0d1f3664187df4c32e6125ae69b16f269cee2b84",
       "sources": [
         "../openapi.json"
       ]
@@ -90,8 +90,8 @@
       "output": "e24925172afceba316c1290a22709702651488407507909c4d78af9fd9f9c024"
     },
     "src/ts/gen/clients/clearActSong.ts": {
-      "source": "654f8663d8841ba68dc773abd80c89b9aa7b73823b70c4b90789848df546c8a5",
-      "output": "07e59c643eeae4fd9fc09d4c3a1523f1a196dfda222ee9cc1ca11a6a5e17d222"
+      "source": "dde1b0084d779a44c422a79a07ca223ccfb1c9ca7cef0888ddc25cd6e3211bba",
+      "output": "dac78a6d5d3240160defc8233851f98ea43aa1b754ef7f3849f7e8ac295a70a6"
     },
     "src/ts/gen/clients/combineBlocks.ts": {
       "source": "5c9f00159d1e4fe3748149950b3e7b371603e87ebd34dd0c6080f0757b7d6996",
@@ -606,8 +606,8 @@
       "output": "08652f71ccbfcf025af3e5f2ae2f4704b5cbe1c3d56b432676eca472f28afc22"
     },
     "src/ts/gen/clients/saveActSong.ts": {
-      "source": "e87d12323de4784edb7cad1dfbef48e87cf064bf2f6e11d7596ba61bf5e3f27a",
-      "output": "1519c757039387084919d6041a15b98cf8c83b629d04e1821c14508d8a9e5d9f"
+      "source": "528e0292e2d219c3b932e46f2db1fa8b92a7a66798c38627c6e5fac64563fee1",
+      "output": "83388ae68fa30fa125e44b5e71b2eed83347169c9eec03af6e7580d819d9b53c"
     },
     "src/ts/gen/clients/saveFederationRepresentative.ts": {
       "source": "6258b2ee1b225a4c5f9092094ddb7977512ab280fb1e3b0400fab4d856f37b29",
