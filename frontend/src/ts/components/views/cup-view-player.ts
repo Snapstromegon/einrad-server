@@ -26,6 +26,8 @@ import "../elements/cup-waveform.js";
 
 /** Where the player's name is remembered. */
 const NAME_KEY = "cup-player-name";
+/** Where the player's id is remembered. */
+const ID_KEY = "cup-player-id";
 /** The name the server gives a player without one. */
 const DEFAULT_NAME = "Web-Player";
 /** How often the position is reported while playing. */
@@ -44,6 +46,17 @@ const saveName = (name: string) => {
     localStorage.setItem(NAME_KEY, name);
   } catch {
     // Storage blocked: the name only lasts until the page is reloaded.
+  }
+};
+
+/** This browser's player id, by which the server knows the player again. */
+const loadId = () => {
+  try {
+    const id = localStorage.getItem(ID_KEY) ?? newPlayerId();
+    localStorage.setItem(ID_KEY, id);
+    return id;
+  } catch {
+    return newPlayerId();
   }
 };
 
@@ -229,11 +242,7 @@ export default class CupViewPlayer extends LitElement {
     return audio;
   })();
   private cache = new SongCache();
-  /**
-   * Per page load, so the server knows this player again after a lost
-   * connection, and two tabs never share one.
-   */
-  private readonly playerId = newPlayerId();
+  private readonly playerId = loadId();
   private socket = new PlayerSocket<ToPlayer, PlayerMessage>({
     url: () => playerSocketUrl(location, "player", this.name, this.playerId),
     onMessage: (message) => this.handle(message),
@@ -522,6 +531,11 @@ export default class CupViewPlayer extends LitElement {
     this.socket.reconnect();
   }
 
+  /** Takes the player back from the tab that was opened later. */
+  private takeOver() {
+    this.socket.reconnect();
+  }
+
   /** Stops music that plays although this player is no longer selected. */
   private stopLocally() {
     this.audio.pause();
@@ -586,6 +600,19 @@ export default class CupViewPlayer extends LitElement {
 
   private renderStatus(playing: boolean) {
     const name = this.name || DEFAULT_NAME;
+    if (this.socket.refused) {
+      return html`<div class="player-status stray" role="status">
+        <span class="material-icon" aria-hidden="true">warning</span>
+        <span
+          >In einem anderen Tab geöffnet
+          <small
+            >Die Musiksteuerung steuert den Player im anderen Tab.
+            ${playing ? "Die Musik hier läuft weiter." : ""}</small
+          ></span
+        >
+        <button class="btn" @click=${this.takeOver}>Hier verwenden</button>
+      </div>`;
+    }
     if (this.socket.state !== "open") {
       return html`<div class="player-status offline" role="status">
         <span class="material-icon" aria-hidden="true">cloud_off</span>
