@@ -576,6 +576,8 @@ async fn selecting_a_player_activates_it() {
         tonpult.next().await,
         json!({ "type": "volume", "volume": 1.0 })
     );
+    // Nothing to cue: it drops what it may still hold.
+    assert_eq!(tonpult.next().await, json!({ "type": "clear" }));
     // Nothing to cue without acts, but the songs coming up are sent.
     assert_eq!(
         tonpult.next().await,
@@ -612,6 +614,8 @@ async fn timeplan_steps_cue_the_songs_without_starting_them() {
         tonpult.next().await,
         json!({ "type": "volume", "volume": 1.0 })
     );
+    // Nothing cued before the selection.
+    assert_eq!(tonpult.next().await, json!({ "type": "clear" }));
     let prefetch = tonpult.next().await;
     assert_eq!(prefetch["type"], "prefetch");
     assert_eq!(act_ids(&prefetch["songs"]), ids(&[anna, berta]));
@@ -2009,6 +2013,7 @@ async fn nothing_is_cued_while_the_act_at_turn_has_no_music() {
     let (mut controller, _) = controller(address, &admin).await;
     let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
     select(&mut controller, &id).await;
+    tonpult.wait_for("Anna's cue", |m| m["type"] == "cue").await;
     // Warm-up, Anna's act, then she is judged and Berta is next.
     for _ in 0..3 {
         forward(&app, &admin).await;
@@ -2026,6 +2031,55 @@ async fn nothing_is_cued_while_the_act_at_turn_has_no_music() {
     }
     tonpult
         .wait_for("Clara's cue", |m| m == &cue(original_song(clara, "Clara")))
+        .await;
+}
+
+/// "Zurück" to an act without music while a later act's song plays: the song
+/// goes on, but "Abspielen" must not play it on the next turn.
+#[tokio::test]
+async fn a_playing_song_is_unloaded_once_it_stops_on_an_act_without_music() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
+    let (anna, berta) = (acts[0], acts[1]);
+    sqlx::query("UPDATE acts SET song_file = NULL WHERE id = ?")
+        .bind(anna)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    // Warm-up, Anna, her judging, Berta: her song is cued and plays.
+    for _ in 0..4 {
+        forward(&app, &admin).await;
+    }
+    tonpult
+        .wait_for("Berta's cue", |m| m == &cue(original_song(berta, "Berta")))
+        .await;
+    tonpult.send(status("playing", 5.0)).await;
+    controller
+        .wait_state("playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+    // "Zurück" twice: it is Anna's turn again.
+    for _ in 0..2 {
+        let back = command(&app, &admin, "timeplan_backward", json!(null)).await;
+        assert_eq!(back.status, StatusCode::OK);
+    }
+    let state = serde_json::to_value(app.player_hub.subscribe().0).unwrap();
+    assert_eq!(state["cue"], original_song(berta, "Berta"));
+
+    controller.send(json!({ "type": "stop" })).await;
+    tonpult.send(status("idle", 0.0)).await;
+    tonpult
+        .wait_for("the unload", |m| m["type"] == "clear")
+        .await;
+    controller
+        .wait_state("nothing cued on Anna's turn", |s| s["cue"].is_null())
         .await;
 }
 

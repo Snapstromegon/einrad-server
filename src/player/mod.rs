@@ -391,7 +391,9 @@ struct Inner {
     players: Vec<PlayerEntry>,
     active: Option<PlayerId>,
     cue: Option<Song>,
-    pending_cue: Option<Song>,
+    /// The cue to come once the active player stops playing; `Some(None)`
+    /// unloads its song then.
+    pending_cue: Option<Option<Song>>,
     volume: f64,
     /// `None` until worked out for the first player or timeplan step.
     prefetch: Option<Vec<Song>>,
@@ -520,7 +522,7 @@ impl PlayerHub {
             players: inner.players.iter().map(|p| p.info.clone()).collect(),
             active_player: inner.active,
             cue: inner.cue.clone(),
-            pending_cue: inner.pending_cue.clone(),
+            pending_cue: inner.pending_cue.clone().flatten(),
             volume: inner.volume,
             queue: inner.queue.clone(),
         }
@@ -640,10 +642,7 @@ impl PlayerHub {
             let _ = sender.send(ToPlayer::Volume {
                 volume: inner.volume,
             });
-            let _ = sender.send(match inner.cue.clone() {
-                Some(song) => ToPlayer::Cue { song },
-                None => ToPlayer::Clear,
-            });
+            let _ = sender.send(Self::cue_message(inner.cue.clone()));
         }
         self.publish(&inner);
         PlayerConnection {
@@ -712,12 +711,20 @@ impl PlayerHub {
         }
     }
 
-    /// The active player stopped or left, so a song waiting for the current
-    /// one to end becomes the cue; the next selected player loads it.
-    fn release_pending_cue(inner: &mut Inner) {
-        if let Some(song) = inner.pending_cue.take() {
-            inner.cue = Some(song);
-        }
+    /// The active player stopped or left, so what waited for the current
+    /// song to end becomes the cue; the next selected player loads it.
+    /// Returns whether something waited.
+    fn release_pending_cue(inner: &mut Inner) -> bool {
+        let Some(cue) = inner.pending_cue.take() else {
+            return false;
+        };
+        inner.cue = cue;
+        true
+    }
+
+    /// What makes a player hold `cue`.
+    fn cue_message(cue: Option<Song>) -> ToPlayer {
+        cue.map_or(ToPlayer::Clear, |song| ToPlayer::Cue { song })
     }
 
     /// Records a player's status. A cue waiting for the song to finish is
@@ -747,12 +754,8 @@ impl PlayerHub {
                 self.follow_queue(song.act_id, state);
             }
         }
-        if inner.active == Some(id)
-            && takes_next
-            && let Some(song) = inner.pending_cue.take()
-        {
-            inner.cue = Some(song.clone());
-            Self::send_active(&inner, ToPlayer::Cue { song });
+        if inner.active == Some(id) && takes_next && Self::release_pending_cue(&mut inner) {
+            Self::send_active(&inner, Self::cue_message(inner.cue.clone()));
         }
         self.publish(&inner);
     }
@@ -976,9 +979,8 @@ impl PlayerHub {
                             volume: inner.volume,
                         },
                     );
-                    if let Some(song) = inner.cue.clone() {
-                        Self::send_active(&inner, ToPlayer::Cue { song });
-                    }
+                    // Also nothing: it may still hold a song from before.
+                    Self::send_active(&inner, Self::cue_message(inner.cue.clone()));
                     self.publish(&inner);
                 }
                 if player_id.is_some() && self.lock().cue.is_none() {
@@ -1220,18 +1222,19 @@ impl PlayerHub {
         };
         let mut inner = self.lock();
         Self::prefetch_instead(&mut inner, song.clone());
-        let waited = inner.pending_cue.take_if(|s| s.act_id == act_id).is_some();
-        if inner.cue.as_ref().is_some_and(|s| s.act_id == act_id) {
+        let of_act = |song: &Option<Song>| song.as_ref().is_some_and(|s| s.act_id == act_id);
+        let waited = inner.pending_cue.take_if(|cue| of_act(cue)).is_some();
+        if of_act(&inner.cue) {
             if inner.cue.as_ref() != Some(&song) {
                 if Self::active_holds_song(&inner) {
-                    inner.pending_cue.get_or_insert(song);
+                    inner.pending_cue.get_or_insert(Some(song));
                 } else {
                     inner.cue = Some(song.clone());
                     Self::send_active(&inner, ToPlayer::Cue { song });
                 }
             }
         } else if waited {
-            inner.pending_cue = Some(song);
+            inner.pending_cue = Some(Some(song));
         }
         self.publish(&inner);
         Ok(())
@@ -1269,18 +1272,15 @@ impl PlayerHub {
         };
         if same_act(&inner.cue) {
             // A new version of the cued song may still wait.
-            if !same_act(&inner.pending_cue) {
+            if !inner.pending_cue.as_ref().is_some_and(same_act) {
                 inner.pending_cue = None;
             }
         } else if !stop && Self::active_holds_song(&inner) {
-            inner.pending_cue = next;
+            inner.pending_cue = Some(next);
         } else {
             inner.pending_cue = None;
             inner.cue = next.clone();
-            match next {
-                Some(song) => Self::send_active(&inner, ToPlayer::Cue { song }),
-                None => Self::send_active(&inner, ToPlayer::Clear),
-            }
+            Self::send_active(&inner, Self::cue_message(next));
         }
         self.publish(&inner);
         Ok(())
@@ -1924,6 +1924,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_selected_player_drops_its_old_song_when_nothing_is_cued() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let hub = hub(db);
+        let mut a = hub.register(None, "A".into(), PlayerKind::Web).await;
+        drain(&mut a.commands);
+
+        select(&hub, a.id).await;
+
+        assert!(drain(&mut a.commands).contains(&ToPlayer::Clear));
+    }
+
+    #[tokio::test]
     async fn a_player_that_does_not_come_back_is_removed() {
         let db = crate::reloadable_sqlite::in_memory_migrated().await;
         let hub = hub(db);
@@ -1932,7 +1944,7 @@ mod tests {
         select(&hub, a.id).await;
         hub.status(a.id, playing());
         hub.lock().cue = Some(song(1));
-        hub.lock().pending_cue = Some(song(2));
+        hub.lock().pending_cue = Some(Some(song(2)));
         let (_, mut updates) = hub.subscribe();
 
         hub.disconnected(a.id, a.serial);
@@ -2095,7 +2107,7 @@ mod tests {
         let (a, mut a_rx) = connect(&hub, "A").await;
         select(&hub, a).await;
         hub.status(a, playing());
-        hub.lock().pending_cue = Some(song(2));
+        hub.lock().pending_cue = Some(Some(song(2)));
         drain(&mut a_rx);
 
         // Still playing: nothing changes.
@@ -2116,7 +2128,7 @@ mod tests {
         let (a, mut a_rx) = connect(&hub, "A").await;
         select(&hub, a).await;
         hub.lock().cue = Some(song(1));
-        hub.lock().pending_cue = Some(song(2));
+        hub.lock().pending_cue = Some(Some(song(2)));
         drain(&mut a_rx);
 
         // E.g. a pause mid-song keeps the paused song.
@@ -2136,7 +2148,7 @@ mod tests {
             PlaybackState::Error,
         ] {
             hub.lock().cue = Some(song(1));
-            hub.lock().pending_cue = Some(song(2));
+            hub.lock().pending_cue = Some(Some(song(2)));
             hub.status(a, in_state(state));
             assert_eq!(
                 drain(&mut a_rx),
@@ -2158,7 +2170,7 @@ mod tests {
         let (c, mut c_rx) = connect(&hub, "C").await;
         let wait = |player| {
             hub.lock().cue = Some(song(1));
-            hub.lock().pending_cue = Some(song(2));
+            hub.lock().pending_cue = Some(Some(song(2)));
             hub.status(player, playing());
         };
 
