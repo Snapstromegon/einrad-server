@@ -43,9 +43,9 @@ pub struct QueuedJob {
     subject: String,
     /// The act's or the mail's title; may be empty.
     title: String,
-    #[serde(with = "time::serde::rfc3339::option")]
-    #[schema(value_type = Option<String>, format = DateTime)]
-    queued_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    queued_at: OffsetDateTime,
     /// Being worked on now.
     running: bool,
 }
@@ -69,13 +69,12 @@ pub async fn list_work_queues(
     _: Granted<permit::ManageSystem>,
 ) -> Result<Json<Vec<WorkQueue>>, HttpError> {
     let db = db.get().await.clone();
-    // The copy's name is "<act id>.<UUIDv7>.normalized.mp3", new whenever a
-    // song is queued, so what follows the act id sorts by that moment.
     let songs = sqlx::query!(
         r#"
         SELECT
             id as "id!: ActId",
             name as title,
+            normalization_queued_at as "queued_at!: OffsetDateTime",
             normalization_started_at IS NOT NULL as "running!: bool",
             COALESCE(group_name, (
                 SELECT group_concat(rider.firstname || ' ' || rider.lastname, ' & ')
@@ -83,9 +82,8 @@ pub async fn list_work_queues(
                 WHERE act_participants.act_id = acts.id AND NOT is_replacement
             ), '') as "subject!: String"
         FROM acts
-        WHERE normalization_status = 'pending' AND song_file IS NOT NULL
-        ORDER BY normalization_started_at IS NULL,
-            substr(song_file_normalized, instr(song_file_normalized, '.'))
+        WHERE normalization_queued_at IS NOT NULL
+        ORDER BY normalization_started_at IS NULL, normalization_queued_at, id
         "#
     )
     .fetch_all(&db)
@@ -95,7 +93,7 @@ pub async fn list_work_queues(
         id: row.id.to_string(),
         subject: row.subject,
         title: row.title,
-        queued_at: None,
+        queued_at: row.queued_at,
         running: row.running,
     })
     .collect();
@@ -132,7 +130,7 @@ pub async fn list_work_queues(
         id: row.id.to_string(),
         subject: row.subject,
         title: row.title,
-        queued_at: Some(row.queued_at),
+        queued_at: row.queued_at,
         running: row.running,
     })
     .collect();
@@ -158,7 +156,7 @@ pub async fn list_work_queues(
         id: row.id.to_string(),
         subject: row.subject,
         title: row.title,
-        queued_at: Some(row.queued_at),
+        queued_at: row.queued_at,
         running: row.running,
     })
     .collect();

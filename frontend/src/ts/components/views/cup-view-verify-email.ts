@@ -10,49 +10,26 @@ import {
   systemStatusContext,
 } from "../../contexts/systemStatus";
 import { competitionName } from "../../utils";
+import { authStyles } from "../../styles/auth";
+import { resetStyles } from "../../styles/base";
 
 @customElement("cup-view-verify-email")
 export default class CupViewVerifyEmail extends LitElement {
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
-  static override styles = css`
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
-    .material-icon {
-      font-family: "Material Symbols Outlined";
-      font-weight: normal;
-      font-style: normal;
-      font-size: 24px;
-      line-height: 1;
-      letter-spacing: normal;
-      text-transform: none;
-      display: inline-block;
-      white-space: nowrap;
-      word-wrap: normal;
-      direction: ltr;
-      font-feature-settings: "liga";
-      -webkit-font-smoothing: antialiased;
-    }
-
-    #status {
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      padding: 2rem;
-    }
-
-    #error {
-      border: 0.1rem solid var(--color-error);
-      color: var(--color-error-strong);
-      padding: 0.5rem;
-      border-radius: 0.5rem;
-    }
-  `;
+  static override styles = [
+    resetStyles,
+    authStyles,
+    css`
+      #status {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        padding: 2rem;
+      }
+    `,
+  ];
   @consume({ context: userContext, subscribe: true })
   user: User | null = null;
 

@@ -292,6 +292,9 @@ A rider confirming their presence at the event desk; advisory, it doesn't remove
 **Startlist** (Startliste):
 The order of acts with their expected start times. Until an Organizer approves it (once per competition), only the organizer team sees it and the complete **Timeplan**; the Organizer can revoke the approval at any time. Meanwhile the list of all acts is for logged-in users only (clubs keep registering), without the start order.
 
+**Start number** (Startnummer):
+The event-wide number of a start: an **Act** in its own run (its **Preliminary round**, or as a **Direct act**), or a **Finalist slot**, so an act has another number in the final. Until the numbers are **sealed** (festgeschrieben) they count the planned starts in timeplan order and follow every change. Once sealed they never change: a withdrawn or deleted start leaves a gap, a later start gets the next number. Independent of publishing the **Startlist**. Not the act's order within its category (ADR 0040).
+
 **Info board** (Info-Board):
 The public screen in the hall showing what's running now and next.
 

@@ -71,7 +71,6 @@ export class CupWorkQueues extends LitElement {
     if (!jobs.length) {
       return html`<p class="row"><b>${label}</b> ${chips}</p>`;
     }
-    const dated = jobs.some((job) => job.queued_at);
     return html`<details class="block" open>
       <summary>${label} ${chips}</summary>
       <p class="muted">
@@ -82,7 +81,7 @@ export class CupWorkQueues extends LitElement {
           <tr>
             <th>Für</th>
             <th>Titel</th>
-            ${dated ? html`<th>Seit</th>` : nothing}
+            <th>Seit</th>
           </tr>
         </thead>
         <tbody>
@@ -95,7 +94,7 @@ export class CupWorkQueues extends LitElement {
                 ${job.running ? html`<span class="chip ok">läuft</span>` : nothing}
               </td>
               <td>${job.title || "–"}</td>
-              ${dated ? html`<td>${formatDateTime(job.queued_at)}</td>` : nothing}
+              <td>${formatDateTime(job.queued_at)}</td>
             </tr>`,
           )}
         </tbody>

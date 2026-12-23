@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{Extension, Json, extract::Query, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     http_server::{
@@ -18,7 +18,8 @@ use crate::{
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReloadDBResponse {}
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ReloadDBQuery {
     pub token: Option<String>,
 }
@@ -31,21 +32,20 @@ impl std::fmt::Debug for ReloadDBQuery {
     }
 }
 
-#[derive(ToSchema, Debug)]
-pub struct Upload {}
-
 /// Reload the database from disk, e.g. after `seed_demo` replaced it.
 ///
 /// Needs a login and the system permission (Systemadmin), or a login and the
 /// reload token.
 #[utoipa::path(
     post,
-    tags=["command", "club"],
+    tags=["command", "admin"],
     path="/reload_db",
-    request_body=Upload,
+    params(ReloadDBQuery),
     responses(
         (status=200, content_type="application/json", body=ReloadDBResponse),
         (status=400, content_type="application/json", body=ClientError),
+        (status=401, content_type="text/plain", body=String),
+        (status=403, content_type="application/json", body=ClientError),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]

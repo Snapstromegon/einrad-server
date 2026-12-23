@@ -53,19 +53,18 @@ async fn the_queues_list_only_open_work_in_its_order() {
     for name in ["Anna", "Berta", "Clara"] {
         acts.push(app.add_single_act(&club, club_id, name).await);
     }
-    // Berta was queued before Anna; Clara's song is done.
+    // Berta was queued before Anna, to replace a copy in use; Clara's song is
+    // done.
     for (act, queued, status) in [
-        (acts[0], 2, "pending"),
-        (acts[1], 1, "pending"),
-        (acts[2], 0, "done"),
+        (acts[0], Some("2026-12-01 11:00:00+00:00"), "pending"),
+        (acts[1], Some("2026-12-01 10:00:00+00:00"), "done"),
+        (acts[2], None, "done"),
     ] {
         sqlx::query(
-            "UPDATE acts SET name = 'Kür', song_file = 'a.mp3', song_file_normalized = ?,
+            "UPDATE acts SET name = 'Kür', song_file = 'a.mp3', normalization_queued_at = ?,
                 normalization_status = ? WHERE id = ?",
         )
-        .bind(format!(
-            "{act}.0000000{queued}-0000-7000-8000-000000000000.normalized.mp3"
-        ))
+        .bind(queued)
         .bind(status)
         .bind(act)
         .execute(&app.db)
@@ -201,8 +200,21 @@ async fn count(app: &TestApp, sql: &'static str) -> i64 {
 
 const STARTS: &str = "SELECT COUNT(*) FROM starts";
 
+const QUEUED: &str = "SELECT COUNT(*) FROM acts WHERE normalization_queued_at IS NOT NULL";
+
+/// Waits until no song is queued any more.
+async fn songs_done(app: &TestApp) {
+    for _ in 0..200 {
+        if count(app, QUEUED).await == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the song is never done");
+}
+
 #[tokio::test]
-async fn a_song_is_running_only_while_it_is_normalized() {
+async fn a_song_is_queued_until_it_is_normalized() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let (club, club_id) = app.create_club_owner("Erika", "RV Bonn").await;
     let act = app.add_single_act(&club, club_id, "Anna").await;
@@ -213,20 +225,52 @@ async fn a_song_is_running_only_while_it_is_normalized() {
         BEGIN INSERT INTO starts VALUES (NEW.id); END",
     )
     .await;
+    for dir in ["songs/uploaded", "songs/normalized"] {
+        std::fs::create_dir_all(app.data_path().join(dir)).unwrap();
+    }
+    std::fs::write(app.data_path().join("songs/uploaded/a.mp3"), b"no song").unwrap();
+    let copy = app.data_path().join("songs/normalized/copy.mp3");
+    std::fs::write(&copy, b"the copy in use").unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = 'a.mp3', song_file_normalized = 'copy.mp3',
+            normalization_status = 'done'",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
     let db = ReloadableSqlite::new(app.db.clone(), String::new());
-    normalize::queue(&db, app.data_path(), act, "a.mp3".into(), Some("a.mp3"))
+
+    // Replacing a finished copy is work as well, though the act stays "done".
+    assert!(
+        normalize::queue_replacement(&db, app.data_path(), act)
+            .await
+            .unwrap()
+    );
+    assert_eq!(count(&app, QUEUED).await, 1);
+    songs_done(&app).await;
+    assert_eq!(count(&app, STARTS).await, 1);
+    assert!(copy.is_file());
+
+    // The server stopped during a replacement: the next start does it again.
+    sqlx::query(
+        "UPDATE acts SET normalization_queued_at = '2026-12-01 12:00:00+00:00',
+            normalization_started_at = '2026-12-01 12:00:01+00:00'",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    normalize::resume(&db, app.data_path()).await.unwrap();
+    songs_done(&app).await;
+    assert!(copy.is_file());
+    let starts = count(&app, STARTS).await;
+
+    // Without a copy in use the act is "pending" meanwhile.
+    normalize::queue(&db, app.data_path(), act, "a.mp3".into())
         .await
         .unwrap();
-    let pending = "SELECT COUNT(*) FROM acts WHERE normalization_status = 'pending'";
-    let mut tries = 0;
-    while count(&app, pending).await > 0 {
-        tries += 1;
-        assert!(tries < 200, "the song is never done");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(count(&app, STARTS).await, 1);
-    let running = "SELECT COUNT(*) FROM acts WHERE normalization_started_at IS NOT NULL";
-    assert_eq!(count(&app, running).await, 0);
+    assert_eq!(count(&app, QUEUED).await, 1);
+    songs_done(&app).await;
+    assert_eq!(count(&app, STARTS).await, starts + 1);
 }
 
 #[tokio::test]

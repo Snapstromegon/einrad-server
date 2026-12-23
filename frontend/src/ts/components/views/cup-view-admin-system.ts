@@ -266,6 +266,13 @@ export default class CupViewAdminSystem extends LitElement {
             @changed=${this.reloadRepresentatives}
           ></cup-federation-representatives>`,
       })}
+      <h2>Livestream</h2>
+      <p>
+        <a href="/assets/livestream/cup_livestream.py" download
+          >Skript für das Livestream-Overlay herunterladen</a
+        >
+        (Python 3, schreibt die laufende Kür in Textdateien)
+      </p>
       <h2>Nutzer</h2>
       ${renderLoadingTask(this.users, {
         pending: () => html`<p>Lädt …</p>`,

@@ -4,7 +4,7 @@ SMTP is optional (ADR 0028, #472). Without it the server runs and every feature 
 
 **The API answers 503.** The endpoints that always send mail (`request_password_reset`, `resend_mail_validation`, `send_club_mail`) take the required `Mailer` extractor, so a request without SMTP is refused before the handler runs: `503` with `ServiceUnavailable` and "Der Mailversand ist nicht eingerichtet." Nothing is recorded (no reset token, no club mail). Settings that are set but unusable stay a generic 500 without the reason.
 
-**The UI hides them.** It learns whether mails work from the public `get_smtp_configured` query: the password reset link, the Rundmail navigation entry and the "confirm your email" prompt are not shown. The query is loaded with the system status.
+**The UI hides them.** It learns whether mails work from the `smtp_configured` field of the public `get_system_status` query: the password reset link, the Rundmail navigation entry and the "confirm your email" prompt are not shown.
 
 **Registration without SMTP skips the verification.** `register` takes `Option<Mailer>`; without one it creates the user, sends nothing, writes no verification token and stores the status `skipped`. Refusing to register would lock everyone out of a server that has no mail by choice; leaving the user `pending` would wait for a mail that never comes.
 

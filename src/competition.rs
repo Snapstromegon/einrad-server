@@ -1,3 +1,12 @@
+//! The competition: one per database (ADR 0001), so "current" is the row with the
+//! latest start date. The database is its source, the competition file only an
+//! import (ADR 0005).
+//!
+//! [`upsert_competition`] writes neither the colors (`crate::colors`) nor the logo,
+//! images and sponsors, which have their own writers. The publication
+//! timestamps have their own commands, but a file import also unpublishes the
+//! jury plan (`crate::seed`).
+
 use time::{Date, OffsetDateTime};
 
 use crate::{
@@ -146,6 +155,20 @@ impl Competition {
         Ok(sqlx::query_scalar!(
             r#"
             SELECT startlist_published_at IS NOT NULL as "published!: bool"
+            FROM competition ORDER BY start_date DESC LIMIT 1
+            "#
+        )
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false))
+    }
+
+    /// Whether an admin sealed the current competition's start numbers; until
+    /// then they follow the plan (ADR 0040).
+    pub async fn start_numbers_sealed(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<bool> {
+        Ok(sqlx::query_scalar!(
+            r#"
+            SELECT start_numbers_sealed_at IS NOT NULL as "sealed!: bool"
             FROM competition ORDER BY start_date DESC LIMIT 1
             "#
         )

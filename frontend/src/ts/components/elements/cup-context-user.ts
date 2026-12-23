@@ -10,101 +10,32 @@ import {
   systemStatusContext,
 } from "../../contexts/systemStatus.js";
 import { competitionName } from "../../utils.js";
+import { authStyles } from "../../styles/auth.js";
+import { iconStyles, resetStyles } from "../../styles/base.js";
 
 @customElement("cup-context-user")
 export default class CupContextUser extends LitElement {
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
 
-  static override styles = css`
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+  static override styles = [
+    resetStyles,
+    iconStyles,
+    authStyles,
+    css`
+      form {
+        & #register {
+          background: var(--color-primary-strong);
+          color: var(--color-on-primary-strong);
+        }
 
-    .material-icon {
-      font-family: "Material Symbols Outlined";
-      font-weight: normal;
-      font-style: normal;
-      font-size: 24px;
-      line-height: 1;
-      letter-spacing: normal;
-      text-transform: none;
-      display: inline-block;
-      white-space: nowrap;
-      word-wrap: normal;
-      direction: ltr;
-      font-feature-settings: "liga";
-      -webkit-font-smoothing: antialiased;
-    }
-
-    form {
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      background: var(--color-surface);
-      padding: 2rem;
-      border-radius: 0.5rem;
-
-      & input,
-      button,
-      a {
-        padding: 0.5rem;
+        & #pw-reset {
+          background: var(--color-surface);
+          color: var(--color-error-strong);
+        }
       }
-
-      & button,
-      a {
-        background: var(--color-secondary-strong);
-        color: var(--color-on-secondary-strong);
-        border: none;
-        border-radius: 0.5rem;
-        cursor: pointer;
-      }
-
-      & #register {
-        background: var(--color-primary-strong);
-        color: var(--color-on-primary-strong);
-      }
-
-      & #pw-reset {
-        background: var(--color-surface);
-        color: var(--color-error-strong);
-      }
-    }
-
-    #action-buttons {
-      display: flex;
-      gap: 1rem;
-      flex-wrap: wrap;
-
-      & button,
-      & a {
-        flex-grow: 1;
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding-right: 1rem;
-      }
-
-      & a {
-        text-decoration: none;
-      }
-    }
-
-    label {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    #error {
-      border: 0.1rem solid var(--color-error);
-      color: var(--color-error-strong);
-      padding: 0.5rem;
-      border-radius: 0.5rem;
-    }
-  `;
+    `,
+  ];
 
   @provide({ context: userContext }) user: User | null = null;
   @state() error?: string;

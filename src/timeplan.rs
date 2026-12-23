@@ -46,6 +46,7 @@
 //! "Weiter" never stops on them. A skipped block is marked as started and
 //! ended at the same time, so "ended and empty" means "skipped".
 
+use crate::competition::Competition;
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
 use std::collections::{HashMap, HashSet};
 
@@ -352,6 +353,34 @@ impl Slot {
     }
 }
 
+/// What has a start number (ADR 0040): an act in its own run (its Vorlauf,
+/// or the final it starts in directly), or a reserved place of a final, by
+/// heat and number, as its `final_slots` row is replaced on every edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Start {
+    Act(ActId),
+    Finalist(HeatId, i64),
+}
+
+impl Slot {
+    /// `None` for breaks.
+    pub fn start(&self) -> Option<Start> {
+        match self {
+            Slot::Act(act) => Some(Start::Act(act.id)),
+            Slot::Finalist(finalist) => Some(Start::Finalist(finalist.heat_id, finalist.number)),
+            Slot::Break(_) => None,
+        }
+    }
+}
+
+/// The planned starts in order; unsealed start numbers count them from 1.
+pub fn planned_starts(entries: &[Entry]) -> impl Iterator<Item = Start> {
+    entries
+        .iter()
+        .flat_map(|entry| &entry.slots)
+        .filter_map(Slot::start)
+}
+
 /// A timeplan entry with its content and live state.
 #[derive(Debug)]
 pub struct Entry {
@@ -424,6 +453,9 @@ pub struct Timeplan {
     pub block_of_act: HashMap<ActId, i64>,
     /// The acts of skipped heats, with the final they start in directly.
     pub direct_acts: HashMap<ActId, FinalId>,
+    /// Event-wide: the stored ones once sealed, else 1.. over
+    /// [`planned_starts`], so unplanned starts have none.
+    pub start_numbers: HashMap<Start, i64>,
 }
 
 /// The home block of each category, from `(id, category, started)` of the
@@ -1016,6 +1048,34 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         entry.warmup_seconds = warmup;
     }
 
+    let start_numbers = if Competition::start_numbers_sealed(&mut *db).await? {
+        sqlx::query!(
+            r#"
+            SELECT
+                number as "number!",
+                act_id as "act_id: ActId",
+                heat_id as "heat_id: HeatId",
+                finalist_number
+            FROM start_numbers
+            "#
+        )
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .filter_map(|row| {
+            let start = match (row.act_id, row.heat_id, row.finalist_number) {
+                (Some(act_id), _, _) => Start::Act(act_id),
+                (None, Some(heat_id), Some(number)) => Start::Finalist(heat_id, number),
+                // Its act or heat is gone; the number stays taken.
+                _ => return None,
+            };
+            Some((start, row.number))
+        })
+        .collect()
+    } else {
+        planned_starts(&entries).zip(1..).collect()
+    };
+
     let block_of_act = entries
         .iter()
         .flat_map(|entry| {
@@ -1033,6 +1093,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         acts,
         block_of_act,
         direct_acts,
+        start_numbers,
     };
     let merged = timeplan.merged_blocks();
     for entry in &mut timeplan.entries {

@@ -42,7 +42,7 @@ First tag is always `command` or `query`: consistent. The second tag drifts:
 - `act` (`get_act`) vs `acts` (`list_acts`, `startlist`).
 - `group` (`list_groups`) vs `club`+`group` (`list_club_groups`, the five group commands).
 - 5 queries carry no area tag: `list_riders`, `get_system_status`, `list_categories`, `list_timeplan`, `list_pair_requests`.
-- `reload_db` is tagged `club`; `set_act_withdrawn` is tagged `admin` while other act commands are tagged `club`.
+- `set_act_withdrawn` is tagged `admin` while other act commands are tagged `club`.
 - `admin` is used both as an area and as an audience.
 
 Proposal: second tag = **aggregate** (`act`, `rider`, `club`, `group`, `category`, `heat`, `final`, `timeplan`, `jury`, `booking`, `competition`, `user`, `system`), singular, exactly one. Audience follows from the permission, not a tag.

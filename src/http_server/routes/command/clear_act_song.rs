@@ -20,10 +20,10 @@ pub struct ClearActSongBody {
 
 /// Mark an act's song as permanently deleted.
 ///
-/// Clears the song fields and `song_checked`, so the act counts as having no
-/// song and the usual flows ask for a new upload. Files on disk are left
-/// alone. Admins only; meant for songs that `list_missing_songs` reports and
-/// that can't be uploaded again.
+/// Clears the song fields, `song_checked` and the choice of the original, so
+/// the act counts as having no song and the usual flows ask for a new upload.
+/// Files on disk are left alone. Admins only; meant for songs that
+/// `list_missing_songs` reports and that can't be uploaded again.
 #[utoipa::path(
     post,
     tags=["command", "admin"],
@@ -48,7 +48,9 @@ pub async fn clear_act_song(
         r#"
         UPDATE acts
         SET song_file = NULL, song_file_name = NULL, song_file_normalized = NULL,
-            normalization_status = NULL, normalization_started_at = NULL, song_duration_ms = NULL, song_checked = FALSE
+            normalization_status = NULL, normalization_queued_at = NULL,
+            normalization_started_at = NULL, song_duration_ms = NULL, song_checked = FALSE,
+            use_original_song = FALSE
         WHERE id = ?
         "#,
     )
