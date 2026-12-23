@@ -511,6 +511,18 @@ async fn a_withdrawn_acts_rerun_is_left_out() {
         s.runs(block).await.last().unwrap(),
         &run(anna, true, "Planned")
     );
+    // Deleting the act (every delete path is this statement) takes both runs.
+    sqlx::query("DELETE FROM acts WHERE id = ?")
+        .bind(anna)
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    assert_eq!(s.runs(block).await.len(), 1);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM timeplan_slots WHERE rerun")
+        .fetch_one(&s.app.db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
 }
 
 #[tokio::test]

@@ -2749,7 +2749,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       @close=${this.closeRerun}
     >
       <h2 id="rerun-title">Noch einmal starten</h2>
-      <p>${draft.who} bekommt einen zweiten Start mit derselben Startnummer, am Ende des Blocks.</p>
+      <p>${draft.who} bekommt einen weiteren Start mit derselben Startnummer, am Ende des Blocks.</p>
       <label>
         Startblock
         <select class="inline" @change=${this.onRerunTarget}>

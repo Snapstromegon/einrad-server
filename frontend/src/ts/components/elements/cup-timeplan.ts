@@ -484,11 +484,16 @@ export default class CupTimeplan extends LitElement {
     if (!blockStarts(block).length || !shown.length) {
       return nothing;
     }
-    // With the acts placed in a final's slots.
-    const shownActs = shown.flatMap((slot) => {
-      const act = slotAct(slot);
-      return act ? [act] : [];
-    });
+    // With the acts placed in a final's slots; each once, though a rerun
+    // performs again.
+    const shownActs = [
+      ...new Map(
+        shown.flatMap((slot) => {
+          const act = slotAct(slot);
+          return act ? [[act.id, act] as const] : [];
+        }),
+      ).values(),
+    ];
     const mixed = block.categories.length > 1;
     const slots = repeat(shown, slotKey, (slot) =>
       "Act" in slot
