@@ -18,6 +18,7 @@ const storedVideos = (count: number) =>
 import "../elements/cup-federation-representatives.js";
 import "../elements/cup-nextcloud-profiles.js";
 import "../elements/cup-video-share-roots.js";
+import "../elements/cup-work-queues.js";
 
 /** One row per setting; a new setting is one more line here. */
 const rows = (
@@ -32,8 +33,8 @@ const rows = (
 /**
  * System settings (Systemadmin, `manage_system`): the official video form
  * URL, whether the server downloads videos and the Nextcloud profiles and
- * share roots of all events. Secrets never leave the server; the API only
- * says whether they are set.
+ * share roots of all events, and the background work queues. Secrets never
+ * leave the server; the API only says whether they are set.
  */
 @customElement("cup-view-admin-system")
 export default class CupViewAdminSystem extends LitElement {
@@ -253,6 +254,8 @@ export default class CupViewAdminSystem extends LitElement {
             @changed=${this.reloadSettings}
           ></cup-video-share-roots>`,
       })}
+      <h2>Hintergrundaufgaben</h2>
+      <cup-work-queues></cup-work-queues>
       <h2>Verbandsvertreter für die Videoqualifikation</h2>
       ${renderLoadingTask(this.representatives, {
         pending: () => html`<p>Lädt …</p>`,
