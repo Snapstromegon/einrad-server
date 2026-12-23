@@ -112,6 +112,7 @@ mod set_club_group_type;
 mod set_club_responsible;
 mod set_competition_logo;
 mod set_fee_waived;
+mod set_ffmpeg_max_jobs;
 mod set_final_placement;
 mod set_final_published;
 mod set_heat_skip;
@@ -213,6 +214,7 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(set_video_downloads::set_video_downloads))
         .routes(routes!(set_video_size_limits::set_video_size_limits))
+        .routes(routes!(set_ffmpeg_max_jobs::set_ffmpeg_max_jobs))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_format::set_act_format))

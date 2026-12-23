@@ -4,7 +4,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{TestApp, TestResponse};
-use einrad_server::ids::ClubId;
+use einrad_server::{club_mails, ids::ClubId, reloadable_sqlite::ReloadableSqlite};
 use serde_json::{Value, json};
 
 /// A club whose contact is `contact` and, with `representative`, whose club
@@ -701,4 +701,73 @@ async fn a_club_with_an_invalid_address_stops_the_mail_before_anything_is_sent()
 
     assert_refused(&response, "TV Beispiel");
     assert!(app.mails().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_restart_goes_on_with_interrupted_club_mails_but_not_with_old_ones() {
+    let app = mail_app().await;
+    let admin = app.create_admin().await;
+    let written = async |subject: &str| {
+        let mail = json!({
+            "subject": subject,
+            "body": "Hallo",
+            "extra_recipients": [
+                { "email": "max@example.org" },
+                { "email": "erika@example.org" },
+                { "email": "kim@example.org" },
+            ],
+        });
+        let sent = send(&app, &admin, mail).await;
+        assert_eq!(sent.status, StatusCode::OK, "{:?}", sent.body);
+    };
+    written("Alt").await;
+    sqlx::query("UPDATE club_mails SET sent_at = '2026-01-01 12:00:00+00:00'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    written("Neu").await;
+    assert_eq!(app.mails().await.len(), 6);
+    // The server stopped while it sent Erika's mail, before Kim's.
+    sqlx::raw_sql(
+        r#"UPDATE club_mail_messages SET status = 'pending'
+            WHERE addresses <> '["max@example.org"]';
+        UPDATE club_mail_messages SET sending_started_at = '2026-12-01 12:00:00+00:00'
+            WHERE addresses = '["erika@example.org"]'"#,
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    let db = ReloadableSqlite::new(app.db.clone(), String::new());
+    club_mails::resume(&db).await.unwrap();
+
+    let mails = app.mails_after(8).await;
+    let again: Vec<_> = mails[6..]
+        .iter()
+        .map(|mail| (mail.subject.as_str(), mail.to[0].as_str()))
+        .collect();
+    assert_eq!(
+        again,
+        [("Neu", "erika@example.org"), ("Neu", "kim@example.org")]
+    );
+    let mut log = Value::Null;
+    for _ in 0..100 {
+        log = app
+            .get("/api/query/list_club_mails", Some(&admin))
+            .await
+            .body;
+        if !log.to_string().contains("pending") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let statuses = |club_mail: &Value| -> Vec<String> {
+        let mails = club_mail["mails"].as_array().unwrap();
+        mails
+            .iter()
+            .map(|mail| mail["status"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(statuses(&log[0]), ["sent", "sent", "sent"]);
+    assert_eq!(statuses(&log[1]), ["sent", "failed", "failed"]);
 }

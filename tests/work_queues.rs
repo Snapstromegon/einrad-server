@@ -4,7 +4,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::TestApp;
-use einrad_server::{club_mails, normalize, reloadable_sqlite::ReloadableSqlite};
+use einrad_server::{normalize, reloadable_sqlite::ReloadableSqlite};
 use serde_json::{Value, json};
 use std::time::Duration;
 use uuid::Uuid;
@@ -296,16 +296,5 @@ async fn a_mail_is_running_only_while_it_is_sent() {
     assert_eq!(sent.status, StatusCode::OK, "{:?}", sent.body);
     assert_eq!(count(&app, STARTS).await, 2);
     let running = "SELECT COUNT(*) FROM club_mail_messages WHERE sending_started_at IS NOT NULL";
-    assert_eq!(count(&app, running).await, 0);
-
-    // A stop while sending leaves the mark; the next start clears it.
-    sqlx::query(
-        "UPDATE club_mail_messages SET status = 'pending', error = NULL,
-            sending_started_at = '2026-12-01 12:00:00+00:00'",
-    )
-    .execute(&app.db)
-    .await
-    .unwrap();
-    club_mails::clear_interrupted(&app.db).await.unwrap();
     assert_eq!(count(&app, running).await, 0);
 }

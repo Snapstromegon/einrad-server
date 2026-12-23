@@ -32,7 +32,7 @@ const rows = (
 
 /**
  * System settings (Systemadmin, `manage_system`): the official video form
- * URL, whether the server downloads videos and the Nextcloud profiles and
+ * URL, how many ffmpeg jobs run at once, whether the server downloads videos and the Nextcloud profiles and
  * share roots of all events, and the background work queues. Secrets never
  * leave the server; the API only says whether they are set.
  */
@@ -116,6 +116,23 @@ export default class CupViewAdminSystem extends LitElement {
     await this.settings.run();
   }
 
+  /** Saves how many ffmpeg jobs run at once; empty is the default. */
+  async onSaveFfmpegMaxJobs(e: SubmitEvent) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget as HTMLFormElement);
+    this.error = null;
+    try {
+      await unwrap(
+        client.setFfmpegMaxJobs({
+          body: { max_jobs: Number(data.get("max_jobs")) || null },
+        }),
+      );
+    } catch (e) {
+      this.error = `Anzahl konnte nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
   /** Deletes every downloaded video copy; links, PDFs and decisions stay. */
   async onDeleteAllVideos(e: Event) {
     const stored = Number((e.currentTarget as HTMLButtonElement).dataset.count);
@@ -191,6 +208,23 @@ export default class CupViewAdminSystem extends LitElement {
             </label>
             <button type="submit">Speichern</button>
             <p class="muted">Leer lassen für den eingebauten Standard.</p>
+          </form>
+          <form @submit=${this.onSaveFfmpegMaxJobs}>
+            <label
+              >Lieder gleichzeitig normalisieren (ffmpeg)
+              <input
+                type="number"
+                name="max_jobs"
+                min="1"
+                step="1"
+                .value=${s.ffmpeg_max_jobs?.toString() ?? ""}
+                placeholder="${s.ffmpeg_max_jobs_default} (Standard)"
+              />
+            </label>
+            <button type="submit">Speichern</button>
+            <p class="muted">
+              Mehr geht schneller, lastet den Server aber stärker aus.
+            </p>
           </form>
           <label
             ><input

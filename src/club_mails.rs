@@ -16,8 +16,8 @@ use minijinja::{
     AutoEscape, Environment, UndefinedBehavior,
     value::{Serde, Value},
 };
-use time::OffsetDateTime;
-use tracing::{error, warn};
+use time::{Duration, OffsetDateTime};
+use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::{
@@ -26,8 +26,8 @@ use crate::{
     competition::{Competition, ResolvedFeatures},
     fees::fees_by_club,
     http_server::{HttpError, extractor::auth::Auth},
-    mailer::{Mailer, TextMail},
-    reloadable_sqlite::begin_write,
+    mailer::{Mailer, TextMail, mailer_from_db},
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::Permission,
     utils::club_code,
 };
@@ -848,19 +848,20 @@ pub async fn record(
 /// database doesn't take, doesn't keep the others from going out. Owns its
 /// arguments, so it can run on after the request is gone.
 pub async fn send(
-    db: sqlx::SqlitePool,
+    db: ReloadableSqlite,
     mailer: Arc<Mailer>,
     mut club_mail: SentClubMail,
 ) -> SentClubMail {
     for mail in &mut club_mail.mails {
         let to: Vec<&str> = mail.to.iter().map(String::as_str).collect();
         let now = OffsetDateTime::now_utc();
+        let pool = db.get().await.clone();
         if let Err(error) = sqlx::query!(
             "UPDATE club_mail_messages SET sending_started_at = ? WHERE id = ?",
             now,
             mail.id,
         )
-        .execute(&db)
+        .execute(&pool)
         .await
         {
             error!(
@@ -883,13 +884,15 @@ pub async fn send(
                 (DeliveryStatus::Failed, Some(error.to_string()))
             }
         };
+        // The database may have been swapped meanwhile.
+        let pool = db.get().await.clone();
         if let Err(error) = sqlx::query!(
             "UPDATE club_mail_messages SET status = ?, error = ?, sending_started_at = NULL WHERE id = ?",
             mail.status,
             mail.error,
             mail.id,
         )
-        .execute(&db)
+        .execute(&pool)
         .await
         {
             error!(
@@ -901,14 +904,68 @@ pub async fn send(
     club_mail
 }
 
-/// Marks no mail as being sent any more, at the start of the server: a stop
-/// ends the sending.
-pub async fn clear_interrupted(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+/// How old a club mail may be for the start of the server to go on sending
+/// it. Later its news may be outdated.
+const RESUME_WITHIN: Duration = Duration::hours(24);
+
+/// Goes on with the club mails a stop of the server interrupted, in the
+/// background and oldest first. The mail that was being sent then goes out
+/// again: whether the mail server took it is unknown. The rest of a club mail
+/// older than [`RESUME_WITHIN`] fails instead. Without usable SMTP settings the
+/// mails keep waiting for the next start. Call it before new club mails can be
+/// written, or those would go out twice.
+pub async fn resume(db: &ReloadableSqlite) -> sqlx::Result<()> {
+    let pool = db.get().await.clone();
+    let oldest = OffsetDateTime::now_utc() - RESUME_WITHIN;
+    let expired = sqlx::query!(
+        r#"
+        UPDATE club_mail_messages
+        SET status = 'failed', sending_started_at = NULL,
+            error = 'Der Server wurde beim Versand beendet.'
+        WHERE status = 'pending' AND mail_id IN (SELECT id FROM club_mails WHERE sent_at < ?)
+        "#,
+        oldest
+    )
+    .execute(&pool)
+    .await?
+    .rows_affected();
+    if expired > 0 {
+        warn!("{expired} interrupted club mails are too old to be sent");
+    }
     sqlx::query!(
         "UPDATE club_mail_messages SET sending_started_at = NULL WHERE sending_started_at IS NOT NULL"
     )
-    .execute(db)
+    .execute(&pool)
     .await?;
+    let mut club_mails = log(&pool).await?;
+    club_mails.reverse();
+    for club_mail in &mut club_mails {
+        club_mail
+            .mails
+            .retain(|mail| mail.status == DeliveryStatus::Pending);
+    }
+    club_mails.retain(|club_mail| !club_mail.mails.is_empty());
+    if club_mails.is_empty() {
+        return Ok(());
+    }
+    let mailer = match mailer_from_db(&pool).await {
+        Ok(mailer) => Arc::new(mailer),
+        Err(error) => {
+            warn!("Interrupted club mails keep waiting: {error}");
+            return Ok(());
+        }
+    };
+    let db = db.clone();
+    tokio::spawn(async move {
+        for club_mail in club_mails {
+            info!(
+                "Going on with club mail {}: {} mails",
+                club_mail.id,
+                club_mail.mails.len()
+            );
+            send(db.clone(), mailer.clone(), club_mail).await;
+        }
+    });
     Ok(())
 }
 
