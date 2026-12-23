@@ -95,9 +95,3 @@ export const can = (
   user: { permissions: readonly Permission[] } | null | undefined,
   permission: Permission,
 ) => !!user?.permissions.includes(permission);
-
-/** Whether `user` gets the start list and the timeplan from the server. */
-export const canSeeStartlist = (
-  user: Parameters<typeof can>[0],
-  status: { startlist_published: boolean } | null,
-) => !!status?.startlist_published || can(user, "view_unpublished_startlist");
