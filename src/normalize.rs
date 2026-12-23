@@ -9,12 +9,20 @@
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicI64, Ordering},
 };
 
-use crate::{ids::ActId, song_files};
+use crate::{
+    ids::ActId,
+    song_files,
+    system_settings::{self, DEFAULT_FFMPEG_MAX_JOBS},
+};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tokio::{process::Command, sync::Semaphore};
+use tokio::{
+    process::Command,
+    sync::{Mutex, Notify},
+};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -26,8 +34,46 @@ pub const TARGET_LUFS: f64 = -14.0;
 const TARGET_TRUE_PEAK: f64 = -1.0;
 const TARGET_LRA: f64 = 5.0;
 
-/// ffmpeg is CPU-heavy; one job at a time keeps the server responsive.
-static JOBS: Semaphore = Semaphore::const_new(1);
+/// The right to run one ffmpeg job, until it is dropped. The limit is a system
+/// setting read before every job, so a change needs no restart: a higher one
+/// counts as soon as a running job ends.
+struct JobSlot;
+
+/// Held by the next job in line while it waits for a slot; the others queue
+/// for it in order.
+static NEXT: Mutex<()> = Mutex::const_new(());
+static RUNNING: AtomicI64 = AtomicI64::new(0);
+static JOB_ENDED: Notify = Notify::const_new();
+
+impl JobSlot {
+    async fn acquire(db: &ReloadableSqlite) -> Self {
+        let _next = NEXT.lock().await;
+        loop {
+            let pool = db.get().await.clone();
+            let limit = match system_settings::get(&pool).await {
+                Ok(settings) => settings.ffmpeg_max_jobs,
+                Err(e) => {
+                    warn!("Couldn't read the ffmpeg limit, using the default: {e}");
+                    None
+                }
+            };
+            // Only the holder of `NEXT` adds to it.
+            if RUNNING.load(Ordering::SeqCst) < limit.unwrap_or(DEFAULT_FFMPEG_MAX_JOBS) {
+                RUNNING.fetch_add(1, Ordering::SeqCst);
+                return Self;
+            }
+            JOB_ENDED.notified().await;
+        }
+    }
+}
+
+impl Drop for JobSlot {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+        // Kept for the next in line if it isn't waiting yet.
+        JOB_ENDED.notify_one();
+    }
+}
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, sqlx::Type,
@@ -137,7 +183,7 @@ pub fn start_job(
     replaces: Option<String>,
 ) {
     tokio::spawn(async move {
-        let _permit = JOBS.acquire().await.expect("semaphore is never closed");
+        let _slot = JobSlot::acquire(&db).await;
         let current = replaces.as_deref().unwrap_or(&target);
         let now = OffsetDateTime::now_utc();
         let pool = db.get().await.clone();
@@ -359,7 +405,7 @@ pub async fn requeue_missing(db: &ReloadableSqlite, data_path: &Path) -> sqlx::R
 
 /// Measures the length of the songs that were normalized (or failed to be)
 /// before it was stored, e.g. after an update or a database restore. Runs
-/// one song at a time in the background; unreadable songs keep no length.
+/// in the background, within the ffmpeg limit; unreadable songs keep no length.
 pub async fn backfill_durations(db: &ReloadableSqlite, data_path: &Path) -> sqlx::Result<()> {
     let pool = db.get().await.clone();
     let acts = sqlx::query!(
@@ -377,7 +423,7 @@ pub async fn backfill_durations(db: &ReloadableSqlite, data_path: &Path) -> sqlx
         let db = db.clone();
         let source = song_files::uploaded_dir(data_path).join(act.song_file);
         tokio::spawn(async move {
-            let _permit = JOBS.acquire().await.expect("semaphore is never closed");
+            let _slot = JobSlot::acquire(&db).await;
             let duration_ms = match scan_duration_ms(&source).await {
                 Ok(duration_ms) => duration_ms,
                 Err(e) => {

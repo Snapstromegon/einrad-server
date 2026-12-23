@@ -13,7 +13,7 @@ type WorkQueue = schemas.WorkQueue;
 const QUEUES: Record<schemas.WorkQueueKind, { label: string; hint: string }> = {
   song_normalization: {
     label: "Musik normalisieren",
-    hint: "Ein Lied nach dem anderen, von oben nach unten.",
+    hint: "Von oben nach unten. Wie viele gleichzeitig laufen, steht oben in den Einstellungen.",
   },
   video_downloads: {
     label: "Videos herunterladen",
@@ -21,7 +21,7 @@ const QUEUES: Record<schemas.WorkQueueKind, { label: string; hint: string }> = {
   },
   club_mails: {
     label: "Rundmails versenden",
-    hint: "Unterbricht ein Neustart den Versand, werden die übrigen Mails nicht nachgeholt.",
+    hint: "Nach einem Neustart geht der Versand weiter, bei Rundmails der letzten 24 Stunden.",
   },
 };
 

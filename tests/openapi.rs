@@ -117,6 +117,7 @@ const COMMANDS: &[&str] = &[
     "set_official_video_form_url",
     "set_video_downloads",
     "set_video_size_limits",
+    "set_ffmpeg_max_jobs",
     "set_act_format",
     "set_act_withdrawn",
     "timeplan_backward",
