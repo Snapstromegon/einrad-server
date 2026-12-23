@@ -1,7 +1,8 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { failureText, PollController, unwrap } from "../../api";
+import { failureText, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import { isPin } from "../../displays";
 import { adminStyles } from "../../styles/admin";
@@ -52,7 +53,14 @@ export default class CupViewAdminDisplays extends LitElement {
   @state() renaming: { id: string; name: string } | null = null;
   @state() busy = false;
 
-  poll = new PollController(this, 5000, (signal) => this.load(signal));
+  // "Online" and the validity move with the clock, so the interval stays.
+  poll = new LivePoll(
+    this,
+    () => ["displays"],
+    (signal) => this.load(signal),
+    5000,
+    { slowMs: 5000 },
+  );
 
   override connectedCallback() {
     super.connectedCallback?.();

@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "5cb03773e6153f7464911c58e1f5210a57eda0fe965a5a1d4e9b46396253c2cc",
+      "hash": "8e5b4f61cbd1f1495c4eddea3f5839706c2c29206fe7bc75a67fb17c450ae0d7",
       "sources": [
         "../openapi.json"
       ]
@@ -810,8 +810,8 @@
       "output": "971444fa750699304dc266fced15b9ed22e9f44963a4cb27c0e7d5d502d2d302"
     },
     "src/ts/gen/types.ts": {
-      "source": "3e27e878f4939ddffce93337f5957d981b2282a6f9c8704219d3f97f4495a8bd",
-      "output": "2b036f59f70324cee495f927917beafe54220b6ddbec4fc7487be4dbded1158e"
+      "source": "b5100792d70d947547fa102e96b9c50f19799c4b2ff7043048f11eedb6ff3e63",
+      "output": "4f9e0e0a18a79f00d38bb3745e94c6f8ad0d51084b5b5f1cc6e99ab51d9b857a"
     }
   }
 }

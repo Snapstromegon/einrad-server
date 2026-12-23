@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
+    live::{LiveBus, Topic},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
 };
@@ -47,6 +48,7 @@ pub struct SetCheckedInBody {
 #[axum::debug_handler]
 pub async fn set_checked_in(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::CheckIn>,
     Json(body): Json<SetCheckedInBody>,
 ) -> Result<Json<SetCheckedInResponse>, HttpError> {
@@ -83,6 +85,7 @@ pub async fn set_checked_in(
     }
 
     transaction.commit().await?;
+    live.publish(Topic::CheckIn);
 
     Ok(Json(SetCheckedInResponse { checked_in_at }))
 }

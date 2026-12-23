@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     ids::DisplayId,
+    live::{LiveBus, Topic},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -36,6 +37,7 @@ pub struct DeleteDisplayBody {
 #[axum::debug_handler]
 pub async fn delete_display(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::ControlMusic>,
     Json(body): Json<DeleteDisplayBody>,
 ) -> Result<Json<DeleteDisplayResponse>, HttpError> {
@@ -49,5 +51,6 @@ pub async fn delete_display(
         ));
     }
     info!("Display {} deleted", body.id);
+    live.publish(Topic::Displays);
     Ok(Json(DeleteDisplayResponse {}))
 }

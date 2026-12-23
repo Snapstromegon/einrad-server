@@ -57,6 +57,8 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 |---|---|---|
 | `timeplan` | timeplan, its progress and order, heats, finals, and whatever changes the start list | everyone once the start list is published, before that `ViewUnpublishedStartlist` |
 | `startlist` | acts, their riders and order, categories | like `timeplan` |
+| `checkin` | who has checked in, and which riders there are | `CheckIn` |
+| `displays` | a display is paired, renamed, revoked or deleted | `ControlMusic` |
 | `user.<id>` | the user's roles | that user |
 
 Who gets a topic is looked up for every event (`src/live/ws.rs`). A viewer without access gets nothing, so after unpublishing, anonymous clients are not told. Events are at-most-once, and predicted times move with the clock without one: clients keep a slow refresh. The server pings every 10 s and closes a socket that is silent for 30 s or doesn't take a message.

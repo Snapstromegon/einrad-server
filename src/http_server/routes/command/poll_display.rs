@@ -14,6 +14,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::display::PairedDisplay},
     ids::{DisplayId, UserId},
     jwt::JWTConfig,
+    live::{LiveBus, Topic},
     reloadable_sqlite::ReloadableSqlite,
 };
 
@@ -52,6 +53,7 @@ pub enum DisplayStatus {
 #[axum::debug_handler]
 pub async fn poll_display(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(jwt_config): Extension<Arc<JWTConfig>>,
     display: Option<PairedDisplay>,
     cookies: CookieJar,
@@ -113,6 +115,7 @@ pub async fn poll_display(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        live.publish(Topic::Displays);
         info!("Paired display {id} ({})", code.name);
         let mut device = jwt_config.cookie(DEVICE_COOKIE, token);
         device.set_expires(displays::valid_until(end_date, local_offset()));

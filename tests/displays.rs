@@ -5,7 +5,9 @@ mod common;
 
 use axum::http::{StatusCode, header};
 use common::{TestApp, TestResponse};
+use einrad_server::live::{Event, Topic};
 use serde_json::{Value, json};
+use tokio::sync::broadcast::error::TryRecvError;
 
 const PAIRED_ONLY: &[&str] = &[
     "/api/query/list_sponsors",
@@ -270,6 +272,24 @@ async fn revocation_and_the_end_of_the_event_take_effect_on_the_next_poll() {
         app.get("/api/query/list_displays", Some(&user)).await.body[0]["validity"],
         "revoked"
     );
+}
+
+/// The board polls every 2 s: only the poll that pairs it is news.
+#[tokio::test]
+async fn only_the_pairing_poll_publishes_an_event() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let user = music_user(&app).await;
+    let (code, pairing) = request_code(&app).await;
+    let mut events = app.live.subscribe();
+
+    poll(&app, &pairing).await;
+    confirm(&app, &user, code["pin"].as_str().unwrap(), "Eingang").await;
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
+
+    let paired = poll(&app, &pairing).await;
+    assert_eq!(events.try_recv(), Ok(Event::Changed(Topic::Displays)));
+    poll(&app, &pair(&set_cookie(&paired, "display").unwrap())).await;
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
 }
 
 #[tokio::test]

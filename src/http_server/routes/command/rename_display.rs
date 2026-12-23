@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     ids::DisplayId,
+    live::{LiveBus, Topic},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -37,6 +38,7 @@ pub struct RenameDisplayBody {
 #[axum::debug_handler]
 pub async fn rename_display(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::ControlMusic>,
     Json(body): Json<RenameDisplayBody>,
 ) -> Result<Json<RenameDisplayResponse>, HttpError> {
@@ -56,5 +58,6 @@ pub async fn rename_display(
         ));
     }
     info!("Display {} renamed to {name}", body.id);
+    live.publish(Topic::Displays);
     Ok(Json(RenameDisplayResponse {}))
 }

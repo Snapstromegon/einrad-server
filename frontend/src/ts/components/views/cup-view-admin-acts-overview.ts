@@ -345,6 +345,8 @@ export default class CupViewAdminActsOverview extends LitElement {
   @state() private error: string | null = null;
   /** Why the last poll failed; cleared by the next successful one. */
   @state() private pollError: string | null = null;
+  /** The same for the check-ins' own poll. */
+  @state() private checkInError: string | null = null;
   @state() private search = "";
   @state() private filters = new Set<Filter>();
   /** Categories whose acts are hidden. */
@@ -377,15 +379,21 @@ export default class CupViewAdminActsOverview extends LitElement {
    */
   private version = 0;
 
-  // Registers itself with the host; keeps acts and check-ins current. A poll
+  // Registers itself with the host; keeps acts current. A poll
   // that hangs is aborted, so its failure shows up as "Abgleich gestört".
-  // Check-ins, songs and videos send no events, so the interval stays.
+  // Songs and videos send no events, so the interval stays.
   readonly poll = new LivePoll(
     this,
     () => ["startlist", "timeplan"],
     (signal) => this.refresh(signal),
     10_000,
     { slowMs: 10_000 },
+  );
+  readonly checkInPoll = new LivePoll(
+    this,
+    () => ["checkin"],
+    (signal) => this.refreshCheckIns(signal),
+    10_000,
   );
 
   override connectedCallback() {
@@ -490,13 +498,29 @@ export default class CupViewAdminActsOverview extends LitElement {
       this.loaded = true;
       this.error = null;
       this.pollError = null;
+      this.checkInError = null;
     } catch (error) {
       this.error = `Daten konnten nicht geladen werden: ${errorMessage(error)}`;
     }
   }
 
+  private async refreshCheckIns(signal?: AbortSignal) {
+    // `poll` retries a failed first load, which includes the check-ins.
+    if (!this.loaded) {
+      return false;
+    }
+    try {
+      this.checkIns = checkInMap(await this.loadCheckIns(signal));
+      this.checkInError = null;
+      return true;
+    } catch (error) {
+      this.checkInError = errorMessage(error);
+      return false;
+    }
+  }
+
   /**
-   * Reloads what changes during the competition: acts, check-ins and which
+   * Reloads what changes during the competition: acts, videos and which
    * categories have started.
    */
   private async refresh(signal?: AbortSignal) {
@@ -505,16 +529,14 @@ export default class CupViewAdminActsOverview extends LitElement {
     }
     const version = this.version;
     try {
-      const [acts, checkIns, timeplan, videos] = await Promise.all([
+      const [acts, timeplan, videos] = await Promise.all([
         unwrap(client.listActs({ signal })),
-        this.loadCheckIns(signal),
         unwrap(client.listTimeplan({ signal })),
         unwrap(client.listActVideos({ signal })),
       ]);
       if (version === this.version) {
         this.setActs(acts);
       }
-      this.checkIns = checkInMap(checkIns);
       this.setTimeplan(timeplan);
       this.setVideos(videos);
       this.pollError = null;
@@ -848,11 +870,11 @@ export default class CupViewAdminActsOverview extends LitElement {
         )}
       </span>
       ${
-        this.pollError
+        this.pollError || this.checkInError
           ? html`<span
               class="chip warn"
-              title="Küren und Check-ins werden alle 10 s abgeglichen; der letzte Abgleich ist fehlgeschlagen."
-              >Abgleich gestört: ${this.pollError}</span
+              title="Küren und Check-ins werden laufend abgeglichen; der letzte Abgleich ist fehlgeschlagen."
+              >Abgleich gestört: ${this.pollError ?? this.checkInError}</span
             >`
           : nothing
       }

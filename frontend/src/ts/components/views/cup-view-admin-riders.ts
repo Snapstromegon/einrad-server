@@ -1,7 +1,8 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, PollController, unwrap } from "../../api";
+import { errorMessage, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -137,8 +138,11 @@ export default class CupViewAdminRiders extends LitElement {
 
   // Registers itself with the host; keeps the check-in column current. A
   // poll that hangs is aborted, so its failure shows up as "Abgleich gestört".
-  readonly poll = new PollController(this, 10_000, (signal) =>
-    this.refreshCheckIns(signal),
+  readonly poll = new LivePoll(
+    this,
+    () => ["checkin"],
+    (signal) => this.refreshCheckIns(signal),
+    10_000,
   );
 
   override connectedCallback() {
@@ -173,14 +177,19 @@ export default class CupViewAdminRiders extends LitElement {
 
   private async refreshCheckIns(signal?: AbortSignal) {
     if (!this.loaded) {
-      // The first load failed: retry it.
-      return this.load(signal);
+      // Retry a failed first load; one still running is left alone.
+      if (this.error) {
+        await this.load(signal);
+      }
+      return this.loaded;
     }
     try {
       this.checkIns = checkInMap(await unwrap(client.listCheckIns({ signal })));
       this.pollError = null;
+      return true;
     } catch (error) {
       this.pollError = errorMessage(error);
+      return false;
     }
   }
 

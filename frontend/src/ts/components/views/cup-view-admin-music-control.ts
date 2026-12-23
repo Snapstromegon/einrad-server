@@ -678,7 +678,7 @@ export default class CupViewAdminMusicControl extends LitElement {
   /** The load whose timeplan is shown. */
   private timeplanSeq = 0;
 
-  // Check-ins and songs send no events, so the interval stays.
+  // Songs send no events, so the interval stays; it covers check-ins too.
   poll = new LivePoll(
     this,
     () => ["timeplan"],

@@ -50,7 +50,7 @@ pub const MAX_MESSAGE_BYTES: usize = 4096;
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct LiveSubscribe {
     /// Every topic the client wants from now on: `timeplan`, `startlist`,
-    /// `playback`, `user.<own id>`.
+    /// `playback`, `checkin`, `displays`, `user.<own id>`.
     pub topics: Vec<String>,
 }
 
@@ -104,6 +104,8 @@ impl Viewer {
                     .unwrap_or(false)
             }
             Topic::Playback => self.may(Permission::ViewModeration).await == Some(true),
+            Topic::CheckIn => self.may(Permission::CheckIn).await == Some(true),
+            Topic::Displays => self.may(Permission::ControlMusic).await == Some(true),
             Topic::User(user_id) => Auth::lookup(&self.cookies, &self.jwt, &self.db)
                 .await
                 .is_ok_and(|auth| auth.is_some_and(|auth| auth.user_id == user_id)),

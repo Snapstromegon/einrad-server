@@ -4,7 +4,8 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, PollController, unwrap } from "../../api";
+import { errorMessage, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import { verificationChip } from "../../mail";
 import { renderContact } from "../elements/club-contact";
@@ -641,15 +642,19 @@ export default class CupViewAdmin extends LitElement {
     }
   };
 
-  checkInPoll = new PollController(this, 15000, (signal) =>
-    this.refreshCheckIns(signal),
+  checkInPoll = new LivePoll(
+    this,
+    () => ["checkin"],
+    (signal) => this.refreshCheckIns(signal),
+    15000,
   );
 
   async refreshCheckIns(signal?: AbortSignal) {
     if (!(this.data.value ?? this.lastData)) {
-      return;
+      return false;
     }
     this.checkIns = checkInMap(await unwrap(client.listCheckIns({ signal })));
+    return true;
   }
 
   override render() {
