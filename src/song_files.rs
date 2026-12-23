@@ -51,6 +51,20 @@ pub fn dir_for(data_path: &Path, name: &str) -> PathBuf {
     }
 }
 
+/// Deletes partial uploads that a stopped server left behind; only call this
+/// before it serves.
+// shortcut: assumes no other instance uploads into the data folder right now;
+// needs a lock or an age limit once several instances share it.
+pub fn remove_partial_uploads(data_path: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(uploaded_dir(data_path))? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "part") {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Moves the song files that still sit directly in `data_path` into their
 /// folders. Idempotent. Moves only files the database references (`uploaded`
 /// and `normalized` are the bare names of `acts.song_file` and
@@ -135,6 +149,19 @@ mod tests {
             migrate_flat_songs(&dir, &known, &HashSet::new()).unwrap(),
             0
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn removes_only_partial_uploads() {
+        let dir = temp();
+        std::fs::create_dir_all(uploaded_dir(&dir)).unwrap();
+        let song = uploaded_dir(&dir).join(format!("{ACT}.mp3"));
+        let partial = uploaded_dir(&dir).join(format!("{ACT}.mp3.{VERSION}.part"));
+        std::fs::write(&song, "x").unwrap();
+        std::fs::write(&partial, "x").unwrap();
+        remove_partial_uploads(&dir).unwrap();
+        assert!(song.is_file() && !partial.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
