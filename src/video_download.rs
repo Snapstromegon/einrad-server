@@ -9,6 +9,7 @@
 //! (share tokens are secrets).
 
 use std::{
+    collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
     sync::Arc,
@@ -19,7 +20,8 @@ use reqwest::{
     Method, StatusCode,
     dns::{Addrs, Name, Resolve, Resolving},
     header::{
-        CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, USER_AGENT,
+        CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HeaderMap, HeaderName, HeaderValue, LOCATION,
+        SET_COOKIE, USER_AGENT,
     },
     redirect,
 };
@@ -48,6 +50,8 @@ const MAX_REDIRECTS: usize = 5;
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 /// The most of a listing's answer that is read.
 const LIST_MAX_BYTES: usize = 1 << 20;
+/// The most of a share's login page that is read.
+const LOGIN_PAGE_MAX_BYTES: usize = 1 << 20;
 /// The worker also looks at the queue this often: a change made on another
 /// instance sharing the database wakes only that one.
 const POLL: Duration = Duration::from_secs(300);
@@ -91,12 +95,27 @@ pub struct DownloadPlan {
     pub credentials: Option<Credentials>,
     /// The password is the club's: a 401 then means `needs_password`.
     pub club_password: bool,
-    /// A Nextcloud public share (`public.php`): Nextcloud answers it only
-    /// with `X-Requested-With: XMLHttpRequest`, password or not.
-    pub public_share: bool,
+    /// Set for a Nextcloud public share (`public.php`): Nextcloud answers it
+    /// only with `X-Requested-With: XMLHttpRequest`, password or not.
+    pub share: Option<PublicShare>,
 }
 
-const ANONYMOUS: &str = "anonymous";
+/// A public share's web login. Some Nextcloud servers refuse basic auth on
+/// `public.php` even with the right password, so a share that asks is logged
+/// in to as a browser would (#588).
+#[derive(Clone, PartialEq, Eq)]
+pub struct PublicShare {
+    /// The share's page, `<instance>/s/<token>`.
+    pub page: String,
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for PublicShare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PublicShare(***)")
+    }
+}
+
 const UNSUPPORTED: &str = "Die URL wird nicht unterstützt.";
 
 /// A folder's WebDAV URL ends with a slash.
@@ -154,7 +173,7 @@ pub fn plan_download(
                 url: url.to_string(),
                 credentials: Some(profiles[profile].credentials()),
                 club_password: false,
-                public_share: false,
+                share: None,
             });
         }
         UrlMatch::Other => {
@@ -162,7 +181,7 @@ pub fn plan_download(
                 url: url.to_string(),
                 credentials: None,
                 club_password: false,
-                public_share: false,
+                share: None,
             });
         }
         UrlMatch::ShareRoot {
@@ -188,11 +207,10 @@ pub fn plan_download(
             url: join_segments(&base, &segments).ok_or(UNSUPPORTED)?,
             credentials: Some(profile.credentials()),
             club_password: false,
-            public_share: false,
+            share: None,
         });
     }
-    // Nextcloud 29+: a share's files are at /public.php/dav/files/<token>; the
-    // password is the basic-auth password of the user `anonymous`.
+    // Nextcloud 29+: a share's files are at /public.php/dav/files/<token>.
     let mut segments = vec!["public.php", "dav", "files", token.as_str()];
     segments.extend(&file);
     let (password, club) = match root {
@@ -201,12 +219,12 @@ pub fn plan_download(
     };
     Ok(DownloadPlan {
         url: join_segments(&instance, &segments).ok_or(UNSUPPORTED)?,
-        credentials: password.map(|password| Credentials {
-            username: ANONYMOUS.into(),
+        credentials: None,
+        club_password: club,
+        share: Some(PublicShare {
+            page: join_segments(&instance, &["s", &token]).ok_or(UNSUPPORTED)?,
             password,
         }),
-        club_password: club,
-        public_share: true,
     })
 }
 
@@ -230,7 +248,7 @@ impl Profile {
             url: folder_url(join_segments(&base, &segments).ok_or(UNSUPPORTED)?),
             credentials: Some(self.credentials()),
             club_password: false,
-            public_share: false,
+            share: None,
         })
     }
 
@@ -408,6 +426,9 @@ pub struct Fetched {
     pub content_type: String,
 }
 
+/// A share login's session cookies, by name.
+type Cookies = HashMap<String, String>;
+
 /// Fetches single files under the rules above.
 pub struct Fetcher {
     http: reqwest::Client,
@@ -462,19 +483,15 @@ impl Fetcher {
             HeaderValue::from_static("1"),
         )]);
         tokio::time::timeout(LIST_TIMEOUT, async {
-            let response = self.follow(method, plan, headers).await?;
+            let response = self.open(method, plan, headers).await?;
             match response.status() {
                 StatusCode::MULTI_STATUS => {}
                 StatusCode::UNAUTHORIZED => return Err(FetchError::Unauthorized),
                 status => return Err(FetchError::Status(status.as_u16())),
             }
-            // Too long a listing is no video that is too large.
             let body = read_limited(response, LIST_MAX_BYTES)
                 .await
-                .map_err(|e| match e {
-                    FetchError::TooLarge => FetchError::Failed,
-                    e => e,
-                })?;
+                .map_err(not_a_video_limit)?;
             let responses = String::from_utf8_lossy(&body)
                 .matches("<d:response>")
                 .count();
@@ -496,10 +513,10 @@ impl Fetcher {
             url: url.to_owned(),
             credentials: None,
             club_password: false,
-            public_share: false,
+            share: None,
         };
         tokio::time::timeout(timeout, async {
-            let response = self.follow(Method::GET, &plan, HeaderMap::new()).await?;
+            let response = self.open(Method::GET, &plan, HeaderMap::new()).await?;
             match response.status() {
                 StatusCode::OK => read_limited(response, max_bytes).await,
                 status => Err(FetchError::Status(status.as_u16())),
@@ -509,48 +526,184 @@ impl Fetcher {
         .unwrap_or(Err(FetchError::Timeout))
     }
 
-    /// Sends the request, following redirects by hand: every hop is validated
-    /// and credentials go only to the origin of the plan's URL.
-    async fn follow(
+    /// Sends the plan's request. A share that answers 401 and has a password
+    /// is logged in to and asked again; the session lives for this call only.
+    async fn open(
         &self,
         method: Method,
         plan: &DownloadPlan,
         headers: HeaderMap,
     ) -> Result<reqwest::Response, FetchError> {
-        let mut url = url::Url::parse(&plan.url).map_err(|_| FetchError::Blocked)?;
+        let url = url::Url::parse(&plan.url).map_err(|_| FetchError::Blocked)?;
         let origin = url.origin();
-        for _ in 0..=MAX_REDIRECTS {
-            check_url(&url, self.policy)?;
-            let mut request = self
-                .http
-                .request(method.clone(), url.clone())
-                .headers(headers.clone())
-                .header(USER_AGENT, "einrad-server");
-            // Credentials only to the origin they were configured for.
-            if let (Some(Credentials { username, password }), true) =
-                (&plan.credentials, url.origin() == origin)
-            {
-                request = request.basic_auth(username, Some(password));
-            }
-            if plan.public_share && url.origin() == origin {
-                request = request.header("X-Requested-With", "XMLHttpRequest");
-            }
-            let response = request
-                .send()
-                .await
-                .map_err(|e| FetchError::from(e.without_url()))?;
-            if response.status().is_redirection() {
-                url = response
-                    .headers()
-                    .get(LOCATION)
-                    .and_then(|l| l.to_str().ok())
-                    .and_then(|l| url.join(l).ok())
-                    .ok_or(FetchError::Failed)?;
-                continue;
-            }
+        let mut cookies = Cookies::new();
+        let response = self
+            .follow(
+                method.clone(),
+                url.clone(),
+                &origin,
+                Some(plan),
+                &headers,
+                &mut cookies,
+            )
+            .await?;
+        let Some(PublicShare {
+            page,
+            password: Some(password),
+        }) = &plan.share
+        else {
+            return Ok(response);
+        };
+        if response.status() != StatusCode::UNAUTHORIZED {
             return Ok(response);
         }
+        self.log_in(page, password, &origin, &mut cookies).await?;
+        self.follow(method, url, &origin, Some(plan), &headers, &mut cookies)
+            .await
+    }
+
+    /// The web login of a password protected share: the page gives a request
+    /// token, posting it with the password opens the session in `cookies`.
+    async fn log_in(
+        &self,
+        page: &str,
+        password: &str,
+        origin: &url::Origin,
+        cookies: &mut Cookies,
+    ) -> Result<(), FetchError> {
+        let url = url::Url::parse(page).map_err(|_| FetchError::Blocked)?;
+        let response = self
+            .follow(Method::GET, url, origin, None, &HeaderMap::new(), cookies)
+            .await?;
+        if response.status() != StatusCode::OK {
+            return Err(FetchError::Status(response.status().as_u16()));
+        }
+        // Another origin's page: the password stays here.
+        if response.url().origin() != *origin {
+            return Err(FetchError::Failed);
+        }
+        let html = read_limited(response, LOGIN_PAGE_MAX_BYTES)
+            .await
+            .map_err(not_a_video_limit)?;
+        let html = String::from_utf8_lossy(&html);
+        let (token, _) = html
+            .split_once("data-requesttoken=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .ok_or(FetchError::Failed)?;
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("requesttoken", token)
+            .append_pair("password", password)
+            .finish();
+        let action = url::Url::parse(&format!("{page}/authenticate/showShare"))
+            .map_err(|_| FetchError::Blocked)?;
+        let headers = HeaderMap::from_iter([(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        )]);
+        // Sent once and never followed: the password goes to this URL only.
+        let response = self
+            .send(
+                Method::POST,
+                &action,
+                origin,
+                None,
+                &headers,
+                cookies,
+                Some(form),
+            )
+            .await?;
+        match response.status() {
+            status if status.is_redirection() => {
+                let to = redirect_target(&action, &response)?;
+                if to.origin() != *origin {
+                    Err(FetchError::Failed)
+                } else if to.path() == action.path() {
+                    Err(FetchError::Unauthorized)
+                } else {
+                    Ok(())
+                }
+            }
+            // A wrong password shows the form again.
+            StatusCode::OK | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                Err(FetchError::Unauthorized)
+            }
+            status => Err(FetchError::Status(status.as_u16())),
+        }
+    }
+
+    /// Sends the request, following redirects by hand: every hop is checked.
+    async fn follow(
+        &self,
+        method: Method,
+        mut url: url::Url,
+        origin: &url::Origin,
+        plan: Option<&DownloadPlan>,
+        headers: &HeaderMap,
+        cookies: &mut Cookies,
+    ) -> Result<reqwest::Response, FetchError> {
+        for _ in 0..=MAX_REDIRECTS {
+            let response = self
+                .send(method.clone(), &url, origin, plan, headers, cookies, None)
+                .await?;
+            if !response.status().is_redirection() {
+                return Ok(response);
+            }
+            url = redirect_target(&url, &response)?;
+        }
         Err(FetchError::TooManyRedirects)
+    }
+
+    /// One request to a checked URL. The session's cookies and the plan's
+    /// credentials and headers go only to `origin`.
+    #[allow(clippy::too_many_arguments)]
+    async fn send(
+        &self,
+        method: Method,
+        url: &url::Url,
+        origin: &url::Origin,
+        plan: Option<&DownloadPlan>,
+        headers: &HeaderMap,
+        cookies: &mut Cookies,
+        body: Option<String>,
+    ) -> Result<reqwest::Response, FetchError> {
+        check_url(url, self.policy)?;
+        let own = url.origin() == *origin;
+        let mut request = self
+            .http
+            .request(method, url.clone())
+            .headers(headers.clone())
+            .header(USER_AGENT, "einrad-server");
+        if let (Some(plan), true) = (plan, own) {
+            if let Some(Credentials { username, password }) = &plan.credentials {
+                request = request.basic_auth(username, Some(password));
+            }
+            if plan.share.is_some() {
+                request = request.header("X-Requested-With", "XMLHttpRequest");
+            }
+        }
+        if own && !cookies.is_empty() {
+            let pairs: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
+            let mut value =
+                HeaderValue::from_str(&pairs.join("; ")).map_err(|_| FetchError::Failed)?;
+            value.set_sensitive(true);
+            request = request.header(COOKIE, value);
+        }
+        if let Some(body) = body {
+            request = request.body(body);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| FetchError::from(e.without_url()))?;
+        if own {
+            for header in response.headers().get_all(SET_COOKIE) {
+                let pair = header.to_str().ok().and_then(|h| h.split(';').next());
+                if let Some((name, value)) = pair.and_then(|p| p.split_once('=')) {
+                    cookies.insert(name.trim().into(), value.trim().into());
+                }
+            }
+        }
+        Ok(response)
     }
 
     async fn transfer(
@@ -560,7 +713,7 @@ impl Fetcher {
         max_video: u64,
         max_total: u64,
     ) -> Result<Fetched, FetchError> {
-        let mut response = self.follow(Method::GET, plan, HeaderMap::new()).await?;
+        let mut response = self.open(Method::GET, plan, HeaderMap::new()).await?;
         match response.status() {
             StatusCode::OK => {}
             StatusCode::UNAUTHORIZED => return Err(FetchError::Unauthorized),
@@ -613,6 +766,23 @@ impl Fetcher {
         file.flush().await.map_err(|_| FetchError::Failed)?;
         Ok(Fetched { size, content_type })
     }
+}
+
+/// A listing or page that is too long is no video that is too large.
+fn not_a_video_limit(error: FetchError) -> FetchError {
+    match error {
+        FetchError::TooLarge => FetchError::Failed,
+        e => e,
+    }
+}
+
+fn redirect_target(from: &url::Url, response: &reqwest::Response) -> Result<url::Url, FetchError> {
+    response
+        .headers()
+        .get(LOCATION)
+        .and_then(|l| l.to_str().ok())
+        .and_then(|l| from.join(l).ok())
+        .ok_or(FetchError::Failed)
 }
 
 /// The body of `response`, which is refused as soon as it is longer than
@@ -1056,13 +1226,20 @@ mod tests {
         })
     }
 
+    fn share(page: &str, password: &str) -> Option<PublicShare> {
+        Some(PublicShare {
+            page: page.into(),
+            password: Some(password.into()),
+        })
+    }
+
     #[test]
     fn plain_links_are_fetched_as_they_are_without_credentials() {
         let p = plan("https://example.org/v.mp4", Some("x")).unwrap();
         assert_eq!(p.url, "https://example.org/v.mp4");
         assert_eq!(p.credentials, None);
         assert!(!p.club_password);
-        assert!(!p.public_share);
+        assert_eq!(p.share, None);
         assert!(plan("ftp://example.org/v.mp4", None).is_err());
         assert!(plan("nope", None).is_err());
     }
@@ -1085,9 +1262,11 @@ mod tests {
             p.url,
             "https://share.example.org/nc/public.php/dav/files/abc"
         );
-        assert_eq!(p.credentials, creds("anonymous", "root-pw"));
+        assert_eq!(
+            p.share,
+            share("https://share.example.org/nc/s/abc", "root-pw")
+        );
         assert!(!p.club_password);
-        assert!(p.public_share);
     }
 
     #[test]
@@ -1117,8 +1296,10 @@ mod tests {
             p.url,
             "https://share.example.org/nc/public.php/dav/files/abc/Kuer/v%C3%AD.mp4"
         );
-        assert_eq!(p.credentials, creds("anonymous", "root-pw"));
-        assert!(p.public_share);
+        assert_eq!(
+            p.share,
+            share("https://share.example.org/nc/s/abc", "root-pw")
+        );
         let mapped = plan_download(
             "https://share.example.org/nc/public.php/dav/files/abc/Kuer/v%C3%AD.mp4",
             &[],
@@ -1153,10 +1334,10 @@ mod tests {
     fn an_unknown_share_gets_the_clubs_password_for_that_url_only() {
         let p = plan("https://other.example.org/index.php/s/xyz", Some("club-pw")).unwrap();
         assert_eq!(p.url, "https://other.example.org/public.php/dav/files/xyz");
-        assert_eq!(p.credentials, creds("anonymous", "club-pw"));
+        assert_eq!(p.share, share("https://other.example.org/s/xyz", "club-pw"));
         assert!(p.club_password);
         let none = plan("https://other.example.org/s/xyz", None).unwrap();
-        assert_eq!(none.credentials, None);
+        assert_eq!(none.share.unwrap().password, None);
         assert!(none.club_password);
     }
 
