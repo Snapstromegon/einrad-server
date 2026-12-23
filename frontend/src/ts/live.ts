@@ -188,45 +188,26 @@ const startFields = (start: TimeplanStart) =>
     ? { finalist: start, act: finalistAct(start) }
     : { act: start };
 
-/** The acts of all blocks, those placed in a final's slot by their slot. */
-const playedSlots = (timeplan: Timeplan) =>
-  timeplan.items.flatMap((item) =>
-    (blockOf(item)?.slots ?? []).flatMap((slot) => {
-      const act = slotAct(slot);
-      const key = "Finalist" in slot ? slot.Finalist.id : act?.id;
-      return act && key ? [{ key, act }] : [];
-    }),
-  );
-
-/**
- * The ids of the acts whose start in `before` is gone in `after`: a rerun or
- * "Zurück". Their song starts from the beginning, also if this view never saw
- * the act planned in between.
- */
-export const restartedActIds = (before: Timeplan, after: Timeplan) => {
-  const starts = new Map(
-    playedSlots(before).map(({ key, act }) => [key, act.started_at]),
-  );
-  return playedSlots(after)
-    .filter(({ key, act }) => {
-      const start = starts.get(key);
-      return start && start !== act.started_at;
-    })
-    .map(({ act }) => act.id);
-};
-
 /**
  * The ids of the acts running in `before` that have ended in `after`, also
  * those placed in a final's slot. Compared slot by slot: an act placed in a
  * final also has its (ended) heat.
  */
 export const endedActIds = (before: Timeplan, after: Timeplan) => {
+  const slots = (timeplan: Timeplan) =>
+    timeplan.items.flatMap((item) =>
+      (blockOf(item)?.slots ?? []).flatMap((slot) => {
+        const act = slotAct(slot);
+        const key = "Finalist" in slot ? slot.Finalist.id : act?.id;
+        return act && key ? [{ key, act }] : [];
+      }),
+    );
   const running = new Set(
-    playedSlots(before)
+    slots(before)
       .filter(({ act }) => act.status === "Started")
       .map(({ key }) => key),
   );
-  return playedSlots(after)
+  return slots(after)
     .filter(({ key, act }) => act.status === "Ended" && running.has(key))
     .map(({ act }) => act.id);
 };

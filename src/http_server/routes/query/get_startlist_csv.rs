@@ -83,7 +83,6 @@ pub async fn get_startlist_csv(
             .format(&TIME_FORMAT)
             .unwrap()
     };
-    let mut counter = 1;
     for entry in timeplan.items {
         match entry.timeplan_entry {
             TimeplanEntry::Acts {
@@ -113,12 +112,15 @@ pub async fn get_startlist_csv(
                             continue;
                         }
                         // The finalists aren't known yet: a comment, like a
-                        // break, and no start number.
+                        // break, with the slot's start number.
                         TimeplanSlot::Finalist(finalist) => {
                             csv.push_str(&format!(
-                                "# {} {}\n",
+                                "# {} {}{}\n",
                                 time(finalist.predicted_start),
-                                csv_field(&finalist.label)
+                                csv_field(&finalist.label),
+                                finalist
+                                    .start_number
+                                    .map_or_else(String::new, |n| format!(" (Startnummer {n})"))
                             ));
                             continue;
                         }
@@ -153,14 +155,15 @@ pub async fn get_startlist_csv(
                         "{};{};{};{};{};{};{};{}\n",
                         csv_field(&timeplan_act.category_description),
                         rider_count,
-                        counter,
+                        timeplan_act
+                            .start_number
+                            .map_or_else(String::new, |n| n.to_string()),
                         "Deutschland",
                         csv_field(&timeplan_act.name),
                         csv_field(&names),
                         csv_field(&clubs.join(" & ")),
                         time(timeplan_act.predicted_start)
                     ));
-                    counter += 1;
                 }
             }
             TimeplanEntry::Custom { label, .. } => {

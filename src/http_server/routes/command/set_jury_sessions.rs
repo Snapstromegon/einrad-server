@@ -30,7 +30,8 @@ pub struct SetJurySessionsBody {
 }
 
 /// Split a jury unit into Durchgänge (jury sessions) or merge them again,
-/// in one step. Jury lead.
+/// in one step. A merge that would seat a judge twice in a Double jury is
+/// refused (409). Jury lead.
 #[utoipa::path(
     post,
     tags=["command", "jury"],
@@ -41,6 +42,7 @@ pub struct SetJurySessionsBody {
         (status=400, content_type="application/json", body=ClientError),
         (status=403, content_type="application/json", body=ClientError),
         (status=404, content_type="application/json", body=ClientError),
+        (status=409, content_type="application/json", body=ClientError),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]

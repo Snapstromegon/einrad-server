@@ -3,7 +3,6 @@ import { describe, test } from "vite-plus/test";
 import {
   actPosition,
   endedActIds,
-  restartedActIds,
   liveState,
   phaseTimer,
   scheduleOffset,
@@ -253,24 +252,6 @@ describe("endedActIds", () => {
       ],
     };
     assert.deepEqual(endedActIds(before, after), ["a"]);
-  });
-});
-
-describe("restartedActIds", () => {
-  test("finds a start that was reset, also if it already runs again", () => {
-    const planned = { status: "Planned", started_at: null };
-    assert.deepEqual(restartedActIds(timeplan(), timeplan(planned)), ["a"]);
-    const again = { started_at: "2027-06-05T09:30:00Z" };
-    assert.deepEqual(restartedActIds(timeplan(), timeplan(again)), ["a"]);
-  });
-
-  test("ignores acts that keep their start or had none", () => {
-    const ended = { status: "Ended", ended_at: START };
-    assert.deepEqual(restartedActIds(timeplan(), timeplan(ended)), []);
-    assert.deepEqual(
-      restartedActIds(timeplan({ started_at: null }), timeplan()),
-      [],
-    );
   });
 });
 

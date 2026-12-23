@@ -58,7 +58,6 @@ import {
   phaseLabels,
   phaseTimer,
   phaseTones,
-  restartedActIds,
   scheduleOffset,
   type Timeplan,
   type TimeplanAct,
@@ -74,8 +73,6 @@ type Category = schemas.Category;
 type Playback = schemas.Playback;
 type TimeplanSlot = schemas.TimeplanSlot;
 type PhotosOverview = schemas.PhotosOverview;
-
-type RerunButton = HTMLButtonElement & { rerunSlot: TimeplanSlot };
 
 /** Lets a reload after a command release the buttons after this long. */
 const RELOAD_TIMEOUT_MS = 5000;
@@ -202,14 +199,6 @@ export default class CupViewAdminMusicControl extends LitElement {
         flex-direction: column;
         min-height: 0;
         border-right: 1px solid var(--color-border);
-      }
-
-      #next .past {
-        display: flex;
-        align-items: center;
-        gap: 0.375rem;
-        padding: 2px 6px;
-        border-bottom: 1px solid var(--color-border);
       }
 
       #next h2 {
@@ -425,10 +414,6 @@ export default class CupViewAdminMusicControl extends LitElement {
       .next-card .error-banner,
       .next-card .warn-banner {
         margin-bottom: 0;
-      }
-
-      .rerun-current {
-        align-self: flex-start;
       }
 
       .controls {
@@ -662,8 +647,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   /** The info board's photos (`[competition.photos]`). */
   @state() private photos?: PhotosOverview;
 
-  /** Whether the timeplan list shows the finished starts, to rerun one. */
-  @state() private showPast = false;
   @queryAll("audio") private audios!: NodeListOf<HTMLAudioElement>;
 
   private remote = new PlayerSocket<ToController, ControllerMessage>({
@@ -820,17 +803,12 @@ export default class CupViewAdminMusicControl extends LitElement {
   /**
    * Judging starts in silence: pauses this browser's song of an act that
    * just ended, whichever music control pressed "Weiter". The server stops
-   * a remote player. A start that was undone (rerun, "Zurück") rewinds.
+   * a remote player.
    */
   private stopEndedActs(before: Timeplan, after: Timeplan) {
     const ended = new Set(endedActIds(before, after));
-    const restarted = new Set(restartedActIds(before, after));
     for (const audio of this.audios) {
-      const act = audio.dataset.act ?? "";
-      if (restarted.has(act)) {
-        // Also clears a failed load.
-        audio.load();
-      } else if (ended.has(act)) {
+      if (ended.has(audio.dataset.act ?? "")) {
         audio.pause();
       }
     }
@@ -1253,20 +1231,9 @@ export default class CupViewAdminMusicControl extends LitElement {
       ${this.renderOverview()}
       <aside id="next">
         <h2>Zeitplan</h2>
-        <label class="past"
-          ><input
-            type="checkbox"
-            .checked=${this.showPast}
-            @change=${this.onShowPast}
-          />
-          Erledigte anzeigen</label
-        >
         <cup-timeplan
           is-admin
           dense
-          rerun-actions
-          ?include-past=${this.showPast}
-          @rerun=${this.onRerun}
           .timeplan=${this.timeplan}
           .acts=${this.acts ?? null}
           .checkIns=${this.checkIns ?? null}
@@ -1279,7 +1246,6 @@ export default class CupViewAdminMusicControl extends LitElement {
             ? html`${this.renderStatus(live)}
               <section class="current">
                 ${this.renderPlayback(live)} ${this.renderCurrent(live)}
-                ${this.renderRerunCurrent(live)}
               </section>
               ${this.renderNext(live)}`
             : html`<section class="current placeholder">
@@ -1498,62 +1464,6 @@ export default class CupViewAdminMusicControl extends LitElement {
           : nothing
       }
       ${this.renderPhotoPreview(live)}`;
-  }
-
-  /** "Wiederholen" for the start that runs or is judged. */
-  private renderRerunCurrent(live: Live) {
-    const slot: TimeplanSlot | undefined = live.finalist
-      ? { Finalist: live.finalist }
-      : live.act && { Act: live.act };
-    if (!slot || (live.phase !== "act" && live.phase !== "judging")) {
-      return nothing;
-    }
-    return html`<button
-      class="btn rerun-current"
-      ?disabled=${this.busy}
-      .rerunSlot=${slot}
-      @click=${this.onRerunCurrent}
-    >
-      <span class="material-icon" aria-hidden="true">replay</span>
-      Wiederholen
-    </button>`;
-  }
-
-  private onRerunCurrent(e: Event) {
-    void this.rerun((e.currentTarget as RerunButton).rerunSlot);
-  }
-
-  private onShowPast(e: Event) {
-    this.showPast = (e.currentTarget as HTMLInputElement).checked;
-  }
-
-  private onRerun(e: CustomEvent<TimeplanSlot>) {
-    void this.rerun(e.detail);
-  }
-
-  /** Lets an interrupted start run again, or takes that back. */
-  private async rerun(slot: TimeplanSlot) {
-    if (!("Act" in slot || "Finalist" in slot)) {
-      return;
-    }
-    const pending =
-      "Act" in slot ? slot.Act.rerun_pending : slot.Finalist.rerun_pending;
-    const body =
-      "Act" in slot
-        ? { Act: { act_id: slot.Act.id } }
-        : { Finalist: { final_slot_id: slot.Finalist.id } };
-    const question = pending
-      ? `Wiederholung zurücknehmen?\n\n${this.slotLabel(slot)}`
-      : `Wiederholen?\n\n${this.slotLabel(slot)} tritt noch einmal an.`;
-    if (!confirm(question)) {
-      return;
-    }
-    await this.runCommand(
-      async () =>
-        await unwrap(
-          pending ? client.cancelRerun({ body }) : client.rerunStart({ body }),
-        ),
-    );
   }
 
   /**

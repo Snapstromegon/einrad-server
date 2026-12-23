@@ -41,15 +41,12 @@
 //! ([`Timeplan::parts_of`]) and only it shows. An own earliest start keeps an
 //! empty block visible, as it still shifts what follows.
 //!
-//! A start that was interrupted can run again (*rerun*, ADR 0037): it goes
-//! back to planned, its first run is kept in `act_reruns`, and it comes right
-//! after the started slots of a block (see [`rerun_block`], [`insert_start`]).
-//!
 //! A start block is *empty* when it has no acts (or finalist slots) at the
 //! moment of reading. Empty blocks are skipped: they take no time, and
 //! "Weiter" never stops on them. A skipped block is marked as started and
 //! ended at the same time, so "ended and empty" means "skipped".
 
+use crate::competition::Competition;
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
 use std::collections::{HashMap, HashSet};
 
@@ -266,8 +263,6 @@ pub struct ActSlot {
     /// Whether it sits in its block's stored slots, rather than coming from
     /// the block's home category.
     pub stored: bool,
-    /// Waits to run again (see the module docs).
-    pub rerun_pending: bool,
 }
 
 /// A break in a start block, e.g. an extra warm-up.
@@ -298,8 +293,6 @@ pub struct FinalistSlot {
     pub ended_at: Option<OffsetDateTime>,
     /// When the placed act's music first started while the slot ran.
     pub music_started_at: Option<OffsetDateTime>,
-    /// Waits to run again (see the module docs).
-    pub rerun_pending: bool,
 }
 
 impl FinalistSlot {
@@ -358,82 +351,34 @@ impl Slot {
     pub fn is_ended(&self) -> bool {
         self.ended_at().is_some()
     }
+}
 
-    /// Whether both are the same act, break or finalist slot.
-    fn same(&self, other: &Slot) -> bool {
-        match (self, other) {
-            (Slot::Act(a), Slot::Act(b)) => a.id == b.id,
-            (Slot::Break(a), Slot::Break(b)) => a.id == b.id,
-            (Slot::Finalist(a), Slot::Finalist(b)) => a.id == b.id,
-            _ => false,
+/// What has a start number (ADR 0040): an act in its own run (its Vorlauf,
+/// or the final it starts in directly), or a reserved place of a final, by
+/// heat and number, as its `final_slots` row is replaced on every edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Start {
+    Act(ActId),
+    Finalist(HeatId, i64),
+}
+
+impl Slot {
+    /// `None` for breaks.
+    pub fn start(&self) -> Option<Start> {
+        match self {
+            Slot::Act(act) => Some(Start::Act(act.id)),
+            Slot::Finalist(finalist) => Some(Start::Finalist(finalist.heat_id, finalist.number)),
+            Slot::Break(_) => None,
         }
     }
 }
 
-/// The start a rerun is requested or taken back for.
-#[derive(Debug, Clone, Copy, Deserialize, utoipa::ToSchema)]
-pub enum RerunStart {
-    /// An act in a start block.
-    Act { act_id: ActId },
-    /// A finalist slot.
-    Finalist { final_slot_id: FinalSlotId },
-}
-
-impl RerunStart {
-    pub fn is(&self, slot: &Slot) -> bool {
-        match (self, slot) {
-            (Self::Act { act_id }, Slot::Act(act)) => act.id == *act_id,
-            (Self::Finalist { final_slot_id }, Slot::Finalist(f)) => f.id == *final_slot_id,
-            _ => false,
-        }
-    }
-}
-
-/// A timeplan entry, as far as placing a rerun cares.
-#[derive(Debug, Clone, Copy)]
-pub struct RerunCandidate {
-    pub acts: bool,
-    pub started: bool,
-    pub ended: bool,
-    pub empty: bool,
-}
-
-/// The index of the block a start of the block `own` runs again in: its own
-/// one while that runs, else the running start block. If nothing runs and
-/// none ran since, its own block opens again. Otherwise it is the next start
-/// block that shows. `None` if there is none.
-pub fn rerun_block(entries: &[RerunCandidate], own: usize) -> Option<usize> {
-    if !entries[own].ended {
-        return Some(own);
-    }
-    match entries.iter().position(|e| e.started && !e.ended) {
-        Some(running) if entries[running].acts => return Some(running),
-        // Ended and empty means skipped: it never ran.
-        None if entries.iter().rposition(|e| e.ended && !e.empty) == Some(own) => {
-            return Some(own);
-        }
-        _ => {}
-    }
+/// The planned starts in order; unsealed start numbers count them from 1.
+pub fn planned_starts(entries: &[Entry]) -> impl Iterator<Item = Start> {
     entries
         .iter()
-        .position(|e| e.acts && !e.started && !e.empty)
-}
-
-/// The order of a block with `start` in it, behind the slots that started
-/// before it: for a planned start that is behind all started ones, for a
-/// started one (a rerun taken back) where its start time puts it.
-pub fn insert_start<'a>(slots: &'a [Slot], start: &'a Slot) -> Vec<&'a Slot> {
-    let mut order: Vec<&Slot> = slots.iter().filter(|slot| !slot.same(start)).collect();
-    let index = order
-        .iter()
-        .position(|slot| match (slot.started_at(), start.started_at()) {
-            (None, _) => true,
-            (Some(other), Some(own)) => other > own,
-            (Some(_), None) => false,
-        })
-        .unwrap_or(order.len());
-    order.insert(index, start);
-    order
+        .flat_map(|entry| &entry.slots)
+        .filter_map(Slot::start)
 }
 
 /// A timeplan entry with its content and live state.
@@ -508,6 +453,9 @@ pub struct Timeplan {
     pub block_of_act: HashMap<ActId, i64>,
     /// The acts of skipped heats, with the final they start in directly.
     pub direct_acts: HashMap<ActId, FinalId>,
+    /// Event-wide: the stored ones once sealed, else 1.. over
+    /// [`planned_starts`], so unplanned starts have none.
+    pub start_numbers: HashMap<Start, i64>,
 }
 
 /// The home block of each category, from `(id, category, started)` of the
@@ -763,20 +711,6 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         )
     })
     .collect();
-    // The starts that were interrupted; while not started, they wait to run
-    // again.
-    let mut rerun_acts: HashSet<ActId> = HashSet::new();
-    let mut rerun_finalists: HashSet<FinalSlotId> = HashSet::new();
-    for row in sqlx::query!(
-        r#"SELECT act_id as "act_id: ActId", final_slot_id as "final_slot_id: FinalSlotId" FROM act_reruns"#
-    )
-    .fetch_all(&mut *db)
-    .await?
-    {
-        rerun_acts.extend(row.act_id);
-        rerun_finalists.extend(row.final_slot_id);
-    }
-
     let acts_in_order: Vec<ActSlot> = sqlx::query!(
         r#"
         SELECT
@@ -804,7 +738,6 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         ended_at: row.ended_at,
         music_started_at: row.music_started_at,
         stored: false,
-        rerun_pending: row.started_at.is_none() && rerun_acts.contains(&row.id),
     })
     .collect();
     let acts: HashMap<ActId, ActSlot> = acts_in_order
@@ -929,7 +862,6 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
                 started_at: row.started_at,
                 ended_at: row.ended_at,
                 music_started_at: row.music_started_at,
-                rerun_pending: row.started_at.is_none() && rerun_finalists.contains(&row.id),
             });
     }
 
@@ -1116,6 +1048,34 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         entry.warmup_seconds = warmup;
     }
 
+    let start_numbers = if Competition::start_numbers_sealed(&mut *db).await? {
+        sqlx::query!(
+            r#"
+            SELECT
+                number as "number!",
+                act_id as "act_id: ActId",
+                heat_id as "heat_id: HeatId",
+                finalist_number
+            FROM start_numbers
+            "#
+        )
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .filter_map(|row| {
+            let start = match (row.act_id, row.heat_id, row.finalist_number) {
+                (Some(act_id), _, _) => Start::Act(act_id),
+                (None, Some(heat_id), Some(number)) => Start::Finalist(heat_id, number),
+                // Its act or heat is gone; the number stays taken.
+                _ => return None,
+            };
+            Some((start, row.number))
+        })
+        .collect()
+    } else {
+        planned_starts(&entries).zip(1..).collect()
+    };
+
     let block_of_act = entries
         .iter()
         .flat_map(|entry| {
@@ -1133,6 +1093,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         acts,
         block_of_act,
         direct_acts,
+        start_numbers,
     };
     let merged = timeplan.merged_blocks();
     for entry in &mut timeplan.entries {
@@ -1367,81 +1328,6 @@ pub async fn mark_music_started(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A start block: `p`lanned, `r`unning, `e`nded or `s`kipped; `c` is a
-    /// custom entry that runs, `-` an ended one.
-    fn candidates(states: &str) -> Vec<RerunCandidate> {
-        states
-            .chars()
-            .map(|state| RerunCandidate {
-                acts: !matches!(state, 'c' | '-'),
-                started: state != 'p',
-                ended: matches!(state, 'e' | 's' | '-'),
-                empty: state == 's',
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_rerun_stays_in_its_running_block() {
-        assert_eq!(rerun_block(&candidates("rp"), 0), Some(0));
-    }
-
-    #[test]
-    fn a_rerun_reopens_its_block_if_nothing_ran_since() {
-        assert_eq!(rerun_block(&candidates("esp"), 0), Some(0));
-    }
-
-    #[test]
-    fn a_rerun_joins_the_running_or_next_block() {
-        assert_eq!(rerun_block(&candidates("erp"), 0), Some(1));
-        assert_eq!(rerun_block(&candidates("ecp"), 0), Some(2));
-        assert_eq!(rerun_block(&candidates("e-p"), 0), Some(2));
-        assert_eq!(rerun_block(&candidates("eep"), 0), Some(2));
-        assert_eq!(rerun_block(&candidates("ec"), 0), None);
-    }
-
-    fn pause(id: i64, minute: Option<i64>) -> Slot {
-        Slot::Break(BreakSlot {
-            id,
-            label: String::new(),
-            duration_seconds: 60,
-            started_at: minute.map(|m| OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(m)),
-            ended_at: None,
-        })
-    }
-
-    fn ids_with(slots: &[Slot], start: &Slot) -> Vec<i64> {
-        insert_start(slots, start)
-            .into_iter()
-            .map(|slot| match slot {
-                Slot::Break(pause) => pause.id,
-                _ => unreachable!(),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_rerun_comes_behind_the_started_slots() {
-        let slots = [
-            pause(1, None),
-            pause(2, Some(2)),
-            pause(3, Some(3)),
-            pause(4, None),
-        ];
-        assert_eq!(ids_with(&slots, &pause(1, None)), [2, 3, 1, 4]);
-    }
-
-    #[test]
-    fn a_rerun_taken_back_returns_to_its_time() {
-        let slots = [
-            pause(2, Some(2)),
-            pause(3, Some(3)),
-            pause(1, Some(1)),
-            pause(4, None),
-        ];
-        assert_eq!(ids_with(&slots, &pause(1, Some(1))), [1, 2, 3, 4]);
-    }
 
     const fn acts(einfahrzeit_seconds: i64, empty: bool) -> Block {
         Block::Acts {

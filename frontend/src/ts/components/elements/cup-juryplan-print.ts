@@ -132,6 +132,10 @@ export default class CupJuryplanPrint extends LitElement {
         .matrix .free {
           display: block;
         }
+        .matrix b + .judge,
+        .matrix b + .free {
+          display: inline;
+        }
         .matrix .club {
           font-size: 7pt;
           font-weight: 400;
@@ -167,11 +171,13 @@ export default class CupJuryplanPrint extends LitElement {
     }
   }
 
-  private renderCell(seat: PublicJuryPlanSeat) {
+  /** `numbered`: a double jury's seat numbers aren't the column numbers. */
+  private renderCell(seat: PublicJuryPlanSeat, numbered = false) {
+    const label = numbered ? html`<b>${seat.label} </b>` : nothing;
     if (!seat.judgeName) {
-      return html`<span class="free">frei</span>`;
+      return html`${label}<span class="free">frei</span>`;
     }
-    return html`<span class="judge">${seat.judgeName}</span>${
+    return html`${label}<span class="judge">${seat.judgeName}</span>${
       seat.clubName ? html`<span class="club">${seat.clubName}</span>` : nothing
     }`;
   }
@@ -236,6 +242,14 @@ export default class CupJuryplanPrint extends LitElement {
                                   : nothing
                               }
                               ${
+                                block.doubleJury
+                                  ? html`<span
+                                      >Doppeljury mit
+                                      ${block.doubleJury.join(", ")}</span
+                                    >`
+                                  : nothing
+                              }
+                              ${
                                 block.blockTitle
                                   ? html`<span class="club">${block.blockTitle}</span>`
                                   : nothing
@@ -247,7 +261,9 @@ export default class CupJuryplanPrint extends LitElement {
                       ${Array.from({ length: columns }, (_, i) => {
                         const cell = task.cells[i];
                         return cell?.kind === "seat"
-                          ? html`<td>${this.renderCell(cell.seat)}</td>`
+                          ? html`<td>
+                              ${this.renderCell(cell.seat, !!block.doubleJury)}
+                            </td>`
                           : html`<td class="none"></td>`;
                       })}
                       <td class="reserve">

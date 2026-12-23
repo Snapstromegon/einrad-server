@@ -131,6 +131,9 @@ export default class CupViewResetPassword extends LitElement {
           <button type="submit">
             <i class="material-icon">key</i> Passwort zurücksetzen
           </button>
+          <a href="/request_password_reset">
+            <i class="material-icon">mail</i> Neuen Link anfordern
+          </a>
         </div>
       </form>
     </cup-centered-icon-box>`;
