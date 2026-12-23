@@ -2061,11 +2061,8 @@ async fn nothing_is_cued_while_the_act_at_turn_has_no_music() {
     let admin = app.create_admin().await;
     let acts = acts_with_songs(&app, &admin, &["Anna", "Berta", "Clara"]).await;
     let (berta, clara) = (acts[1], acts[2]);
-    sqlx::query("UPDATE acts SET song_file = NULL WHERE id = ?")
-        .bind(berta)
-        .execute(&app.db)
-        .await
-        .unwrap();
+    let cleared = command(&app, &admin, "clear_act_song", json!({ "act_id": berta })).await;
+    assert_eq!(cleared.status, StatusCode::OK, "{:?}", cleared.body);
     let address = app.serve().await;
     let (mut controller, _) = controller(address, &admin).await;
     let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
@@ -2100,11 +2097,8 @@ async fn a_playing_song_is_unloaded_once_it_stops_on_an_act_without_music() {
     let admin = app.create_admin().await;
     let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
     let (anna, berta) = (acts[0], acts[1]);
-    sqlx::query("UPDATE acts SET song_file = NULL WHERE id = ?")
-        .bind(anna)
-        .execute(&app.db)
-        .await
-        .unwrap();
+    let cleared = command(&app, &admin, "clear_act_song", json!({ "act_id": anna })).await;
+    assert_eq!(cleared.status, StatusCode::OK, "{:?}", cleared.body);
     let address = app.serve().await;
     let (mut controller, _) = controller(address, &admin).await;
     let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
