@@ -14,3 +14,4 @@
 # Built on the host, maybe for another OS or CPU: the image builds its own.
 frontend/node_modules
 frontend/src/ts/gen
+frontend/kubb-lock.json
