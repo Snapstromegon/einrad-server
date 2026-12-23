@@ -135,6 +135,7 @@ const COMMANDS: &[&str] = &[
     "seat_judge",
     "set_assignment_absent",
     "set_jury_plan_published",
+    "set_start_numbers_sealed",
     "set_startlist_published",
     "substitute_reserve",
     "unassign_judge",

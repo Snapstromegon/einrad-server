@@ -1801,6 +1801,7 @@ mod tests {
             status: TimeplanItemStatus::Planned,
             id: ActId::new(),
             name: "Max Müller".into(),
+            start_number: None,
             final_id,
             category_id,
             category: String::new(),

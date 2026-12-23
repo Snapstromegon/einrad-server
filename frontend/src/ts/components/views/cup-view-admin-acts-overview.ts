@@ -1123,7 +1123,7 @@ export default class CupViewAdminActsOverview extends LitElement {
                     </button>
                   </td>
                   <td class="num">
-                    ${act.act_order ?? html`<span class="muted" title="Keine Startnummer">–</span>`}
+                    ${act.act_order ?? html`<span class="muted" title="Noch keine Reihenfolge">–</span>`}
                   </td>
                   ${this.renderActCells(act)}
                 </tr>`;

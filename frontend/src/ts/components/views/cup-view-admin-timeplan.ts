@@ -581,7 +581,8 @@ export default class CupViewAdminTimeplan extends LitElement {
           >
           ${allOpen ? "Alle zuklappen" : "Alle aufklappen"}
         </button>
-        ${this.renderPublication()}
+        <span class="row">${this.renderPublication()}</span>
+        <span class="row">${this.renderStartNumbers()}</span>
         <button
           class="btn primary small"
           title=${this.editing ? "Erst speichern oder abbrechen" : nothing}
@@ -2370,6 +2371,51 @@ export default class CupViewAdminTimeplan extends LitElement {
     } finally {
       this.busy = false;
     }
+  }
+
+  private renderStartNumbers() {
+    const sealed = this.systemStatus?.start_numbers_sealed ?? false;
+    const started = [...(this.current?.predictions.values() ?? [])].some(
+      (item) => blockStarts(item).some((start) => start.status !== "Planned"),
+    );
+    return html`<span class="chip ${sealed ? "ok" : started ? "warn" : ""}"
+        >${
+          sealed
+            ? "Startnummern festgeschrieben"
+            : started
+              ? "Es läuft schon: Startnummern nicht festgeschrieben!"
+              : "Startnummern vorläufig"
+        }</span
+      >
+      <button
+        class="btn small"
+        title=${
+          sealed
+            ? "Verwirft die gespeicherten Nummern: sie folgen wieder dem Zeitplan"
+            : "Speichert die Nummern: Änderungen am Zeitplan ändern sie nicht mehr"
+        }
+        ?disabled=${!this.systemStatus || this.busy}
+        @click=${this.onSealClick}
+      >
+        ${sealed ? "Festschreiben aufheben" : "Startnummern festschreiben"}
+      </button>`;
+  }
+
+  private async onSealClick() {
+    const sealed = !this.systemStatus?.start_numbers_sealed;
+    if (
+      !confirm(
+        sealed
+          ? "Startnummern festschreiben? Umplanen, Zurückziehen oder Löschen ändert danach keine Nummer mehr und hinterlässt Lücken; neue Starts bekommen die nächste Nummer."
+          : "Festschreiben aufheben? Die gespeicherten Nummern werden gelöscht und alle Starts nach dem Zeitplan neu ab 1 nummeriert. Schon ausgegebene Nummern stimmen dann nicht mehr.",
+      )
+    ) {
+      return;
+    }
+    await this.command("Startnummern ändern fehlgeschlagen", async () => {
+      await unwrap(client.setStartNumbersSealed({ body: { sealed } }));
+      window.dispatchEvent(new Event(SYSTEM_STATUS_CHANGED));
+    });
   }
 
   private async onDelete(e: Event) {
