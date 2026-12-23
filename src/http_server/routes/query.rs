@@ -52,6 +52,7 @@ mod list_sponsors;
 mod list_timeplan;
 mod list_users;
 mod list_video_applications;
+mod list_work_queues;
 pub(crate) mod predict_timeplan;
 mod startlist;
 mod whoami;
@@ -96,6 +97,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(whoami::whoami))
         .routes(routes!(get_system_status::get_system_status))
         .routes(routes!(get_system_settings::get_system_settings))
+        .routes(routes!(list_work_queues::list_work_queues))
         .routes(routes!(list_riders::list_riders))
         .routes(routes!(list_pair_requests::list_pair_requests))
         .routes(routes!(list_club_acts::list_club_acts))

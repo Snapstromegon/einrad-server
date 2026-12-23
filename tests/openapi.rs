@@ -186,6 +186,7 @@ const QUERIES: &[&str] = &[
     "list_pair_requests",
     "list_timeplan",
     "list_users",
+    "list_work_queues",
     "list_db_backups",
     "check_db_backup",
     "list_missing_songs",

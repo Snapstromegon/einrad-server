@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 use tracing::{info, warn};
 
 use crate::{
+    club_mails,
     config::Settings,
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
@@ -69,6 +70,7 @@ pub async fn build(
     // SMTP from the CLI, environment or file is written to the database, which
     // the mail extractors read (ADR 0028); without it the stored one stays.
     system_settings::apply_configured_smtp(&db, settings.smtp().as_ref()).await?;
+    club_mails::clear_interrupted(&db).await?;
     let db = ReloadableSqlite::new(db, settings.database_url);
     ensure_data_folders(&settings.data_path)?;
     tidy_song_files(&db, &settings.data_path).await?;

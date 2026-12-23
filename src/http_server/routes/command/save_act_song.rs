@@ -12,6 +12,7 @@ use axum::{
     http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use tokio::{fs::File, io::AsyncWriteExt};
 use tracing::{error, instrument};
 use utoipa::ToSchema;
@@ -221,13 +222,16 @@ async fn store_song(
                 .fetch_optional(&mut *transaction)
                 .await?
                 .ok_or(HttpError::NotFound)?;
+        let now = OffsetDateTime::now_utc();
         sqlx::query!(
             "UPDATE acts SET song_file = ?, song_file_name = ?, song_checked = FALSE, \
              use_original_song = FALSE, song_file_normalized = ?, \
-             normalization_status = 'pending', song_duration_ms = NULL WHERE id = ?",
+             normalization_status = 'pending', normalization_queued_at = ?, \
+             normalization_started_at = NULL, song_duration_ms = NULL WHERE id = ?",
             song_file,
             file_name,
             target,
+            now,
             act_id,
         )
         .execute(&mut *transaction)

@@ -13,6 +13,7 @@ use std::{
 
 use crate::{ids::ActId, song_files};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use tokio::{process::Command, sync::Semaphore};
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -95,9 +96,11 @@ pub async fn queue(
     let target = normalized_file_name(act_id);
     let updated = sqlx::query(
         "UPDATE acts SET song_file_normalized = ?, normalization_status = 'pending', \
+         normalization_queued_at = ?, normalization_started_at = NULL, \
          song_duration_ms = NULL WHERE id = ? AND song_file = ?",
     )
     .bind(&target)
+    .bind(OffsetDateTime::now_utc())
     .bind(act_id)
     .bind(&source)
     .execute(&pool)
@@ -135,6 +138,22 @@ pub fn start_job(
 ) {
     tokio::spawn(async move {
         let _permit = JOBS.acquire().await.expect("semaphore is never closed");
+        let current = replaces.as_deref().unwrap_or(&target);
+        let now = OffsetDateTime::now_utc();
+        let pool = db.get().await.clone();
+        if let Err(e) = sqlx::query!(
+            "UPDATE acts SET normalization_started_at = ? \
+             WHERE id = ? AND song_file_normalized = ? AND normalization_queued_at IS NOT NULL",
+            now,
+            act_id,
+            current,
+        )
+        .execute(&pool)
+        .await
+        {
+            error!("Couldn't save that the song of act {act_id} is being normalized: {e}");
+        }
+        drop(pool);
         let normalized_dir = song_files::normalized_dir(&data_path);
         let target_path = normalized_dir.join(&target);
         let started = std::time::Instant::now();
@@ -159,13 +178,26 @@ pub fn start_job(
         };
         if replaces.is_some() && result.is_err() {
             remove_file(&target_path).await;
+            let pool = db.get().await.clone();
+            if let Err(e) = sqlx::query!(
+                "UPDATE acts SET normalization_queued_at = NULL, normalization_started_at = NULL \
+                 WHERE id = ? AND song_file_normalized = ?",
+                act_id,
+                current,
+            )
+            .execute(&pool)
+            .await
+            {
+                error!("Couldn't save the normalization of act {act_id}: {e}");
+            }
             return;
         }
-        let current = replaces.as_deref().unwrap_or(&target);
         let pool = db.get().await.clone();
         let updated = sqlx::query!(
             r#"
-            UPDATE acts SET song_file_normalized = ?, normalization_status = ?, song_duration_ms = ?
+            UPDATE acts SET song_file_normalized = ?, normalization_status = ?,
+                normalization_queued_at = NULL, normalization_started_at = NULL,
+                song_duration_ms = ?
             WHERE id = ? AND song_file_normalized = ?
             "#,
             target,
@@ -217,6 +249,16 @@ pub async fn queue_replacement(
     });
     match playable {
         Some(copy) => {
+            // Queued twice, it keeps its first place in the list.
+            sqlx::query(
+                "UPDATE acts SET normalization_queued_at = COALESCE(normalization_queued_at, ?) \
+                 WHERE id = ? AND song_file_normalized = ?",
+            )
+            .bind(OffsetDateTime::now_utc())
+            .bind(act_id)
+            .bind(&copy)
+            .execute(&pool)
+            .await?;
             start_job(
                 db.clone(),
                 data_path.to_owned(),
@@ -271,6 +313,17 @@ pub async fn resume(db: &ReloadableSqlite, data_path: &Path) -> sqlx::Result<()>
     }
     for act in acts {
         queue(db, data_path, act.id, act.song_file).await?;
+    }
+    // Replacements of a copy that stays in use.
+    let replacements = sqlx::query_scalar::<_, ActId>(
+        "UPDATE acts SET normalization_queued_at = NULL, normalization_started_at = NULL \
+         WHERE normalization_queued_at IS NOT NULL AND normalization_status <> 'pending' \
+         RETURNING id",
+    )
+    .fetch_all(&pool)
+    .await?;
+    for act_id in replacements {
+        queue_replacement(db, data_path, act_id).await?;
     }
 
     Ok(())

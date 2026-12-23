@@ -854,6 +854,20 @@ pub async fn send(
 ) -> SentClubMail {
     for mail in &mut club_mail.mails {
         let to: Vec<&str> = mail.to.iter().map(String::as_str).collect();
+        let now = OffsetDateTime::now_utc();
+        if let Err(error) = sqlx::query!(
+            "UPDATE club_mail_messages SET sending_started_at = ? WHERE id = ?",
+            now,
+            mail.id,
+        )
+        .execute(&db)
+        .await
+        {
+            error!(
+                "Couldn't keep that club mail {} to {to:?} is being sent: {error}",
+                club_mail.id
+            );
+        }
         let result = mailer
             .send(&TextMail {
                 to: &to,
@@ -870,7 +884,7 @@ pub async fn send(
             }
         };
         if let Err(error) = sqlx::query!(
-            "UPDATE club_mail_messages SET status = ?, error = ? WHERE id = ?",
+            "UPDATE club_mail_messages SET status = ?, error = ?, sending_started_at = NULL WHERE id = ?",
             mail.status,
             mail.error,
             mail.id,
@@ -885,6 +899,17 @@ pub async fn send(
         }
     }
     club_mail
+}
+
+/// Marks no mail as being sent any more, at the start of the server: a stop
+/// ends the sending.
+pub async fn clear_interrupted(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE club_mail_messages SET sending_started_at = NULL WHERE sending_started_at IS NOT NULL"
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Every club mail sent, newest first.
