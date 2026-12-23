@@ -1,13 +1,15 @@
 //! How many ffmpeg jobs run at once. In a file of its own: the jobs of a
 //! process share the limit, so other tests would take part.
 
+#![cfg(unix)]
+
 mod common;
 
 use axum::http::StatusCode;
 use common::TestApp;
 use einrad_server::{normalize, reloadable_sqlite::ReloadableSqlite};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{os::unix::fs::PermissionsExt, time::Duration};
 
 /// Normalizes the songs of all acts and returns the most that ran at once.
 async fn most_at_once(app: &TestApp, db: &ReloadableSqlite) -> i64 {
@@ -37,25 +39,28 @@ async fn most_at_once(app: &TestApp, db: &ReloadableSqlite) -> i64 {
     panic!("the songs are never done");
 }
 
-#[tokio::test]
-async fn the_ffmpeg_limit_is_a_system_setting_with_a_default_of_one() {
+#[test]
+fn the_ffmpeg_limit_is_a_system_setting_with_a_default_of_one() {
+    // Stands in for ffmpeg, which may be missing: jobs that fail at once never
+    // overlap.
+    let slow = std::env::temp_dir().join(format!("slow-ffmpeg-{}", uuid::Uuid::now_v7()));
+    std::fs::write(&slow, "#!/bin/sh\nsleep 0.2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // SAFETY: the only test of this process, and no other thread runs yet.
+    unsafe { std::env::set_var("FFMPEG", &slow) };
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(the_limit_applies());
+    std::fs::remove_file(slow).unwrap();
+}
+
+async fn the_limit_applies() {
     let app = TestApp::new(common::in_memory_migrated().await).await;
     let admin = app.create_admin().await;
     let (club, club_id) = app.create_club_owner("Erika", "RV Bonn").await;
     let uploaded = app.data_path().join("songs/uploaded");
     std::fs::create_dir_all(&uploaded).unwrap();
-    // A second of silence as WAV, so every job takes a moment.
-    let samples = 8_000u32;
-    let mut wav = Vec::new();
-    wav.extend(b"RIFF");
-    wav.extend((36 + samples).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    wav.extend(8_000u32.to_le_bytes());
-    wav.extend(8_000u32.to_le_bytes());
-    wav.extend(b"\x01\0\x08\0data");
-    wav.extend(samples.to_le_bytes());
-    wav.extend(vec![128; samples as usize]);
-    std::fs::write(uploaded.join("a.mp3"), wav).unwrap();
+    std::fs::write(uploaded.join("a.mp3"), b"").unwrap();
     for name in ["Anna", "Berta", "Clara", "Dora", "Emma"] {
         app.add_single_act(&club, club_id, name).await;
     }
