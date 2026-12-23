@@ -60,7 +60,7 @@ async fn the_public_gets_nothing_of_an_unpublished_startlist() {
         statuses(&app, Some(&club)).await,
         [StatusCode::FORBIDDEN; 4]
     );
-    for role in ["treasurer", "check_in", "music_check"] {
+    for role in ["treasurer", "check_in"] {
         let cookie = cookie_with_roles(&app, role, &[role]).await;
         assert_eq!(
             statuses(&app, Some(&cookie)).await,
@@ -73,7 +73,13 @@ async fn the_public_gets_nothing_of_an_unpublished_startlist() {
 #[tokio::test]
 async fn the_organizer_team_sees_the_unpublished_startlist() {
     let app = unpublished_app().await;
-    for role in ["system_admin", "jury_lead", "music_control", "moderation"] {
+    for role in [
+        "system_admin",
+        "jury_lead",
+        "music_control",
+        "moderation",
+        "music_check",
+    ] {
         let cookie = cookie_with_roles(&app, role, &[role]).await;
         assert_eq!(
             statuses(&app, Some(&cookie)).await,
