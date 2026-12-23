@@ -23,6 +23,8 @@ import {
   participantName,
   slotAct,
   slotItem,
+  slotKey,
+  RERUN_LABEL,
   type TimeplanFinalist,
   INTERNAL_ENTRY_TITLE,
   isSongChecked,
@@ -36,20 +38,11 @@ type TimeplanItem = schemas.TimeplanItem;
 type TimeplanItemStatus = schemas.TimeplanItemStatus;
 type TimeplanAct = schemas.TimeplanAct;
 type TimeplanBreak = schemas.TimeplanBreak;
-type TimeplanSlot = schemas.TimeplanSlot;
 type TimeplanEntry = schemas.TimeplanEntry;
 type CustomEntry = Extract<TimeplanEntry, { Custom: unknown }>["Custom"];
 
 /** Upcoming acts with riders missing at check-in get red this early. */
 const CALL_IN_SECONDS = 30 * 60;
-
-/** Acts by id; breaks and finalists by theirs, prefixed so they can't clash. */
-const slotKey = (slot: TimeplanSlot) =>
-  "Act" in slot
-    ? slot.Act.id
-    : "Break" in slot
-      ? `break:${slot.Break.id}`
-      : `finalist:${slot.Finalist.id}`;
 
 /**
  * The (upcoming) timeplan: start blocks with their acts and breaks, and
@@ -395,7 +388,7 @@ export default class CupTimeplan extends LitElement {
   @property({ type: Boolean }) dense = false;
   /**
    * Slots left out, e.g. the ones a screen already shows in big: act ids,
-   * finalist slots as `finalist:<id>` (see `slotKey`).
+   * finalist slots and reruns by their `slotKey` (see utils).
    */
   @property({ attribute: false }) hiddenSlots: string[] = [];
 
@@ -491,11 +484,16 @@ export default class CupTimeplan extends LitElement {
     if (!blockStarts(block).length || !shown.length) {
       return nothing;
     }
-    // With the acts placed in a final's slots.
-    const shownActs = shown.flatMap((slot) => {
-      const act = slotAct(slot);
-      return act ? [act] : [];
-    });
+    // With the acts placed in a final's slots; each once, though a rerun
+    // performs again.
+    const shownActs = [
+      ...new Map(
+        shown.flatMap((slot) => {
+          const act = slotAct(slot);
+          return act ? [[act.id, act] as const] : [];
+        }),
+      ).values(),
+    ];
     const mixed = block.categories.length > 1;
     const slots = repeat(shown, slotKey, (slot) =>
       "Act" in slot
@@ -560,12 +558,12 @@ export default class CupTimeplan extends LitElement {
       return html`<div class=${classMap(classes)}>
         ${this.renderDenseTime(finalist.predicted_start, finalist.planned_start)}
         <span class="who" title=${finalist.final_description}
-          >${finalist.label}</span
+          >${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</span
         >
       </div>`;
     }
     return html`<section class=${classMap(classes)}>
-      <h4>${finalist.label}</h4>
+      <h4>${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</h4>
       <p class="time">
         ${niceTime(finalist.predicted_start)}${
           this.includeOriginalTime
@@ -595,7 +593,7 @@ export default class CupTimeplan extends LitElement {
             finalist
               ? [finalist.label, timeplanAct.name].filter(Boolean).join(" · ")
               : timeplanAct.name
-          }
+          }${timeplanAct.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing}
         </h4>
         ${
           mixed
@@ -785,7 +783,9 @@ export default class CupTimeplan extends LitElement {
             : nothing
       }
       <span class="who" title=${this.tooltip(timeplanAct, act)}
-        >${act ? this.renderDenseNames(act) : timeplanAct.name}</span
+        >${act ? this.renderDenseNames(act) : timeplanAct.name}${
+          timeplanAct.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing
+        }</span
       >
       ${
         this.isAdmin && act

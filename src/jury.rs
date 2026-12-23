@@ -1800,6 +1800,7 @@ mod tests {
         TimeplanSlot::Act(TimeplanAct {
             status: TimeplanItemStatus::Planned,
             id: ActId::new(),
+            rerun: None,
             name: "Max Müller".into(),
             start_number: None,
             final_id,

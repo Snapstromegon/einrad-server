@@ -656,6 +656,56 @@ async fn timeplan_steps_cue_the_songs_without_starting_them() {
     assert_eq!(state["active_player"], id);
 }
 
+/// The rerun right after its own first run: the song is stopped, which puts
+/// every player back to its start, and stays cued.
+#[tokio::test]
+async fn a_rerun_after_its_first_run_gets_its_song_from_the_start_again() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    tonpult
+        .wait_for("Anna's cue", |m| m == &cue(original_song(anna, "Anna")))
+        .await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    let block: i64 = sqlx::query_scalar("SELECT id FROM timeplan")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let response = app
+        .post(
+            "/api/command/schedule_rerun",
+            json!({ "timeplan_id": block, "start": { "Act": { "act_id": anna } } }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    tonpult.send(status("playing", 90.0)).await;
+    controller
+        .wait_state("state with Tonpult playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+
+    forward(&app, &admin).await;
+    tonpult
+        .wait_for("the stop", |m| m == &json!({ "type": "stop" }))
+        .await;
+    tonpult.send(status("ready", 0.0)).await;
+    forward(&app, &admin).await;
+    let state = controller
+        .wait_state("state with Anna cued", |s| {
+            s["cue"] == original_song(anna, "Anna")
+        })
+        .await;
+    assert_eq!(state["pending_cue"], Value::Null);
+}
+
 #[tokio::test]
 async fn ending_an_act_stops_its_music() {
     let db = common::in_memory_migrated().await;

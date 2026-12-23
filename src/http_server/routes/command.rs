@@ -69,6 +69,7 @@ mod register;
 mod reload_db;
 mod remove_break_image;
 mod remove_competition_logo;
+mod remove_rerun;
 mod remove_sponsor;
 mod rename_club;
 mod rename_club_group;
@@ -94,6 +95,7 @@ mod save_federation_representative_group;
 mod save_nextcloud_profile;
 mod save_video_application;
 mod save_video_share_root;
+mod schedule_rerun;
 mod seat_judge;
 mod send_club_mail;
 mod set_act_format;
@@ -222,6 +224,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(move_timeplan_up::move_timeplan_up))
         .routes(routes!(move_timeplan_down::move_timeplan_down))
         .routes(routes!(set_block_order::set_block_order))
+        .routes(routes!(schedule_rerun::schedule_rerun))
+        .routes(routes!(remove_rerun::remove_rerun))
         .routes(routes!(combine_blocks::combine_blocks))
         .routes(routes!(set_block_warmup::set_block_warmup))
         .routes(routes!(reset_block_order::reset_block_order))

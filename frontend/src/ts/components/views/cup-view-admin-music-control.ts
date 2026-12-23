@@ -43,6 +43,8 @@ import {
   lastEndedSlot,
   nextTimeplanEntry,
   songProblem,
+  RERUN_LABEL,
+  runKey,
   slotAct,
   slotItem,
   songFile,
@@ -1416,7 +1418,8 @@ export default class CupViewAdminMusicControl extends LitElement {
       ${
         file && !this.remotePlayer
           ? keyed(
-              `${file}|${act.song_file_name ?? ""}`,
+              // A rerun gets a fresh player, at the song's start.
+              `${file}|${act.song_file_name ?? ""}|${live.act.rerun ?? ""}`,
               html`<cup-waveform .limit=${this.actDuration(act.id)}
               ><audio
                 controls
@@ -1451,6 +1454,7 @@ export default class CupViewAdminMusicControl extends LitElement {
           : nothing
       }
       ${act.name ? html`<h2 class="act-title">${act.name}</h2>` : nothing}
+      ${live.act.rerun ? html`<div class="muted">${RERUN_LABEL}</div>` : nothing}
       ${
         live.finalist
           ? html`<div class="muted">
@@ -1472,7 +1476,7 @@ export default class CupViewAdminMusicControl extends LitElement {
    */
   private renderFinalist(live: Live, finalist: TimeplanFinalist) {
     return html`<div class="placeholder">
-        <div class="big">${finalist.label}</div>
+        <div class="big">${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</div>
         <span>${finalist.final_description}</span>
         ${
           live.phase === "judging"
@@ -1498,7 +1502,7 @@ export default class CupViewAdminMusicControl extends LitElement {
           ${formatTime(finalist.predicted_start)}</span
         >
       </header>
-      <div>${finalist.label}</div>
+      <div>${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</div>
     </section>`;
   }
 
@@ -1611,9 +1615,10 @@ export default class CupViewAdminMusicControl extends LitElement {
           item === next.item
             ? block.slots.slice(
                 0,
-                block.slots.findIndex(
-                  (slot) => slotAct(slot)?.id === next.act.id,
-                ),
+                block.slots.findIndex((slot) => {
+                  const act = slotAct(slot);
+                  return !!act && runKey(act) === runKey(next.act);
+                }),
               )
             : block.slots;
         return slots.flatMap((slot) =>
@@ -1641,7 +1646,7 @@ export default class CupViewAdminMusicControl extends LitElement {
               : showCategory
                 ? html`${next.act.category_description} · `
                 : nothing
-          }ca. ${formatTime(next.act.predicted_start)}</span
+          }${next.act.rerun ? `${RERUN_LABEL} · ` : nothing}ca. ${formatTime(next.act.predicted_start)}</span
         >
         ${
           betweenLabels
@@ -2182,7 +2187,9 @@ export default class CupViewAdminMusicControl extends LitElement {
   /** Who performs an act: the group name or the riders' names. */
   private actLabel(timeplanAct: TimeplanAct) {
     const act = this.actsById.get(timeplanAct.id);
-    return (act && actParticipantsLabel(act)) || timeplanAct.name || "Kür";
+    const label =
+      (act && actParticipantsLabel(act)) || timeplanAct.name || "Kür";
+    return timeplanAct.rerun ? `${label} (${RERUN_LABEL})` : label;
   }
 
   /**

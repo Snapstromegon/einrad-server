@@ -34,6 +34,7 @@ import {
   participantName,
   sponsorImage,
   startCategory,
+  RERUN_LABEL,
   startActId,
   startName,
   TimeplanStatus,
@@ -599,7 +600,7 @@ export default class CupViewInfoBoard extends LitElement {
         return html`<div class="act">
           ${currentAct && startName(currentAct) ? html`<h1>${startName(currentAct)}</h1>` : nothing}
           ${this.renderPerformers(startActId(currentAct))}
-          <h3>${currentAct && startCategory(currentAct)}</h3>
+          <h3>${currentAct && startCategory(currentAct)}${currentAct?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
         </div>`;
       case TimeplanStatus.Judging:
         return html`<div class="judging">
@@ -610,7 +611,7 @@ export default class CupViewInfoBoard extends LitElement {
             <h3>Das war...</h3>
             ${lastAct && startName(lastAct) ? html`<h1>${startName(lastAct)}</h1>` : nothing}
             ${this.renderPerformers(startActId(lastAct))}
-            <h3>${lastAct && startCategory(lastAct)}</h3>
+            <h3>${lastAct && startCategory(lastAct)}${lastAct?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
             <cup-clock></cup-clock>
           </section>
         </div>`;
