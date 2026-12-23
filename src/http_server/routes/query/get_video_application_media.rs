@@ -16,7 +16,7 @@ use utoipa::IntoParams;
 use crate::{
     groups::ensure_act_access,
     http_server::{
-        ClientError, HttpError, HttpServerOptions, extractor::auth::Auth,
+        ClientError, HttpError, HttpServerOptions, extractor::display::InfoBoardViewer,
         routes::query::get_song::SongBytes,
     },
     ids::ActId,
@@ -31,8 +31,8 @@ pub struct GetVideoApplicationMediaQuery {
 }
 
 /// The downloaded video of an act's application, for a `<video>` element.
-/// For users who control the music or manage the competition, and for a club
-/// with access to the act (ADR 0035). Supports range requests (seeking). Only
+/// For users who control the music or manage the competition, for a club with
+/// access to the act and for paired info boards (ADR 0035). Supports range requests (seeking). Only
 /// `video/*` copies are kept and served; the bytes come from a club, so they
 /// go out with `nosniff` and a sandbox policy without scripts. The sandbox
 /// keeps the origin, so the browser's own player in a new tab can fetch the
@@ -55,12 +55,15 @@ pub struct GetVideoApplicationMediaQuery {
 pub async fn get_video_application_media(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
-    auth: Auth,
+    viewer: InfoBoardViewer,
     Query(query): Query<GetVideoApplicationMediaQuery>,
     request: Request,
 ) -> Result<Response, HttpError> {
     let db = db.get().await.clone();
-    if !auth.can(Permission::ControlMusic) && !auth.can(Permission::ManageCompetition) {
+    if let InfoBoardViewer::User(auth) = viewer
+        && !auth.can(Permission::ControlMusic)
+        && !auth.can(Permission::ManageCompetition)
+    {
         ensure_act_access(&mut *db.acquire().await?, &auth, query.act_id).await?;
     }
     let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(

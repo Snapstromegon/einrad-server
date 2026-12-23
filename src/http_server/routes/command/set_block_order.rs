@@ -25,6 +25,8 @@ pub enum BlockSlotInput {
     /// A finalist slot of a planned final, by heat and number ("2. Finalist
     /// (E EM 1)"), from this block or any other (if it hasn't started).
     Finalist { heat_id: HeatId, number: i64 },
+    /// A planned rerun, from this block or any other. `id` is its slot's.
+    Rerun { id: i64 },
     /// A break. With `id`: an existing break of this block, whose label and
     /// duration change, also while it runs. Without: a new break.
     Break {
@@ -52,7 +54,8 @@ fn invalid(message: &str) -> HttpError {
 /// Starts from other blocks leave them. Starts of this block that the list
 /// leaves out go back to their home block, to its end: the first block of
 /// their category, or their final's block for finalist slots and for acts
-/// whose Vorlauf is skipped. Breaks it leaves out are deleted. Only slots that
+/// whose Vorlauf is skipped. Breaks it leaves out are deleted; the block's
+/// reruns can't be left out (see `remove_rerun`). Only slots that
 /// haven't started can be moved, also in the running block. Ended blocks can't
 /// be changed.
 #[utoipa::path(
@@ -102,6 +105,7 @@ pub async fn set_block_order(
                 (Slot::Finalist(finalist), BlockSlotInput::Finalist { heat_id, number }) => {
                     finalist.heat_id == *heat_id && finalist.number == *number
                 }
+                (Slot::Rerun { id, .. }, BlockSlotInput::Rerun { id: input }) => id == input,
                 _ => false,
             });
     if !kept {
@@ -115,16 +119,19 @@ pub async fn set_block_order(
         .iter()
         .filter_map(|slot| match slot {
             Slot::Break(pause) => Some(pause.id),
-            Slot::Act(_) | Slot::Finalist(_) => None,
+            Slot::Act(_) | Slot::Finalist(_) | Slot::Rerun { .. } => None,
         })
         .collect();
+    let mut reruns = HashSet::new();
     let mut acts = HashSet::new();
     // The started breaks can't come again later.
     let mut breaks: HashSet<i64> = body.slots[..started]
         .iter()
         .filter_map(|input| match input {
             BlockSlotInput::Break { id, .. } => *id,
-            BlockSlotInput::Act { .. } | BlockSlotInput::Finalist { .. } => None,
+            BlockSlotInput::Act { .. }
+            | BlockSlotInput::Finalist { .. }
+            | BlockSlotInput::Rerun { .. } => None,
         })
         .collect();
     let mut finalists = HashSet::new();
@@ -178,6 +185,16 @@ pub async fn set_block_order(
                     )));
                 }
             }
+            BlockSlotInput::Rerun { id } => {
+                let planned = timeplan
+                    .entries
+                    .iter()
+                    .flat_map(|e| &e.slots)
+                    .any(|slot| slot.run().1 == Some(*id) && !slot.is_started());
+                if !planned || !reruns.insert(*id) {
+                    return Err(invalid("Unbekannte Wiederholung."));
+                }
+            }
             BlockSlotInput::Break { id: Some(id), .. } => {
                 if !own_breaks.contains(id) || !breaks.insert(*id) {
                     return Err(invalid("Unbekannte Pause."));
@@ -206,8 +223,16 @@ pub async fn set_block_order(
     let left_out = block.slots.iter().filter(|slot| match slot {
         Slot::Act(act) => !acts.contains(&act.id),
         Slot::Finalist(f) => !finalists.contains(&(&f.heat_id, f.number)),
-        Slot::Break(_) => false,
+        Slot::Break(_) | Slot::Rerun { .. } => false,
     });
+    if block.slots[started..]
+        .iter()
+        .any(|slot| slot.run().1.is_some_and(|id| !reruns.contains(&id)))
+    {
+        return Err(invalid(
+            "Eine Wiederholung fehlt in der Reihenfolge. Bitte die Seite neu laden.",
+        ));
+    }
     timeplan
         .check_way_home(left_out, None)
         .map_err(HttpError::ErrorMessages)?;
@@ -234,7 +259,7 @@ pub async fn set_block_order(
         match slot {
             Slot::Act(act) => {
                 sqlx::query!(
-                    "DELETE FROM timeplan_slots WHERE timeplan_id = ? AND act_id = ?",
+                    "DELETE FROM timeplan_slots WHERE timeplan_id = ? AND act_id = ? AND NOT rerun",
                     block.id,
                     act.id
                 )
@@ -243,7 +268,7 @@ pub async fn set_block_order(
             }
             Slot::Finalist(finalist) => {
                 sqlx::query!(
-                    "DELETE FROM timeplan_slots WHERE timeplan_id = ? AND heat_id = ? AND number = ?",
+                    "DELETE FROM timeplan_slots WHERE timeplan_id = ? AND heat_id = ? AND number = ? AND NOT rerun",
                     block.id,
                     finalist.heat_id,
                     finalist.number
@@ -251,7 +276,7 @@ pub async fn set_block_order(
                 .execute(&mut *tx)
                 .await?;
             }
-            Slot::Break(_) => {}
+            Slot::Break(_) | Slot::Rerun { .. } => {}
         }
     }
     for (position, input) in body.slots.iter().enumerate() {
@@ -259,9 +284,12 @@ pub async fn set_block_order(
         match input {
             BlockSlotInput::Act { act_id } => {
                 // From any other block.
-                sqlx::query!("DELETE FROM timeplan_slots WHERE act_id = ?", act_id)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query!(
+                    "DELETE FROM timeplan_slots WHERE act_id = ? AND NOT rerun",
+                    act_id
+                )
+                .execute(&mut *tx)
+                .await?;
                 let in_final = timeplan.direct_acts.contains_key(act_id);
                 sqlx::query!(
                     "INSERT INTO timeplan_slots (timeplan_id, position, act_id, in_final) VALUES (?, ?, ?, ?)",
@@ -276,7 +304,7 @@ pub async fn set_block_order(
             BlockSlotInput::Finalist { heat_id, number } => {
                 // From any other block.
                 sqlx::query!(
-                    "DELETE FROM timeplan_slots WHERE heat_id = ? AND number = ?",
+                    "DELETE FROM timeplan_slots WHERE heat_id = ? AND number = ? AND NOT rerun",
                     heat_id,
                     number
                 )
@@ -288,6 +316,16 @@ pub async fn set_block_order(
                     position,
                     heat_id,
                     number
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            BlockSlotInput::Rerun { id } => {
+                sqlx::query!(
+                    "UPDATE timeplan_slots SET timeplan_id = ?, position = ? WHERE id = ?",
+                    block.id,
+                    position,
+                    id
                 )
                 .execute(&mut *tx)
                 .await?;

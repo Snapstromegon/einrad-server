@@ -37,6 +37,10 @@ pub struct SystemSettingsView {
     pub video_max_size_gib_default: i64,
     /// The limit of all downloaded videos together in GiB; `None` is no cap.
     pub video_storage_cap_gib: Option<i64>,
+    /// How many ffmpeg jobs run at once; `None` while the default is in use.
+    pub ffmpeg_max_jobs: Option<i64>,
+    /// The built-in default of how many ffmpeg jobs run at once.
+    pub ffmpeg_max_jobs_default: i64,
     /// How many downloaded copies are stored now, and their bytes.
     pub stored_videos: i64,
     pub stored_video_bytes: i64,
@@ -82,6 +86,8 @@ pub async fn get_system_settings(
         video_max_size_gib: settings.video_max_size_gib,
         video_max_size_gib_default: system_settings::DEFAULT_VIDEO_MAX_SIZE_GIB,
         video_storage_cap_gib: settings.video_storage_cap_gib,
+        ffmpeg_max_jobs: settings.ffmpeg_max_jobs,
+        ffmpeg_max_jobs_default: system_settings::DEFAULT_FFMPEG_MAX_JOBS,
         stored_videos,
         stored_video_bytes,
         nextcloud_profiles,

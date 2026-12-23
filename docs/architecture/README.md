@@ -2,7 +2,7 @@
 
 This folder states the target architecture of the server and records where the code drifts from it, so the drift can be worked off piece by piece.
 
-Audit: 2026-11-23, against `main` at `5694f32`.
+Audit: 2026-11-23, against `main` at `5694f32`. The table below was re-counted on 2026-12-22 at `b7e2920`; the numbers inside the other files are from the first audit.
 
 ## Target, in one paragraph
 
@@ -26,14 +26,14 @@ The HTTP API is **CQRS-shaped**: every API call is either a **command** (`POST /
 
 | Rule | Conforms | Deviates |
 |---|---|---|
-| Commands are `POST` under `/api/command` | 97 / 97 | — |
-| Queries are `GET` under `/api/query` | 43 / 43 | — |
-| Queries don't write | 43 / 43 (no `INSERT`/`UPDATE`/`DELETE`) | — |
-| Commands don't return read models | 91 / 97 | 2 previews are queries; 4 return read data (see 01) |
-| Non-WS, non-static API outside `/api/{command,query}` | — | `/api/setup/*`; files from state: `/api/competition/{logo,break-image,colors.css,sponsors/{id}/image}`, `/api/photos/*`, `/api/db-backups/{file}` (songs moved in #433) |
-| Validation errors get a 4xx | — | `HttpError::ErrorMessages` answers **500** (45 commands) |
-| Writes with >1 statement run in one transaction | 61 commands use `begin_write` | 7 multi-statement commands don't |
-| Handler holds its own logic (#419) | 79 / 140 route files run their own SQL | 15+ helper modules with SQL (groups, jury, jury_sessions, heats, timeplan, …) |
+| Commands are `POST` under `/api/command` | 132 / 132 | — |
+| Queries are `GET` under `/api/query` | 55 / 55 | — |
+| Queries don't write | 55 / 55 (no `INSERT`/`UPDATE`/`DELETE`) | — |
+| Commands don't return read models | — | 2 previews are queries; 4 return read data (see 01; commands added since the first audit not checked) |
+| Non-WS, non-static API outside `/api/{command,query}` | — | `/api/setup/*`; files from state: `/api/competition/{logo,break-image,colors.css,sponsors/{id}/image}`, `/api/photos/*`, `/api/db-backups/{file}`, `/api/video-form/uploaded` (songs moved in #433) |
+| Validation errors get a 4xx | — | `HttpError::ErrorMessages` answers **500** (47 commands, 2 queries) |
+| Writes with >1 statement run in one transaction | 79 commands use `begin_write` | 6 commands write dependent rows without it (listed in [02](02-handler-anatomy.md)) |
+| Handler holds its own logic (#419) | 118 / 187 route handlers run their own SQL | 15+ helper modules with SQL (groups, jury, jury_sessions, heats, timeplan, …) |
 
 The CQRS split itself is in good shape. Most of the inconsistency is *inside* the split: error mapping, auth checks, where logic lives, and naming.
 

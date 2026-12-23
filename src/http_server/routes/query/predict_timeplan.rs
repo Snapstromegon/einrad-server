@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::act_format::ActFormat;
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
 use axum::{Extension, Json, extract::Query};
 use tracing::instrument;
@@ -11,7 +12,7 @@ use crate::{
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    timeplan::{self, Audience, EntryKind, Slot},
+    timeplan::{self, Audience, EntryKind, HallVideo, Slot, Start},
 };
 
 /// Who judges an act: each heat has one jury, a final's finalists share the
@@ -95,7 +96,11 @@ impl BlockClock {
 pub struct TimeplanAct {
     pub status: TimeplanItemStatus,
     pub id: ActId,
+    /// The rerun's slot id if this is a rerun (Wiederholung) of the act.
+    pub rerun: Option<i64>,
     pub name: String,
+    /// Event-wide; `null` only if it isn't planned (ADR 0040).
+    pub start_number: Option<i64>,
     /// The final it starts in directly, as its heat's Vorlauf is skipped.
     pub final_id: Option<FinalId>,
     /// The act's own category; in a mixed block it differs from the block's.
@@ -115,6 +120,8 @@ pub struct TimeplanAct {
     /// from here.
     #[serde(with = "time::serde::iso8601::option")]
     pub music_started_at: Option<time::OffsetDateTime>,
+    pub act_format: ActFormat,
+    pub hall_video: HallVideo,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: time::OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
@@ -154,6 +161,10 @@ pub struct TimeplanBreak {
 pub struct TimeplanFinalist {
     pub status: TimeplanItemStatus,
     pub id: FinalSlotId,
+    /// The rerun's slot id if this is a rerun (Wiederholung) of the slot.
+    pub rerun: Option<i64>,
+    /// The slot's own event-wide number, not the placed act's.
+    pub start_number: Option<i64>,
     /// "3. Finalist (E EM 1)".
     pub label: String,
     pub final_id: FinalId,
@@ -199,6 +210,8 @@ pub struct TimeplanFinalistAct {
     /// The category's age limits, for showing an age group (`U11`, `15+`).
     pub min_age: Option<f64>,
     pub under_age: Option<f64>,
+    pub act_format: ActFormat,
+    pub hall_video: HallVideo,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -268,16 +281,20 @@ impl TimeplanEntry {
         }
     }
 
-    /// The acts whose songs play in a start block, in order: its acts and
-    /// the acts placed in its finalist slots, each with its slot's status.
-    pub fn songs(&self) -> impl Iterator<Item = (ActId, &TimeplanItemStatus)> {
+    /// The acts that play in a start block, in order: its acts and the acts
+    /// placed in its finalist slots, each with its format and its slot's
+    /// status.
+    pub fn acts(&self) -> impl Iterator<Item = (ActId, ActFormat, &TimeplanItemStatus)> {
         let slots = match self {
             TimeplanEntry::Acts { slots, .. } => slots.as_slice(),
             TimeplanEntry::Custom { .. } => &[],
         };
         slots.iter().filter_map(|slot| match slot {
-            TimeplanSlot::Act(act) => Some((act.id, &act.status)),
-            TimeplanSlot::Finalist(finalist) => Some((finalist.act.as_ref()?.id, &finalist.status)),
+            TimeplanSlot::Act(act) => Some((act.id, act.act_format, &act.status)),
+            TimeplanSlot::Finalist(finalist) => {
+                let act = finalist.act.as_ref()?;
+                Some((act.id, act.act_format, &finalist.status))
+            }
             TimeplanSlot::Break(_) => None,
         })
     }
@@ -493,13 +510,15 @@ pub fn predict_from(
                         continue;
                     }
 
-                    let direct_final = slot
+                    // A rerun runs like its start; only its progress is its own.
+                    let (run, rerun) = slot.run();
+                    let direct_final = run
                         .act()
                         .and_then(|act| loaded.direct_acts.get(&act.id).copied());
-                    let jury = match slot {
+                    let jury = match run {
                         Slot::Act(act) => Some(act_jury(&loaded.categories, act, direct_final)),
                         Slot::Finalist(finalist) => Some(JuryKey::Final(finalist.final_id)),
-                        Slot::Break(_) => None,
+                        Slot::Break(_) | Slot::Rerun { .. } => None,
                     };
                     let planned_start = planned.free_for(jury);
                     let predicted_start = slot
@@ -511,7 +530,7 @@ pub fn predict_from(
                         next_offset = Some((predicted_start - planned_start).whole_seconds());
                     }
 
-                    match slot {
+                    match run {
                         Slot::Act(act) => {
                             let category = loaded.categories.get(&act.category_id);
                             let act_duration = time::Duration::seconds(
@@ -526,7 +545,12 @@ pub fn predict_from(
                             slots.push(TimeplanSlot::Act(TimeplanAct {
                                 status: TimeplanItemStatus::of(act.started_at, act.ended_at)?,
                                 id: act.id,
+                                rerun,
                                 name: act.name.clone(),
+                                start_number: loaded
+                                    .start_numbers
+                                    .get(&Start::Act(act.id))
+                                    .copied(),
                                 final_id: direct_final,
                                 category_id: act.category_id,
                                 category: act.category.clone(),
@@ -541,6 +565,8 @@ pub fn predict_from(
                                 started_at: act.started_at,
                                 ended_at: act.ended_at,
                                 music_started_at: act.music_started_at,
+                                act_format: act.act_format,
+                                hall_video: act.hall_video,
                                 predicted_start,
                                 predicted_end: act
                                     .ended_at
@@ -584,6 +610,11 @@ pub fn predict_from(
                                     finalist.ended_at,
                                 )?,
                                 id: finalist.id,
+                                rerun,
+                                start_number: loaded
+                                    .start_numbers
+                                    .get(&Start::Finalist(finalist.heat_id, finalist.number))
+                                    .copied(),
                                 label: finalist.label(),
                                 final_id: finalist.final_id,
                                 final_name: finalist.final_name.clone(),
@@ -614,6 +645,8 @@ pub fn predict_from(
                                         .categories
                                         .get(&act.category_id)
                                         .and_then(|c| c.under_age),
+                                    act_format: act.act_format,
+                                    hall_video: act.hall_video,
                                 }),
                                 act_duration_seconds: act_duration.whole_seconds(),
                                 judge_duration_seconds: judge_duration.whole_seconds(),
@@ -631,6 +664,7 @@ pub fn predict_from(
                             planned.ride(jury, planned_start, act_duration, judge_duration);
                             predicted.ride(jury, predicted_start, act_duration, judge_duration);
                         }
+                        Slot::Rerun { .. } => unreachable!("a rerun runs an act or a finalist"),
                     }
                 }
 
@@ -700,7 +734,7 @@ pub fn predict_from(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeplan::{ActSlot, BreakSlot, CategoryInfo, Entry, FinalistSlot};
+    use crate::timeplan::{ActSlot, BreakSlot, CategoryInfo, Entry, FinalistSlot, planned_starts};
     use time::macros::datetime;
     use time::{Duration, OffsetDateTime};
 
@@ -732,6 +766,8 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
+            act_format: ActFormat::Live,
+            hall_video: HallVideo::Missing,
             stored: true,
         })
     }
@@ -769,6 +805,25 @@ mod tests {
             started_at: None,
             ended_at: None,
         })
+    }
+
+    #[test]
+    fn planned_starts_are_the_acts_and_finalists_in_order_without_breaks() {
+        let category_id = CategoryId::new();
+        let entries = vec![
+            block(
+                1,
+                None,
+                vec![act(category_id), pause(5), finalist(FinalId::new())],
+            ),
+            block(2, None, vec![act(category_id)]),
+        ];
+        let expected: Vec<Start> = [(0, 0), (0, 2), (1, 0)]
+            .iter()
+            .filter_map(|&(entry, slot): &(usize, usize)| entries[entry].slots[slot].start())
+            .collect();
+        assert_eq!(expected.len(), 3);
+        assert_eq!(planned_starts(&entries).collect::<Vec<_>>(), expected);
     }
 
     fn block(id: i64, earliest: Option<OffsetDateTime>, slots: Vec<Slot>) -> Entry {
@@ -813,6 +868,7 @@ mod tests {
             acts: HashMap::new(),
             block_of_act: HashMap::new(),
             direct_acts: HashMap::new(),
+            start_numbers: HashMap::new(),
         }
     }
 
