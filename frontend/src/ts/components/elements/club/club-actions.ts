@@ -215,7 +215,7 @@ export const sameGroupName = (a: string, b: string) =>
   normalizeGroupName(a).toLocaleLowerCase("de") ===
   normalizeGroupName(b).toLocaleLowerCase("de");
 
-/** The server accepts song files up to 10 MiB. */
+/** The server accepts song files up to 50 MiB. */
 export const MAX_SONG_SIZE = 50 * 1024 * 1024;
 
 /**
@@ -234,7 +234,7 @@ export const checkSong = (file: File) => {
 };
 
 const tooLarge = (file: File) =>
-  `„${file.name}“ ist zu groß. Die Musik darf höchstens 10 MB groß sein.`;
+  `„${file.name}“ ist zu groß. Die Musik darf höchstens 50 MB groß sein.`;
 
 /**
  * Uploads an act's music. Throws with a German message for files the
