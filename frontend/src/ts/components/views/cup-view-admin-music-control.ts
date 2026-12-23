@@ -1529,8 +1529,8 @@ export default class CupViewAdminMusicControl extends LitElement {
     if (!start.has_video) {
       return nothing;
     }
-    // Every run of the act (a rerun, or again after "Zurück") gets a fresh
-    // player, at the video's start.
+    // Every run of the act (e.g. a rerun) gets a fresh player, at the video's
+    // start.
     return keyed(
       `${start.id}|${start.started_at}`,
       html`<cup-act-video
