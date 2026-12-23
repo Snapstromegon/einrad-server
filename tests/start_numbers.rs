@@ -5,8 +5,9 @@ mod common;
 use axum::http::StatusCode;
 use common::{TestApp, rider_body};
 use einrad_server::{
+    config::CompetitionFile,
     ids::{ActId, ClubId, RiderId},
-    seed::{self, CompetitionFile},
+    seed,
 };
 use serde_json::{Value, json};
 

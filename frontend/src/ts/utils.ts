@@ -378,7 +378,7 @@ export const startsByFee = (
 };
 
 /** The local calendar day of a date-time, e.g. "2027-02-12", for grouping. */
-const dayKey = (value: string | Date) => {
+export const dayKey = (value: string | Date) => {
   const date = new Date(value);
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 };
