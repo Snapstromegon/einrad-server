@@ -35,8 +35,14 @@ fn csv_field(value: &str) -> String {
     }
 }
 
+/// " (Startnummer 7)" for a `#` line, if the start has a number.
+fn number_note(number: Option<i64>) -> String {
+    number.map_or_else(String::new, |n| format!(" (Startnummer {n})"))
+}
+
 /// The startlist as CSV, one section per timeplan entry. Breaks inside a
-/// start block and the reserved slots of a final get their own `#` line.
+/// start block, the reserved slots of a final and reruns get their own `#`
+/// line, so no act is listed twice.
 /// Before the publication only the organizer team gets it.
 #[utoipa::path(
     get,
@@ -115,12 +121,15 @@ pub async fn get_startlist_csv(
                         // break, with the slot's start number.
                         TimeplanSlot::Finalist(finalist) => {
                             csv.push_str(&format!(
-                                "# {} {}{}\n",
+                                "# {} {}{}{}\n",
                                 time(finalist.predicted_start),
+                                if finalist.rerun.is_some() {
+                                    "Wiederholung: "
+                                } else {
+                                    ""
+                                },
                                 csv_field(&finalist.label),
-                                finalist
-                                    .start_number
-                                    .map_or_else(String::new, |n| format!(" (Startnummer {n})"))
+                                number_note(finalist.start_number)
                             ));
                             continue;
                         }
@@ -150,6 +159,15 @@ pub async fn get_startlist_csv(
                         .iter()
                         .filter(|p| !p.is_replacement)
                         .count();
+                    if timeplan_act.rerun.is_some() {
+                        csv.push_str(&format!(
+                            "# {} Wiederholung: {}{}\n",
+                            time(timeplan_act.predicted_start),
+                            csv_field(&names),
+                            number_note(timeplan_act.start_number)
+                        ));
+                        continue;
+                    }
                     // Each act with its own category: a block can mix them.
                     csv.push_str(&format!(
                         "{};{};{};{};{};{};{};{}\n",

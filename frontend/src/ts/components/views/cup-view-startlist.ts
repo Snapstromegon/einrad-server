@@ -24,6 +24,8 @@ import {
   isFinalist,
   isGroupActType,
   participantName,
+  RERUN_LABEL,
+  runKey,
 } from "../../utils";
 
 type Category = schemas.Category;
@@ -45,6 +47,8 @@ interface StartlistRow {
   who: string;
   /** Predicted, if the timeplan has it. */
   start?: string;
+  /** A rerun (Wiederholung) of the start of another row, same number. */
+  rerun?: boolean;
 }
 
 /** A category's Vorlauf or a final. */
@@ -100,7 +104,8 @@ const finalSections = (
       sections.set(start.final_id, section);
       const act = start.act && actsById.get(start.act.id);
       section.rows.push({
-        id: start.id,
+        id: runKey(start),
+        rerun: !!start.rerun,
         number: start.start_number,
         name: act ? act.name : "",
         who: act ? performers(act) : start.label,
@@ -134,9 +139,10 @@ export const buildStartlist = (
   }
 
   const actStarts = new Map<string, string>();
-  // Where each act runs in the timeplan, to sort by: times can disagree
+  // Where each run is in the timeplan, to sort by: times can disagree
   // with the order (e.g. a block running late).
-  const actPositions = new Map<string, number>();
+  const positions = new Map<string, number>();
+  const reruns = new Map<string, schemas.TimeplanAct[]>();
   const warmups: Warmup[] = [];
   const warmupByCategory = new Map<string, Warmup>();
   // The categories of the blocks so far: a category warms up with its first
@@ -151,8 +157,12 @@ export const buildStartlist = (
       continue;
     }
     for (const act of blockActs(block)) {
+      positions.set(runKey(act), positions.size);
+      if (act.rerun) {
+        reruns.set(act.id, [...(reruns.get(act.id) ?? []), act]);
+        continue;
+      }
       actStarts.set(act.id, act.predicted_start);
-      actPositions.set(act.id, actPositions.size);
     }
     // The effective warm-up: empty blocks have none, and their warm-up moves
     // to the next block sharing it.
@@ -170,8 +180,8 @@ export const buildStartlist = (
     }
   }
 
-  const position = (act: StartlistAct) =>
-    actPositions.get(act.id) ?? Number.MAX_SAFE_INTEGER;
+  const position = (row: StartlistRow) =>
+    positions.get(row.id) ?? Number.MAX_SAFE_INTEGER;
   const sections = categories.flatMap((category): StartlistSection[] => {
     const categoryActs = actsByCategory.get(category.name);
     if (!categoryActs) {
@@ -179,14 +189,25 @@ export const buildStartlist = (
     }
     // In timeplan order; acts not in it keep their order, at the end.
     const rows = categoryActs
-      .sort((a, b) => position(a) - position(b))
-      .map((act) => ({
-        id: act.id,
-        number: act.start_number,
-        name: act.name,
-        who: performers(act),
-        start: actStarts.get(act.id),
-      }));
+      .flatMap((act): StartlistRow[] => {
+        const row = {
+          id: act.id,
+          number: act.start_number,
+          name: act.name,
+          who: performers(act),
+          start: actStarts.get(act.id),
+        };
+        return [
+          row,
+          ...(reruns.get(act.id) ?? []).map((rerun) => ({
+            ...row,
+            id: runKey(rerun),
+            start: rerun.predicted_start,
+            rerun: true,
+          })),
+        ];
+      })
+      .sort((a, b) => position(a) - position(b));
     return [
       {
         id: category.name,
@@ -384,7 +405,7 @@ export default class CupViewStartlist extends LitElement {
             (row) => html`
               <tr>
                 <td class="number">${row.number ?? "⌛"}</td>
-                <td>${row.name}</td>
+                <td>${row.name}${row.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing}</td>
                 <td>${row.who}</td>
                 <td class="time">${formatTime(row.start)}</td>
               </tr>

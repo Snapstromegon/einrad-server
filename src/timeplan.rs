@@ -12,7 +12,9 @@
 //!    category order (`acts."order"`). Only one block of a category is its
 //!    home block (see [`home_blocks`]). So a block without stored slots runs
 //!    its category as before, and acts registered later are never lost.
-//! 3. Slots that have started come first (keeping their order), so "Weiter"
+//! 3. A rerun (a second run of a start, ADR 0037) is a stored slot with its
+//!    own progress. Reruns stored last stay behind everything of 1. and 2.
+//! 4. Slots that have started come first (keeping their order), so "Weiter"
 //!    and "Zurück" always see the done part of a block as a prefix.
 //!
 //! A block's home is a category or a final (`timeplan.final_id`). A final's
@@ -307,21 +309,36 @@ pub enum Slot {
     Act(ActSlot),
     Break(BreakSlot),
     Finalist(FinalistSlot),
+    /// A rerun (Wiederholung): a start runs again. `run` is the act or
+    /// finalist slot of that start, with the rerun's progress instead of the
+    /// first run's; `id` is the rerun's own `timeplan_slots` row.
+    Rerun {
+        id: i64,
+        run: Box<Slot>,
+    },
 }
 
 impl Slot {
-    /// The act of an act slot.
+    /// What runs in the slot, and the rerun's id if it is one.
+    pub fn run(&self) -> (&Slot, Option<i64>) {
+        match self {
+            Slot::Rerun { id, run } => (run, Some(*id)),
+            slot => (slot, None),
+        }
+    }
+
+    /// The act of an act slot, in its first run.
     pub fn act(&self) -> Option<&ActSlot> {
         match self {
             Slot::Act(act) => Some(act),
-            Slot::Break(_) | Slot::Finalist(_) => None,
+            Slot::Break(_) | Slot::Finalist(_) | Slot::Rerun { .. } => None,
         }
     }
 
     /// Whether something is performed and judged in it: an act or a
-    /// finalist, not a break.
+    /// finalist (also in a rerun), not a break.
     pub fn is_start(&self) -> bool {
-        matches!(self, Slot::Act(_) | Slot::Finalist(_))
+        !matches!(self, Slot::Break(_))
     }
 
     pub fn started_at(&self) -> Option<OffsetDateTime> {
@@ -329,6 +346,7 @@ impl Slot {
             Slot::Act(act) => act.started_at,
             Slot::Break(pause) => pause.started_at,
             Slot::Finalist(finalist) => finalist.started_at,
+            Slot::Rerun { run, .. } => run.started_at(),
         }
     }
 
@@ -337,6 +355,7 @@ impl Slot {
             Slot::Act(act) => act.ended_at,
             Slot::Break(pause) => pause.ended_at,
             Slot::Finalist(finalist) => finalist.ended_at,
+            Slot::Rerun { run, .. } => run.ended_at(),
         }
     }
 
@@ -363,12 +382,12 @@ pub enum Start {
 }
 
 impl Slot {
-    /// `None` for breaks.
+    /// `None` for breaks, and for reruns: they have no number of their own.
     pub fn start(&self) -> Option<Start> {
         match self {
             Slot::Act(act) => Some(Start::Act(act.id)),
             Slot::Finalist(finalist) => Some(Start::Finalist(finalist.heat_id, finalist.number)),
-            Slot::Break(_) => None,
+            Slot::Break(_) | Slot::Rerun { .. } => None,
         }
     }
 }
@@ -506,7 +525,7 @@ impl Timeplan {
             .find(|e| e.final_id == Some(final_id) && Some(e.id) != without)
     }
 
-    /// The home block of a start; `None` for breaks.
+    /// The home block of a start; `None` for breaks and reruns.
     fn home_of(&self, slot: &Slot) -> Option<&Entry> {
         match slot {
             Slot::Act(act) => match self.direct_acts.get(&act.id) {
@@ -514,7 +533,7 @@ impl Timeplan {
                 None => self.home_block(act.category_id, None),
             },
             Slot::Finalist(finalist) => self.final_block(finalist.final_id, None),
-            Slot::Break(_) => None,
+            Slot::Break(_) | Slot::Rerun { .. } => None,
         }
     }
 
@@ -565,10 +584,10 @@ impl Timeplan {
             .iter()
             .filter(|e| e.id != block.id)
             .flat_map(|e| &e.slots)
-            .any(|slot| match slot {
+            .any(|slot| match slot.run().0 {
                 Slot::Act(act) => self.direct_acts.get(&act.id) == Some(&final_id),
                 Slot::Finalist(finalist) => finalist.final_id == final_id,
-                Slot::Break(_) => false,
+                Slot::Break(_) | Slot::Rerun { .. } => false,
             });
         if !elsewhere {
             return Ok(());
@@ -581,12 +600,22 @@ impl Timeplan {
 
     /// Checks that starts leaving their slots can go back to their home
     /// block: one that has ended would never run them. `without` as in
-    /// [`Self::home_block`].
+    /// [`Self::home_block`]. A planned rerun has no home to go to.
     pub fn check_way_home<'a>(
         &self,
         slots: impl IntoIterator<Item = &'a Slot>,
         without: Option<i64>,
     ) -> Result<(), String> {
+        let slots: Vec<&Slot> = slots.into_iter().collect();
+        if slots
+            .iter()
+            .any(|slot| slot.run().1.is_some() && !slot.is_started())
+        {
+            return Err(
+                "Hier ist eine Wiederholung eingeplant. Bitte erst entfernen oder in einen anderen Block verschieben."
+                    .to_string(),
+            );
+        }
         let stranded: Vec<String> = slots
             .into_iter()
             .filter(|slot| !slot.is_started())
@@ -607,7 +636,7 @@ impl Timeplan {
                         self.final_block(finalist.final_id, without),
                         format!("„{}“", finalist.label()),
                     ),
-                    Slot::Break(_) => return None,
+                    Slot::Break(_) | Slot::Rerun { .. } => return None,
                 };
                 home?.ended_at.map(|_| name)
             })
@@ -870,6 +899,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
     // home block on top.
     let mut placed: HashSet<ActId> = HashSet::new();
     let mut placed_finalists: HashSet<FinalSlotId> = HashSet::new();
+    // The blocks with a stored order, which reruns alone don't make.
+    let mut ordered: HashSet<i64> = HashSet::new();
     // The start blocks, with the final running in them.
     let act_blocks: HashMap<i64, Option<FinalId>> = rows
         .iter()
@@ -888,7 +919,9 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             started_at as "started_at: OffsetDateTime",
             ended_at as "ended_at: OffsetDateTime",
             heat_id as "heat_id: HeatId",
-            number
+            number,
+            rerun,
+            music_started_at as "music_started_at: OffsetDateTime"
         FROM timeplan_slots
         ORDER BY timeplan_id, position, id
         "#
@@ -900,6 +933,47 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             continue;
         };
         let slots = stored.entry(row.timeplan_id).or_default();
+        // A final's slot, by heat and number; gone or unused ones are left
+        // out. The block's own final first, should old data have a heat in
+        // two.
+        let finalist_at = |heat_id, number| {
+            final_id
+                .and_then(|id| finalists.get(&id))
+                .into_iter()
+                .chain(finalists.values())
+                .flatten()
+                .find(|slot| slot.heat_id == heat_id && slot.number == number)
+        };
+        if row.rerun {
+            let run = match (row.act_id, row.heat_id, row.number) {
+                (Some(act_id), _, _) => acts.get(&act_id).map(|act| {
+                    Slot::Act(ActSlot {
+                        started_at: row.started_at,
+                        ended_at: row.ended_at,
+                        music_started_at: row.music_started_at,
+                        stored: true,
+                        ..act.clone()
+                    })
+                }),
+                (None, Some(heat_id), Some(number)) => finalist_at(heat_id, number).map(|slot| {
+                    Slot::Finalist(FinalistSlot {
+                        started_at: row.started_at,
+                        ended_at: row.ended_at,
+                        music_started_at: row.music_started_at,
+                        ..slot.clone()
+                    })
+                }),
+                _ => None,
+            };
+            if let Some(run) = run {
+                slots.push(Slot::Rerun {
+                    id: row.id,
+                    run: Box::new(run),
+                });
+            }
+            continue;
+        }
+        ordered.insert(row.timeplan_id);
         match (row.act_id, row.heat_id, row.number) {
             // Placed for its other start (Vorlauf or final): doesn't count.
             (Some(act_id), _, _) => {
@@ -913,17 +987,9 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
                     }));
                 }
             }
-            // A final's slot, by heat and number; gone or unused ones are
-            // left out. The block's own final first, should old data have a
-            // heat in two.
             (None, Some(heat_id), Some(number)) => {
-                let finalist = final_id
-                    .and_then(|id| finalists.get(&id))
-                    .into_iter()
-                    .chain(finalists.values())
-                    .flatten()
-                    .find(|slot| slot.heat_id == heat_id && slot.number == number)
-                    .filter(|slot| placed_finalists.insert(slot.id));
+                let finalist =
+                    finalist_at(heat_id, number).filter(|slot| placed_finalists.insert(slot.id));
                 if let Some(finalist) = finalist {
                     slots.push(Slot::Finalist(finalist.clone()));
                 }
@@ -947,8 +1013,13 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
     }));
     let mut entries: Vec<Entry> = Vec::with_capacity(rows.len());
     for row in &rows {
-        let manually_ordered = stored.contains_key(&row.id);
+        let manually_ordered = ordered.contains(&row.id);
         let mut slots = stored.remove(&row.id).unwrap_or_default();
+        let trailing = slots
+            .iter()
+            .rposition(|slot| slot.run().1.is_none())
+            .map_or(0, |last| last + 1);
+        let reruns = slots.split_off(trailing);
         let mut einfahrzeit_seconds = 0;
         let mut preliminary_skipped = false;
         if row.kind == EntryKind::Acts {
@@ -992,6 +1063,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
                 einfahrzeit_seconds = categories.get(&home).map_or(0, |c| c.einfahrzeit_seconds);
             }
             einfahrzeit_seconds = row.einfahrzeit_seconds.unwrap_or(einfahrzeit_seconds);
+            slots.extend(reruns);
             // Stable: started slots first, then the others, each in their
             // planned order. Not by start time: that would trust the clock
             // (and imported data) more than the plan.
@@ -1178,11 +1250,11 @@ pub async fn start_slot(db: &mut SqliteConnection, slot: &Slot, now: &str) -> sq
                 .execute(db)
                 .await?;
         }
-        Slot::Break(pause) => {
+        Slot::Break(BreakSlot { id, .. }) | Slot::Rerun { id, .. } => {
             sqlx::query!(
                 "UPDATE timeplan_slots SET started_at = ? WHERE id = ?",
                 now,
-                pause.id
+                id
             )
             .execute(db)
             .await?;
@@ -1208,11 +1280,11 @@ pub async fn end_slot(db: &mut SqliteConnection, slot: &Slot, now: &str) -> sqlx
                 .execute(db)
                 .await?;
         }
-        Slot::Break(pause) => {
+        Slot::Break(BreakSlot { id, .. }) | Slot::Rerun { id, .. } => {
             sqlx::query!(
                 "UPDATE timeplan_slots SET ended_at = ? WHERE id = ?",
                 now,
-                pause.id
+                id
             )
             .execute(db)
             .await?;
@@ -1242,10 +1314,10 @@ pub async fn unstart_slot(db: &mut SqliteConnection, slot: &Slot) -> sqlx::Resul
             .execute(db)
             .await?;
         }
-        Slot::Break(pause) => {
+        Slot::Break(BreakSlot { id, .. }) | Slot::Rerun { id, .. } => {
             sqlx::query!(
-                "UPDATE timeplan_slots SET started_at = NULL WHERE id = ?",
-                pause.id
+                "UPDATE timeplan_slots SET started_at = NULL, music_started_at = NULL WHERE id = ?",
+                id
             )
             .execute(db)
             .await?;
@@ -1270,13 +1342,10 @@ pub async fn reopen_slot(db: &mut SqliteConnection, slot: &Slot) -> sqlx::Result
                 .execute(db)
                 .await?;
         }
-        Slot::Break(pause) => {
-            sqlx::query!(
-                "UPDATE timeplan_slots SET ended_at = NULL WHERE id = ?",
-                pause.id
-            )
-            .execute(db)
-            .await?;
+        Slot::Break(BreakSlot { id, .. }) | Slot::Rerun { id, .. } => {
+            sqlx::query!("UPDATE timeplan_slots SET ended_at = NULL WHERE id = ?", id)
+                .execute(db)
+                .await?;
         }
         Slot::Finalist(finalist) => {
             sqlx::query!(
@@ -1293,7 +1362,7 @@ pub async fn reopen_slot(db: &mut SqliteConnection, slot: &Slot) -> sqlx::Result
 /// Records that the music of a running act started `seconds_ago`, unless it
 /// did before: the act timer counts from the first start, not from pressing
 /// "Weiter". The act may also run in a final's slot, placed there and
-/// published. Returns whether it was recorded.
+/// published, or in a rerun of either. Returns whether it was recorded.
 pub async fn mark_music_started(
     db: &sqlx::SqlitePool,
     act_id: ActId,
@@ -1321,8 +1390,24 @@ pub async fn mark_music_started(
     )
     .execute(&mut *tx)
     .await?;
+    let rerun = sqlx::query!(
+        r#"
+        UPDATE timeplan_slots SET music_started_at = datetime(julianday('now') - ?1 / 86400.0)
+        WHERE rerun AND started_at IS NOT NULL AND ended_at IS NULL AND music_started_at IS NULL
+            AND (act_id = ?2 OR EXISTS (
+                SELECT 1 FROM final_slots JOIN finals ON finals.id = final_slots.final_id
+                WHERE final_slots.heat_id = timeplan_slots.heat_id
+                    AND final_slots.number = timeplan_slots.number
+                    AND final_slots.act_id = ?2 AND finals.placement_published
+            ))
+        "#,
+        seconds_ago,
+        act_id
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(act.rows_affected() + finalist.rows_affected() > 0)
+    Ok(act.rows_affected() + finalist.rows_affected() + rerun.rows_affected() > 0)
 }
 
 #[cfg(test)]

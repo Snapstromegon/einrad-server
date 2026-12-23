@@ -98,6 +98,38 @@ describe("start list", () => {
     );
   });
 
+  test("lists a rerun where it runs, with its start's number", () => {
+    const slot = (start, rerun, id = "1") => ({
+      Act: { id, rerun, predicted_start: start },
+    });
+    const other = { ...act, id: "2", start_number: 5 };
+    const { sections } = buildStartlist([{ name: "EWU13" }], [act, other], {
+      items: [
+        {
+          timeplan_entry: {
+            Acts: {
+              categories: ["EWU13"],
+              warmup_seconds: 0,
+              slots: [
+                slot("10:00"),
+                slot("11:00", 7),
+                slot("12:00", undefined, "2"),
+              ],
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(
+      sections[0].rows.map((r) => [r.number, r.start, !!r.rerun]),
+      [
+        [4, "10:00", false],
+        [4, "11:00", true],
+        [5, "12:00", false],
+      ],
+    );
+  });
+
   test("sorts finals into their day, also across a month", () => {
     const at = (title, start) => ({
       id: title,

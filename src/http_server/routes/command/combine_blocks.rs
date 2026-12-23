@@ -10,7 +10,7 @@ use crate::{
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{Entry, EntryKind, Slot, load, set_entry_order},
+    timeplan::{BreakSlot, Entry, EntryKind, Slot, load, set_entry_order},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -124,9 +124,12 @@ pub async fn combine_blocks(
         match slot {
             Slot::Act(act) => {
                 let in_final = timeplan.direct_acts.contains_key(&act.id);
-                sqlx::query!("DELETE FROM timeplan_slots WHERE act_id = ?", act.id)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query!(
+                    "DELETE FROM timeplan_slots WHERE act_id = ? AND NOT rerun",
+                    act.id
+                )
+                .execute(&mut *tx)
+                .await?;
                 sqlx::query!(
                     "INSERT INTO timeplan_slots (timeplan_id, position, act_id, in_final) VALUES (?, ?, ?, ?)",
                     first.id,
@@ -139,7 +142,7 @@ pub async fn combine_blocks(
             }
             Slot::Finalist(finalist) => {
                 sqlx::query!(
-                    "DELETE FROM timeplan_slots WHERE heat_id = ? AND number = ?",
+                    "DELETE FROM timeplan_slots WHERE heat_id = ? AND number = ? AND NOT rerun",
                     finalist.heat_id,
                     finalist.number
                 )
@@ -155,12 +158,12 @@ pub async fn combine_blocks(
                 .execute(&mut *tx)
                 .await?;
             }
-            Slot::Break(pause) => {
+            Slot::Break(BreakSlot { id, .. }) | Slot::Rerun { id, .. } => {
                 sqlx::query!(
                     "UPDATE timeplan_slots SET timeplan_id = ?, position = ? WHERE id = ?",
                     first.id,
                     position,
-                    pause.id
+                    id
                 )
                 .execute(&mut *tx)
                 .await?;
