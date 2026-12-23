@@ -35,6 +35,7 @@ import { songDurationChip } from "../../song-duration-chip";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
+import "../elements/cup-video-upload.js";
 
 type Act = schemas.Act;
 type Category = schemas.Category;
@@ -1369,38 +1370,68 @@ export default class CupViewAdminActsOverview extends LitElement {
   }
 
   /**
-   * The video application's status chip (its tooltip names the download
-   * when downloads are on), a link to the video in a new tab for who may see
-   * it, and for organizers the switch between live and video, offered only
-   * with an application.
+   * The video's chip (its tooltip names the application's status and the
+   * download when downloads are on), a link to it in a new tab for who may
+   * see it, and for organizers the switch between live and video (offered
+   * with an application) and the upload of a video file.
    */
   private renderVideo(act: Act) {
     const video = this.videos.get(act.id);
-    const status = STATUS.find(([value]) => value === video?.status);
-    if (!video || !status) {
-      // Without an application only the way back to live is offered.
-      return act.act_format === "video"
-        ? this.renderFormatSwitch(act)
-        : nothing;
+    // Without a video only the way back to live is offered.
+    if (!video && act.act_format !== "video") {
+      return nothing;
     }
-    const title = `Videoantrag: ${status[1]}${
-      video.download.state === "disabled"
-        ? ""
-        : ` · ${DOWNLOAD[video.download.state]}`
-    }`;
-    const href = videoViewUrl(act.id, video.download.state, video.video_url);
-    return html`${
-      href
-        ? html`<a
-            class="chip ${status[2]}"
-            href=${href}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="${title} – in neuem Tab ansehen"
-            >Video ↗</a
-          >`
-        : html`<span class="chip ${status[2]}" title=${title}>Video</span>`
-    }${this.renderFormatSwitch(act)}`;
+    return html`${video ? this.renderVideoChip(act, video) : nothing}${
+      video?.application || act.act_format === "video"
+        ? this.renderFormatSwitch(act)
+        : nothing
+    }${this.renderVideoUpload(act, video)}`;
+  }
+
+  private renderVideoChip(act: Act, { application, upload }: ActVideo) {
+    const status = STATUS.find(([value]) => value === application?.status);
+    const download = application?.download.state;
+    const title = [
+      status && `Videoantrag: ${status[1]}`,
+      upload
+        ? "Videodatei hochgeladen"
+        : download && download !== "disabled" && DOWNLOAD[download],
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const tone = status?.[2] ?? "muted";
+    const href = videoViewUrl(
+      act.id,
+      !!upload || download === "ready",
+      application?.video_url,
+    );
+    return href
+      ? html`<a
+          class="chip ${tone}"
+          href=${href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="${title} – in neuem Tab ansehen"
+          >Video ↗</a
+        >`
+      : html`<span class="chip ${tone}" title=${title}>Video</span>`;
+  }
+
+  private renderVideoUpload(act: Act, video: ActVideo | undefined) {
+    const videoAct = act.act_format === "video";
+    return can(this.user, "manage_competition") && (videoAct || video?.upload)
+      ? html`<cup-video-upload
+          act-id=${act.id}
+          act-name=${act.name}
+          ?video-act=${videoAct}
+          ?uploaded=${!!video?.upload}
+          @changed=${this.onVideoChanged}
+        ></cup-video-upload>`
+      : nothing;
+  }
+
+  private onVideoChanged() {
+    void this.refresh();
   }
 
   /** For organizers: the switch between live and video. */

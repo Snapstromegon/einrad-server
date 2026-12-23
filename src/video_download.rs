@@ -728,15 +728,7 @@ impl Fetcher {
         let content_type = content_type
             .filter(|t| t.starts_with("video/"))
             .ok_or(FetchError::NotAVideo)?;
-        let too_big = |size: u64| {
-            if size > max_video {
-                Some(FetchError::TooLarge)
-            } else if size > max_total {
-                Some(FetchError::StorageFull)
-            } else {
-                None
-            }
-        };
+        let too_big = |size| over_limit(size, max_video, max_total);
         if let Some(error) = response
             .headers()
             .get(CONTENT_LENGTH)
@@ -783,6 +775,18 @@ fn redirect_target(from: &url::Url, response: &reqwest::Response) -> Result<url:
         .and_then(|l| l.to_str().ok())
         .and_then(|l| from.join(l).ok())
         .ok_or(FetchError::Failed)
+}
+
+/// Why a video of `size` bytes is over its limit (`max_video`) or the room
+/// the storage cap has left (`max_total`).
+pub fn over_limit(size: u64, max_video: u64, max_total: u64) -> Option<FetchError> {
+    if size > max_video {
+        Some(FetchError::TooLarge)
+    } else if size > max_total {
+        Some(FetchError::StorageFull)
+    } else {
+        None
+    }
 }
 
 /// The body of `response`, which is refused as soon as it is longer than
@@ -945,11 +949,14 @@ impl VideoDownloads {
             .map_err(|_| (FetchError::Failed, false))?;
         let plan = plan_download(url, &sources.0, &sources.1, club_password)
             .map_err(|_| (FetchError::Blocked, false))?;
-        let used: i64 =
-            sqlx::query_scalar("SELECT COALESCE(SUM(video_size), 0) FROM video_applications")
-                .fetch_one(pool)
-                .await
-                .map_err(|_| (FetchError::Failed, plan.club_password))?;
+        // The storage cap counts the uploaded videos too.
+        let used: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COALESCE(SUM(video_size), 0) FROM video_applications)
+                + (SELECT COALESCE(SUM(size), 0) FROM act_video_uploads)",
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(|_| (FetchError::Failed, plan.club_password))?;
         // Read for every download, so a change counts without a restart.
         let limits = system_settings::get(pool)
             .await

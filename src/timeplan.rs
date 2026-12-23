@@ -767,8 +767,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             music_started_at as "music_started_at: OffsetDateTime",
             act_format as "act_format!: ActFormat",
             EXISTS (
-                SELECT 1 FROM video_applications
-                WHERE act_id = view_act.id AND download_state = 'ready'
+                SELECT 1 FROM view_act_video WHERE act_id = view_act.id
             ) as "has_video!: bool"
         FROM view_act
         WHERE category_id IS NOT NULL AND withdrawn_at IS NULL

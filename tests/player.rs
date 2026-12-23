@@ -2113,3 +2113,32 @@ async fn a_video_act_without_a_copy_runs_but_plays_nothing() {
         }
     }
 }
+
+#[tokio::test]
+async fn an_uploaded_video_is_the_halls_video() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    set_format(&app, &admin, anna, "video").await;
+    let uploaded = app
+        .post_multipart(
+            &format!("/api/command/upload_act_video?act_id={anna}"),
+            &[],
+            ("kuer.mp4", "video/mp4", b"\x00\x00\x00\x18ftypmp42"),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(uploaded.status, StatusCode::OK, "{:?}", uploaded.body);
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+
+    let plan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+    let slot = &plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"];
+    assert_eq!(slot["hall_video"], "ready");
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(1.0)).await,
+        StatusCode::OK
+    );
+    assert_eq!(video(&app, &admin).await["act_id"], json!(anna));
+}

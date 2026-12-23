@@ -1453,13 +1453,13 @@ describe("act format (#590)", () => {
 
   test("a video is watched from the server's copy, else from its URL", () => {
     assert.equal(
-      videoViewUrl("a b", "ready", "https://x.example/v.mp4"),
+      videoViewUrl("a b", true, "https://x.example/v.mp4"),
       "/api/query/get_video_application_media?act_id=a%20b",
     );
     assert.equal(
-      videoViewUrl("a", "failed", "https://x.example/s/1"),
+      videoViewUrl("a", false, "https://x.example/s/1"),
       "https://x.example/s/1",
     );
-    assert.equal(videoViewUrl("a", "queued", null), null);
+    assert.equal(videoViewUrl("a", false, null), null);
   });
 });

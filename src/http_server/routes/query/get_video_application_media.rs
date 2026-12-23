@@ -23,6 +23,7 @@ use crate::{
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
     video_download::{is_video_name, video_path},
+    video_uploads::upload_path,
 };
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -30,10 +31,11 @@ pub struct GetVideoApplicationMediaQuery {
     act_id: ActId,
 }
 
-/// The downloaded video of an act's application, for a `<video>` element.
+/// An act's video on the server, the upload or else the downloaded copy, for
+/// a `<video>` element.
 /// For users who control the music or manage the competition, for a club with
 /// access to the act and for paired info boards (ADR 0035). Supports range requests (seeking). Only
-/// `video/*` copies are kept and served; the bytes come from a club, so they
+/// `video/*` files are kept and served; the bytes may come from a club, so they
 /// go out with `nosniff` and a sandbox policy without scripts. The sandbox
 /// keeps the origin, so the browser's own player in a new tab can fetch the
 /// ranges with the login cookie.
@@ -66,26 +68,21 @@ pub async fn get_video_application_media(
     {
         ensure_act_access(&mut *db.acquire().await?, &auth, query.act_id).await?;
     }
-    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT video_file, video_content_type FROM video_applications WHERE act_id = ?",
-    )
-    .bind(query.act_id)
-    .fetch_optional(&db)
-    .await?;
-    let name = row
-        .as_ref()
-        .and_then(|r| r.0.as_deref())
-        .filter(|name| is_video_name(name))
-        .ok_or(HttpError::NotFound)?;
-    let content_type = row
-        .as_ref()
-        .and_then(|r| r.1.as_deref())
-        .filter(|t| t.starts_with("video/"))
-        .ok_or(HttpError::NotFound)?;
-    let mut response = match ServeFile::new(video_path(&options.data_path, name))
-        .oneshot(request)
-        .await
-    {
+    let (name, content_type, uploaded): (String, String, bool) =
+        sqlx::query_as("SELECT file, content_type, uploaded FROM view_act_video WHERE act_id = ?")
+            .bind(query.act_id)
+            .fetch_optional(&db)
+            .await?
+            .filter(|(name, content_type, _): &(String, String, bool)| {
+                is_video_name(name) && content_type.starts_with("video/")
+            })
+            .ok_or(HttpError::NotFound)?;
+    let path = if uploaded {
+        upload_path(&options.data_path, &name)
+    } else {
+        video_path(&options.data_path, &name)
+    };
+    let mut response = match ServeFile::new(path).oneshot(request).await {
         Ok(response) => response.map(Body::new),
         Err(never) => match never {},
     };
@@ -93,7 +90,7 @@ pub async fn get_video_application_media(
         return Err(HttpError::NotFound);
     }
     let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(content_type) {
+    if let Ok(value) = HeaderValue::from_str(&content_type) {
         headers.insert(header::CONTENT_TYPE, value);
     }
     headers.insert(

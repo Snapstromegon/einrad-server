@@ -587,14 +587,15 @@ export const videoMediaUrl = (actId: string) =>
   `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}`;
 
 /**
- * Where an act's video is watched, in a new tab: the downloaded copy when the
- * server has one, else the submitted URL (`null` if the caller may not see it).
+ * Where an act's video is watched, in a new tab: the server's video when it
+ * has one (upload or downloaded copy), else the submitted URL (`null` if the
+ * caller may not see it).
  */
 export const videoViewUrl = (
   actId: string,
-  downloadState: string,
+  onServer: boolean,
   url: string | null | undefined,
-) => (downloadState === "ready" ? videoMediaUrl(actId) : (url ?? null));
+) => (onServer ? videoMediaUrl(actId) : (url ?? null));
 
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>

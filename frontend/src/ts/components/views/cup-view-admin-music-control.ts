@@ -1496,6 +1496,15 @@ export default class CupViewAdminMusicControl extends LitElement {
         start.act_format === "video" && start.hall_video === "missing"
           ? html`<div class="warn-banner" role="alert">
               <span>Kein Video auf dem Server</span>
+              ${
+                can(this.user, "manage_competition")
+                  ? html`<a
+                      href="/admin-acts-overview#act-${start.id}"
+                      target="_blank"
+                      >Video hochladen</a
+                    >`
+                  : nothing
+              }
               <button
                 class="btn small"
                 data-id=${start.id}

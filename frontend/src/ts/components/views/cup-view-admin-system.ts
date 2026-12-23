@@ -271,7 +271,7 @@ export default class CupViewAdminSystem extends LitElement {
                       data-count=${s.stored_videos}
                       @click=${this.onDeleteAllVideos}
                     >
-                      Alle Videos löschen
+                      Alle heruntergeladenen Videos löschen
                     </button>
                   </p>`
                 : nothing
