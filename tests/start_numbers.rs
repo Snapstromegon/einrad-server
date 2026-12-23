@@ -4,7 +4,10 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{TestApp, rider_body};
-use einrad_server::ids::{ActId, ClubId, RiderId};
+use einrad_server::{
+    ids::{ActId, ClubId, RiderId},
+    seed::{self, CompetitionFile},
+};
 use serde_json::{Value, json};
 
 const START: &str = "2026-04-19T09:00:00Z";
@@ -369,6 +372,35 @@ async fn deleting_a_final_and_its_heat_keeps_their_numbers_taken() {
 
     s.act("Anna", 2015).await;
     assert_eq!(s.listed().await, numbers(&[("Anna", 4)]));
+}
+
+#[tokio::test]
+async fn replacing_the_competition_keeps_the_acts_numbers_only() {
+    let s = setup().await;
+    s.act("Anna", 2015).await;
+    s.block("EWU13").await;
+    s.final_block().await;
+    s.seal(true).await;
+
+    let file = include_str!("fixtures/competition.toml").replacen(
+        "fee_per_start = 15",
+        "fee_per_start = 20",
+        1,
+    );
+    let file = CompetitionFile::parse(&file).unwrap();
+    seed::apply(&s.app.db, Some(&file), true).await.unwrap();
+    sqlx::query("DELETE FROM timeplan")
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    s.block("EWU13").await;
+    s.final_block().await;
+
+    // The heats are new ones, so their places are too.
+    assert_eq!(
+        s.predicted().await,
+        numbers(&[("Anna", 1), (FIRST, 5), (SECOND, 6), (OTHER, 7)])
+    );
 }
 
 #[tokio::test]

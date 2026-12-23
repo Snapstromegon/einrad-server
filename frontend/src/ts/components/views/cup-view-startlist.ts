@@ -18,7 +18,6 @@ import {
   blockStarts,
   competitionLogo,
   competitionName,
-  dayKey,
   formatDateRange,
   formatTime,
   groupByDay,
@@ -403,14 +402,12 @@ export default class CupViewStartlist extends LitElement {
     }
     // Events over several days get a heading per day, if the times are known.
     const first = (section: StartlistSection) => section.rows[0]?.start;
+    const day = (section: StartlistSection) =>
+      new Date(first(section) as string).setHours(0, 0, 0, 0);
     // Finals come after the categories, so sort them into their days.
     const days = sections.every(first)
       ? groupByDay(
-          sections.toSorted((a, b) =>
-            dayKey(first(a) as string).localeCompare(
-              dayKey(first(b) as string),
-            ),
-          ),
+          sections.toSorted((a, b) => day(a) - day(b)),
           (section) => first(section) as string,
         )
       : [{ day: "", label: "", items: sections }];

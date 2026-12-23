@@ -97,4 +97,27 @@ describe("start list", () => {
       ],
     );
   });
+
+  test("sorts finals into their day, also across a month", () => {
+    const at = (title, start) => ({
+      id: title,
+      title,
+      rows: [{ id: title, name: "", who: "", start }],
+    });
+    const text = templateText(
+      view.renderStartlist({
+        sections: [
+          at("Vorlauf Mai", "2027-05-31T10:00:00"),
+          at("Vorlauf Juni", "2027-06-01T10:00:00"),
+          at("Finale Mai", "2027-05-31T16:00:00"),
+        ],
+      }),
+    );
+    const found = text.match(/<h3>[^<]+/g);
+    assert.deepEqual(found, [
+      "<h3>Vorlauf Mai",
+      "<h3>Finale Mai",
+      "<h3>Vorlauf Juni",
+    ]);
+  });
 });
