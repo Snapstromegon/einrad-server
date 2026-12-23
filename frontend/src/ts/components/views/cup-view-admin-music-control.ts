@@ -957,6 +957,7 @@ export default class CupViewAdminMusicControl extends LitElement {
                 : "ready",
           position: audio.currentTime,
           duration: Number.isFinite(audio.duration) ? audio.duration : null,
+          volume: audio.muted ? 0 : audio.volume,
         }
       : {
           act_id: null,
@@ -964,6 +965,7 @@ export default class CupViewAdminMusicControl extends LitElement {
           state: "idle",
           position: 0,
           duration: null,
+          volume: null,
         };
     this.remote.send({ type: "local_playback", ...playback });
   }
@@ -1438,6 +1440,7 @@ export default class CupViewAdminMusicControl extends LitElement {
                 @pause=${this.reportLocalPlayback}
                 @ended=${this.reportLocalPlayback}
                 @seeked=${this.reportLocalPlayback}
+                @volumechange=${this.reportLocalPlayback}
               ></audio
             ></cup-waveform>`,
             )

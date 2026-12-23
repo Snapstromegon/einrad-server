@@ -39,7 +39,7 @@ use crate::{
         http_types::ActParticipant,
         query::predict_timeplan::{TimeplanItemStatus, predict},
     },
-    live::{LiveBus, Topic},
+    live::{Event, LiveBus, Topic},
     normalize::NormalizationStatus,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     timeplan::{Audience, mark_music_started},
@@ -133,7 +133,7 @@ impl PlaybackState {
 /// What plays: an act's song, its state and position. A music control
 /// reports it for its own browser; [`PlayerHub::playback`] tells it the
 /// moderation screen.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Playback {
     /// The act whose song is loaded, if any.
     pub act_id: Option<ActId>,
@@ -144,6 +144,8 @@ pub struct Playback {
     pub position: f64,
     /// In seconds, once known.
     pub duration: Option<f64>,
+    /// 0–1, once known.
+    pub volume: Option<f64>,
 }
 
 impl Playback {
@@ -153,6 +155,7 @@ impl Playback {
         state: PlaybackState::Idle,
         position: 0.0,
         duration: None,
+        volume: None,
     };
 }
 
@@ -414,6 +417,8 @@ pub struct PlayerHub {
     db: ReloadableSqlite,
     live: LiveBus,
     inner: Mutex<Inner>,
+    /// What the last live event said plays, before the elapsed time.
+    told: Mutex<Playback>,
     /// Held while a queue change is written and read back, so this instance
     /// publishes the queue in the order the database got it.
     queue_lock: tokio::sync::Mutex<()>,
@@ -431,6 +436,7 @@ impl PlayerHub {
         Arc::new(Self {
             db,
             live,
+            told: Mutex::new(Playback::IDLE),
             inner: Mutex::new(Inner {
                 players: vec![],
                 active: None,
@@ -532,6 +538,20 @@ impl PlayerHub {
     fn publish(&self, inner: &Inner) {
         // No controller connected is fine.
         let _ = self.controllers.send(Self::snapshot(inner));
+        self.publish_playback(inner);
+    }
+
+    /// Sends a live event if what plays differs from the last one, so as
+    /// often as the players and music controls report while a song plays.
+    fn publish_playback(&self, inner: &Inner) {
+        let reported = Self::reported(inner);
+        let playback = reported.map_or(Playback::IDLE, |(playback, _)| playback);
+        let mut told = self.told.lock().unwrap_or_else(|e| e.into_inner());
+        if *told != playback {
+            *told = playback;
+            self.live
+                .publish(Event::Playback(Self::as_of_now(reported)));
+        }
     }
 
     fn send_active(inner: &Inner, message: ToPlayer) {
@@ -564,14 +584,18 @@ impl PlayerHub {
 
     /// What the music control on `controller` plays in its own browser.
     pub fn local_playback(&self, controller: u64, playback: Playback) {
-        self.lock()
+        let mut inner = self.lock();
+        inner
             .local_playback
             .insert(controller, (playback, std::time::Instant::now()));
+        self.publish_playback(&inner);
     }
 
     /// Forgets what the closed controller connection played.
     pub fn controller_gone(&self, controller: u64) {
-        self.lock().local_playback.remove(&controller);
+        let mut inner = self.lock();
+        inner.local_playback.remove(&controller);
+        self.publish_playback(&inner);
     }
 
     /// The current state and the updates after it.
@@ -851,11 +875,16 @@ impl PlayerHub {
     /// first, then one with a song, then the latest report. The position
     /// moves on by the time since the report.
     pub fn playback(&self) -> Playback {
-        let inner = self.lock();
+        Self::as_of_now(Self::reported(&self.lock()))
+    }
+
+    /// [`Self::playback`] as it was reported, and when; `None` if nothing
+    /// is.
+    fn reported(inner: &Inner) -> Option<(Playback, std::time::Instant)> {
         let active = inner
             .active
             .and_then(|id| inner.players.iter().find(|p| p.info.id == id));
-        let (mut playback, reported_at) = if let Some(player) = active {
+        if let Some(player) = active {
             let status = &player.info.status;
             let cued = inner
                 .cue
@@ -867,9 +896,11 @@ impl PlayerHub {
                 state: status.state,
                 position: status.position,
                 duration: status.duration,
+                volume: Some(status.volume),
             };
-            (playback, player.reported_at)
-        } else if let Some((playback, at)) = inner
+            return Some((playback, player.reported_at));
+        }
+        inner
             .local_playback
             .values()
             .filter(|(_, at)| at.elapsed() < LOCAL_PLAYBACK_FRESH)
@@ -880,9 +911,11 @@ impl PlayerHub {
                     *at,
                 )
             })
-        {
-            (playback.clone(), *at)
-        } else {
+            .copied()
+    }
+
+    fn as_of_now(reported: Option<(Playback, std::time::Instant)>) -> Playback {
+        let Some((mut playback, reported_at)) = reported else {
             return Playback::IDLE;
         };
         if playback.state == PlaybackState::Playing {
@@ -1943,9 +1976,10 @@ mod tests {
             state: PlaybackState::Paused,
             position: 12.0,
             duration: Some(180.0),
+            volume: Some(0.5),
         };
         let control = hub.controller_connected();
-        hub.local_playback(control, local.clone());
+        hub.local_playback(control, local);
         assert_eq!(hub.playback(), local);
 
         // An active player goes first; its position moves on while it plays.
@@ -1978,6 +2012,7 @@ mod tests {
             state,
             position,
             duration: Some(180.0),
+            volume: None,
         };
         let playing = hub.controller_connected();
         let ready = hub.controller_connected();

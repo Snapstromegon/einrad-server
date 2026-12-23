@@ -10,6 +10,8 @@ Timeplan progress, playback, info boards, check-in and coming messaging features
 
 **The database stays the truth.** Events are at-most-once and nothing is stored: after connecting, reconnecting or `resync` the client refetches what it shows. Changes to it are **notices** without data, so one query decides what a viewer sees. Events that carry a payload are only for short-lived data a refetch is too slow for (playback position, volume, later messages); messages that need a history are rows in the database, with the event as their notice.
 
+**`playback` is the first payload event:** what `get_playback` returns, sent to viewers with the moderation screen's permission when it changes, and so as often as players and music controls report while a song plays. (`get_playback` itself stays public.) It doesn't go over NATS until the player hub's state is shared between servers: each hub only knows its own players, and one without the active player would overwrite the others' display with its empty state.
+
 **NATS is the broker, and optional.** With a NATS URL in the system config the bus also runs over core NATS (no JetStream), with one server credential per deployment, never public. Without one it works inside the process (the venue laptop, demo and first-run setup need no extra service).
 
 Subjects are `<prefix>.<topic>` (and `<prefix>.resync`), without payload. The prefix (default `cup`) names the deployment, so staging, previews and production can share a NATS server. It is not the competition: the current competition can change or be missing, and two deployments can hold the same one.

@@ -62,7 +62,7 @@ const setup = () => {
 const mount = (
   hub,
   topics,
-  { interval = 1000, callback = () => undefined, slowMs } = {},
+  { interval = 1000, callback = () => undefined, slowMs, onPlayback } = {},
 ) => {
   const host = { addController: () => undefined };
   const runs = [];
@@ -74,7 +74,7 @@ const mount = (
       return callback(signal, changed);
     },
     interval,
-    { hub, slowMs },
+    { hub, slowMs, onPlayback },
   );
   poll.hostConnected();
   return { poll, runs };
@@ -155,6 +155,24 @@ describe("live events", () => {
     await advance(BURST_MS);
     assert.equal(runs.length, 2);
     assert.deepEqual(runs[1], ["startlist", "timeplan"]);
+  });
+
+  test("hands over what plays, without a fetch", async () => {
+    const { hub, server } = setup();
+    const received = [];
+    const moderation = mount(hub, ["playback"], {
+      onPlayback: (playback) => received.push(playback),
+    });
+    const other = mount(hub, ["timeplan"], {
+      onPlayback: () => assert.fail("not subscribed"),
+    });
+    server.accept();
+    await advance(BURST_MS);
+    server.send({ type: "playback", playback: { state: "paused" } });
+    await advance(BURST_MS);
+    assert.deepEqual(received, [{ state: "paused" }]);
+    assert.equal(moderation.runs.length, 1);
+    assert.equal(other.runs.length, 1);
   });
 
   test("only tells who subscribed the topic", async () => {

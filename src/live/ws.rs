@@ -39,7 +39,7 @@ use crate::{
         },
     },
     jwt::JWTConfig,
-    player::{IDLE_TIMEOUT, Timing, ws::Heartbeat},
+    player::{IDLE_TIMEOUT, Playback, Timing, ws::Heartbeat},
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
 };
@@ -50,7 +50,7 @@ pub const MAX_MESSAGE_BYTES: usize = 4096;
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct LiveSubscribe {
     /// Every topic the client wants from now on: `timeplan`, `startlist`,
-    /// `user.<own id>`.
+    /// `playback`, `user.<own id>`.
     pub topics: Vec<String>,
 }
 
@@ -68,6 +68,8 @@ pub enum LiveMessage {
         #[schema(value_type = String)]
         topic: Topic,
     },
+    /// What plays now, for the topic `playback`.
+    Playback { playback: Playback },
     /// Events may be missing: refetch everything.
     Resync,
     /// A message was refused; the subscription is as before.
@@ -101,6 +103,7 @@ impl Viewer {
                     .inspect_err(|e| error!("Couldn't check access to {topic}: {e}"))
                     .unwrap_or(false)
             }
+            Topic::Playback => self.may(Permission::ViewModeration).await == Some(true),
             Topic::User(user_id) => Auth::lookup(&self.cookies, &self.jwt, &self.db)
                 .await
                 .is_ok_and(|auth| auth.is_some_and(|auth| auth.user_id == user_id)),
@@ -188,6 +191,13 @@ async fn run(mut socket: WebSocket, live: LiveBus, viewer: Viewer) {
                         continue;
                     }
                     LiveMessage::Changed { topic }
+                }
+                Ok(Event::Playback(playback)) => {
+                    let topic = Topic::Playback;
+                    if !topics.contains(&topic) || !viewer.may_see(topic).await {
+                        continue;
+                    }
+                    LiveMessage::Playback { playback }
                 }
                 Ok(Event::Resync) | Err(RecvError::Lagged(_)) => LiveMessage::Resync,
                 Err(RecvError::Closed) => return,

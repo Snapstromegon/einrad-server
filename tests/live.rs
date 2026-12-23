@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, time::Duration};
 use axum::http::StatusCode;
 use common::{TestApp, in_memory_migrated, set_startlist_published, ws::Ws};
 use einrad_server::{
-    ids::UserId,
+    ids::{ActId, UserId},
     jwt::JWTClaims,
     live::{CAPACITY, Event, Topic},
 };
@@ -353,4 +353,96 @@ fn every_command_publishes_what_the_table_says() {
         }
     }
     assert!(unlisted.is_empty(), "not in the table: {unlisted:?}");
+}
+
+/// A music control that reports what it plays in its own browser.
+async fn music_control(app: &TestApp) -> Ws {
+    let admin = app.create_admin().await;
+    let address = app.serve().await;
+    let mut control = Ws::connect(address, "/api/ws/player?mode=controller", &admin).await;
+    assert_eq!(control.next().await["type"], "state");
+    control
+}
+
+fn local_playback(act_id: ActId, state: &str, position: f64, volume: f64) -> Value {
+    json!({
+        "type": "local_playback",
+        "act_id": act_id,
+        "original": false,
+        "state": state,
+        "position": position,
+        "duration": 180.0,
+        "volume": volume,
+    })
+}
+
+fn playback(act_id: ActId, state: &str, position: f64, volume: f64) -> Value {
+    let mut message = local_playback(act_id, state, position, volume);
+    message.as_object_mut().unwrap().remove("type");
+    json!({ "type": "playback", "playback": message })
+}
+
+#[tokio::test]
+async fn playback_reaches_those_who_see_the_moderation() {
+    let app = app().await;
+    let speaker = app.create_user_with_roles("Max", &["moderation"]).await;
+    let other = app.create_user_with_roles("Erika", &["treasurer"]).await;
+    let topics = [Topic::Playback];
+    let mut speaker = subscribe(&app, Some(&app.cookie_for(speaker)), &topics).await;
+    let mut other = subscribe(&app, Some(&app.cookie_for(other)), &topics).await;
+    let mut anonymous = subscribe(&app, None, &topics).await;
+    let mut control = music_control(&app).await;
+    let act = ActId::new();
+
+    control.send(local_playback(act, "paused", 12.5, 0.8)).await;
+    assert_eq!(speaker.next().await, playback(act, "paused", 12.5, 0.8));
+    // Reported again as it was: nothing new.
+    control.send(local_playback(act, "paused", 12.5, 0.8)).await;
+    control.send(local_playback(act, "paused", 12.5, 0.5)).await;
+    assert_eq!(speaker.next().await, playback(act, "paused", 12.5, 0.5));
+
+    // Closing the music control ends it.
+    control.close().await;
+    assert_eq!(speaker.next().await["playback"]["state"], "idle");
+
+    app.live.publish(Event::Resync);
+    for withheld in [&mut other, &mut anonymous] {
+        assert_eq!(withheld.next().await, json!({ "type": "resync" }));
+    }
+}
+
+#[tokio::test]
+async fn a_players_reports_are_passed_on_with_its_volume() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let mut speaker = subscribe(&app, Some(&admin), &[Topic::Playback]).await;
+    let address = app.serve().await;
+    let mut player = Ws::connect(address, "/api/ws/player?mode=player", &admin).await;
+    assert_eq!(player.next().await["type"], "active");
+    let mut control = Ws::connect(address, "/api/ws/player?mode=controller", &admin).await;
+    let state = control.next().await;
+    control
+        .send(json!({ "type": "select_player", "player_id": state["players"][0]["id"] }))
+        .await;
+
+    let report = json!({
+        "type": "status",
+        "state": "playing",
+        "position": 3.0,
+        "duration": 180.0,
+        "volume": 0.4,
+        "file": null,
+        "error": null,
+        "unlocked": true,
+    });
+    player.send(report).await;
+    // Selecting the player already told what it played: nothing.
+    let message = loop {
+        let message = speaker.next().await;
+        if message["playback"]["state"] == "playing" {
+            break message;
+        }
+    };
+    assert_eq!(message["playback"]["volume"], 0.4);
+    assert_eq!(message["playback"]["act_id"], Value::Null);
 }
