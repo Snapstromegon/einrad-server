@@ -398,10 +398,10 @@ Two or more whole Jury sessions of the same planned day that the Jury lead links
 _Avoid_: Parallel jury, Jury pair
 
 **Seat offset** (Platzversatz):
-The number added to a session's local seat numbers of one task in a Double jury, so the first session sits at T1 to T5 and the second at T6 to T10. (ADR 0027)
+The number added to a session's local seat numbers of one task in a Double jury, so the first session sits at T1 to T5 and the second at T6 to T10. **Reserve seats** take none. (ADR 0027)
 
 **Ride warning** (Fahrwarnung):
-A warning in the Jury plan that a linked judge rides in the block of a Durchgang (red) or in the block directly before or after it on the same day (amber); it never blocks the assignment.
+A warning in the Jury plan that a linked judge rides in the block of a Durchgang (red) or in the block directly before or after it on the same day (amber); in a **Double jury** the blocks of all linked sessions count. It never blocks the assignment.
 
 **Ride conflict** (Fahrkonflikt):
 A linked judge's rider has an act (also as Ersatzfahrer) in a category of a heat; nobody, Organizer and Support included, can newly register that judge for the heat's Vorlauf. A conflict that arises later (new act, changed category, rider added as replacement) is kept, counted and flagged for the Jury lead and in the club's warnings. Distinct from the **Ride warning**, which is about blocks in the Jury plan and never blocks. Finals are not checked yet (#408).
@@ -518,7 +518,8 @@ _Avoid_: Mapping, storage config
 - A **Block** has one home **Category** or runs one **Final**; its acts may interleave (A1, A3, A2, A4), each keeping its own category, heat and durations. A **Heat** belongs to the earliest **Block** holding its acts. **Custom entries** and **Breaks** fill the rest of the **Timeplan**.
 - A **Judge** may be a **Linked judge** of one **Rider** of the same club (a rider is linked to at most one judge). A **Judge** registers for **Jury units** (the Vorlauf of a **Heat**, or a **Final**) for **Tasks**; the **Jury plan** assigns each judge at most one task per jury unit.
 - A **Double jury** links two or more **Jury sessions** of one day; each has a **Seat offset** per **Task**, and no two linked sessions overlap on a **Seat** number. On the timeplan, interleaved acts of separate heats overlap: an act starts when the floor and its own heat's jury are free (ADR 0027).
-- A **Linked judge** gets a **Ride warning** for a **Jury session** that sits in or next to a block the rider rides in.
+- A **Linked judge** gets a **Ride warning** for a **Jury session** that sits in or next to a block the rider rides in, or whose **Double jury** partner does.
+- The Jury plan warns when sessions of two **Jury units** alternate (within one **Block**, a start of one lies between two starts of the other) without a **Double jury**, and when the sessions of a **Double jury** are planned on different days.
 - A **Linked judge** can't be registered for the Vorlauf of a **Heat** whose categories the rider rides in (a **Ride conflict**); a conflict that arises later is kept and flagged.
 - A **Booking** is a **Payment** of one **Club**, an **Unassigned booking** or an **Ignored booking**; a club's **Paid** amount is the sum of its payments, set against its **Amount due**.
 - A club's **Credited deployments** below its **Jury obligation** cost a **Jury fee** per missing **Jury deployment**.

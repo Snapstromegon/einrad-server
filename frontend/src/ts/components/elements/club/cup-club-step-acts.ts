@@ -852,7 +852,7 @@ export default class CupClubStepActs extends LitElement {
             @input=${this.onNewTitleInput}
         /></label>
         <label class="field"
-          ><span>Musik (optional, mp3, max. 10 MB)</span
+          ><span>Musik (optional, mp3, max. 50 MB)</span
           ><input
             type="file"
             accept=".mp3,audio/mpeg"
@@ -1696,7 +1696,7 @@ export default class CupClubStepActs extends LitElement {
           </form>
           ${this.renderUploadError(act)}
           <p class="hint">
-            Nur mp3, max. 10 MB. Bitte bringt die Musik zusätzlich auf einem
+            Nur mp3, max. 50 MB. Bitte bringt die Musik zusätzlich auf einem
             USB-Stick mit.
           </p>`
         : nothing

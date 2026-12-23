@@ -139,17 +139,14 @@ export default class CupViewRequestPasswordReset extends LitElement {
       throwOnError: false,
     });
 
-    if (resp.response.status === 404) {
-      this.error = "E-Mail nicht gefunden.";
-      return;
-    }
-
     if (resp.error) {
       this.error = (resp.error as { message?: string }).message || "";
       return;
     }
 
-    alert("Mail wurde versendet.");
+    alert(
+      "Falls ein Konto mit dieser Adresse existiert, wurde eine Mail versendet.",
+    );
     window.location.href = "/";
   }
 }

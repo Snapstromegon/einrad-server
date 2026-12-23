@@ -8,6 +8,7 @@ import {
   neededFor,
   present,
   reserveFor,
+  seatOffset,
   sessionLabel,
   TASKS,
   taskLabels,
@@ -43,7 +44,8 @@ export interface Seat {
 }
 
 type SeatSession = Parameters<typeof neededFor>[0] &
-  Parameters<typeof reserveFor>[0] & { id: string };
+  Parameters<typeof reserveFor>[0] &
+  Parameters<typeof seatOffset>[0] & { id: string };
 interface SeatAssignment {
   session_id: string;
   task: SeatTask;
@@ -136,7 +138,11 @@ export const seatRow = (
       return {
         task,
         number,
-        label: seatLabel(task, number, reserve),
+        label: seatLabel(
+          task,
+          number + (reserve ? 0 : seatOffset(session, task)),
+          reserve,
+        ),
         reserve,
         state: assignment ? "filled" : number <= needed ? "free" : "off",
         extra: !!assignment && number > needed,
