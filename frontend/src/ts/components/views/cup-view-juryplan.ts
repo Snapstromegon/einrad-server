@@ -278,6 +278,13 @@ export default class CupViewJuryplan extends LitElement {
                       </p>`
                       : nothing
                   }
+                  ${
+                    section.doubleJury
+                      ? html`<p class="muted">
+                          Doppeljury mit ${section.doubleJury.join(", ")}
+                        </p>`
+                      : nothing
+                  }
                   <table class="plan-table">
                     <tbody>
                       ${repeat(

@@ -18,7 +18,8 @@ pub struct EditJuryUnitResponse {}
 /// can register for it, its deployments and the judges it needs per task.
 /// Changing its deployments changes every club's registered deployments.
 /// The reserve counts are optional: absent keeps them. Lowering a needed or
-/// reserve count below an occupied seat is refused (409). Jury lead.
+/// reserve count below an occupied seat, or a count that makes two Durchgänge
+/// of a Double jury share a seat number, is refused (409). Jury lead.
 #[utoipa::path(
     post,
     tags=["command", "jury"],
