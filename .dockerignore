@@ -1,0 +1,16 @@
+# Allowlist: only what `make release` reads (the repo holds >200 GB of builds, worktrees and uploads).
+*
+!.cargo
+!.git
+!Cargo.toml
+!Cargo.lock
+!makefile
+!demo-data.toml
+!docs/sources
+!migrations
+!src
+!templates
+!frontend
+# Built on the host, maybe for another OS or CPU: the image builds its own.
+frontend/node_modules
+frontend/src/ts/gen

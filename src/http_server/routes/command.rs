@@ -34,6 +34,7 @@ mod delete_timeplan_entry;
 mod delete_video_application_pdf;
 mod delete_video_download;
 mod delete_video_share_root;
+mod dissolve_double_jury;
 mod dissolve_pair;
 mod edit_booking;
 mod edit_category;
@@ -90,6 +91,7 @@ mod retry_kuerfoto;
 mod retry_video_download;
 mod revoke_display;
 mod save_act_song;
+mod save_double_jury;
 mod save_federation_representative;
 mod save_federation_representative_group;
 mod save_nextcloud_profile;
@@ -149,6 +151,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(unlink_kuerfoto::unlink_kuerfoto))
         .routes(routes!(edit_jury_session::edit_jury_session))
         .routes(routes!(edit_jury_unit::edit_jury_unit))
+        .routes(routes!(save_double_jury::save_double_jury))
+        .routes(routes!(dissolve_double_jury::dissolve_double_jury))
         .routes(routes!(move_judge_registrations::move_judge_registrations))
         .routes(routes!(
             resolve_unmapped_registration::resolve_unmapped_registration

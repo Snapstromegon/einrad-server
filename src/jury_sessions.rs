@@ -10,7 +10,7 @@ use sqlx::SqliteConnection;
 use crate::{
     config::JurySessionConfig,
     http_server::HttpError,
-    ids::{CategoryId, JudgeId, JuryAssignmentId, JurySessionId, JuryUnitId},
+    ids::{CategoryId, DoubleJuryId, JudgeId, JuryAssignmentId, JurySessionId, JuryUnitId},
     jury::{self, JudgeTask, JuryUnitKind},
 };
 
@@ -144,6 +144,29 @@ pub struct SessionCategory {
     pub name: String,
 }
 
+/// A session's place in a Double jury (Doppeljury, ADR 0027).
+#[derive(Debug, Clone, Copy, serde::Serialize, utoipa::ToSchema)]
+pub struct SessionDoubleJury {
+    /// The same for all sessions of the link.
+    pub id: DoubleJuryId,
+    /// 1-based place in the link's order.
+    pub position: i64,
+    /// Added to the local seat number to get the displayed one.
+    pub offset_technical: i64,
+    pub offset_performance: i64,
+    pub offset_dismounts: i64,
+}
+
+impl SessionDoubleJury {
+    pub fn offset(&self, task: JudgeTask) -> i64 {
+        match task {
+            JudgeTask::Technical => self.offset_technical,
+            JudgeTask::Performance => self.offset_performance,
+            JudgeTask::Dismounts => self.offset_dismounts,
+        }
+    }
+}
+
 /// A jury session (Durchgang) of a jury unit.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct JurySession {
@@ -168,6 +191,13 @@ pub struct JurySession {
     pub override_reserve_technical: Option<i64>,
     pub override_reserve_performance: Option<i64>,
     pub override_reserve_dismounts: Option<i64>,
+    /// The Double jury the session is in.
+    pub double_jury: Option<SessionDoubleJury>,
+    /// The planned day of the session's first block; only the jury unit list
+    /// fills it.
+    #[serde(with = "crate::jury::iso_date::option")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub day: Option<time::Date>,
 }
 
 /// A stored session of a unit with its overrides.
@@ -181,6 +211,7 @@ pub struct SessionRow {
     pub reserve_technical: Option<i64>,
     pub reserve_performance: Option<i64>,
     pub reserve_dismounts: Option<i64>,
+    pub double_jury: Option<SessionDoubleJury>,
 }
 
 /// Every stored session with its overrides.
@@ -189,8 +220,13 @@ pub async fn load_session_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec<
         r#"
         SELECT id as "id!: JurySessionId", unit_id as "unit_id!: JuryUnitId",
             needed_technical, needed_performance, needed_dismounts,
-            reserve_technical, reserve_performance, reserve_dismounts
+            reserve_technical, reserve_performance, reserve_dismounts,
+            d.double_jury_id as "double_jury_id?: DoubleJuryId", d.position as "position?: i64",
+            d.offset_technical as "offset_technical?: i64",
+            d.offset_performance as "offset_performance?: i64",
+            d.offset_dismounts as "offset_dismounts?: i64"
         FROM jury_sessions
+        LEFT JOIN double_jury_sessions d ON d.session_id = jury_sessions.id
         "#
     )
     .fetch_all(conn)
@@ -205,6 +241,14 @@ pub async fn load_session_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec<
         reserve_technical: r.reserve_technical,
         reserve_performance: r.reserve_performance,
         reserve_dismounts: r.reserve_dismounts,
+        double_jury: r.double_jury_id.map(|id| SessionDoubleJury {
+            id,
+            // NOT NULL in a joined row.
+            position: r.position.unwrap_or_default(),
+            offset_technical: r.offset_technical.unwrap_or_default(),
+            offset_performance: r.offset_performance.unwrap_or_default(),
+            offset_dismounts: r.offset_dismounts.unwrap_or_default(),
+        }),
     })
     .collect())
 }
@@ -301,6 +345,8 @@ pub fn assemble(
                 override_reserve_technical: row.reserve_technical,
                 override_reserve_performance: row.reserve_performance,
                 override_reserve_dismounts: row.reserve_dismounts,
+                double_jury: row.double_jury,
+                day: None,
             };
             (key, session)
         })
@@ -554,6 +600,47 @@ fn refuse(message: &str) -> HttpError {
 
 fn not_found() -> HttpError {
     HttpError::StatusCode(StatusCode::NOT_FOUND)
+}
+
+/// The refusal of the triggers that seat a judge once per Double jury.
+fn link_refusal(e: sqlx::Error) -> HttpError {
+    if e.as_database_error()
+        .is_some_and(|e| e.message() == "double_jury_judge")
+    {
+        HttpError::Conflict(
+            "Die JurorIn ist in dieser Doppeljury schon in einem anderen Durchgang eingeteilt."
+                .to_string(),
+        )
+    } else {
+        e.into()
+    }
+}
+
+/// [`seat_name`] as shown: in a Double jury a regular seat adds the
+/// session's offset (ADR 0027).
+async fn shown_seat_name(
+    conn: &mut SqliteConnection,
+    session: JurySessionId,
+    task: JudgeTask,
+    seat: i64,
+    reserve: bool,
+) -> sqlx::Result<String> {
+    let offsets = sqlx::query!(
+        "SELECT offset_technical, offset_performance, offset_dismounts
+        FROM double_jury_sessions WHERE session_id = ?",
+        session
+    )
+    .fetch_optional(conn)
+    .await?;
+    let offset = match offsets {
+        Some(o) if !reserve => match task {
+            JudgeTask::Technical => o.offset_technical,
+            JudgeTask::Performance => o.offset_performance,
+            JudgeTask::Dismounts => o.offset_dismounts,
+        },
+        _ => 0,
+    };
+    Ok(seat_name(task, seat + offset, reserve))
 }
 
 /// Saves the split of a unit into sessions, in the caller's transaction (it
@@ -825,7 +912,8 @@ pub async fn set_sessions(
             id
         )
         .execute(&mut *conn)
-        .await?;
+        .await
+        .map_err(link_refusal)?;
         result.moved += 1;
     }
     for session in &removed {
@@ -984,11 +1072,8 @@ async fn used_seats(
     .collect())
 }
 
-fn no_such_seat(task: JudgeTask, seat: i64, reserve: bool) -> HttpError {
-    HttpError::ErrorMessages(format!(
-        "Platz {} gibt es in diesem Durchgang nicht.",
-        seat_name(task, seat, reserve)
-    ))
+fn no_such_seat(name: &str) -> HttpError {
+    HttpError::ErrorMessages(format!("Platz {name} gibt es in diesem Durchgang nicht."))
 }
 
 /// Assigns a judge a task and seat in a session; the unit is the session's.
@@ -1021,12 +1106,14 @@ pub async fn assign(
     let seat = match seat {
         Some(seat) => {
             if seat < 1 || seat > needed {
-                return Err(no_such_seat(task, seat, reserve));
+                return Err(no_such_seat(
+                    &shown_seat_name(conn, session, task, seat, reserve).await?,
+                ));
             }
             if used.contains(&seat) {
                 return Err(HttpError::Conflict(format!(
                     "Platz {} ist schon besetzt.",
-                    seat_name(task, seat, reserve)
+                    shown_seat_name(conn, session, task, seat, reserve).await?
                 )));
             }
             seat
@@ -1063,7 +1150,7 @@ pub async fn assign(
         Err(e) if jury::is_unique_violation(&e) => {
             Err(refuse("Die JurorIn ist hier schon eingeteilt."))
         }
-        Err(e) => Err(e.into()),
+        Err(e) => Err(link_refusal(e)),
     }
 }
 
@@ -1123,7 +1210,9 @@ pub async fn seat_judge(
     let (unit_kind, unit_id) = session_unit(conn, session).await?;
     let needed = session_seat_count(conn, session, task, reserve).await?;
     if seat < 1 || seat > needed {
-        return Err(no_such_seat(task, seat, reserve));
+        return Err(no_such_seat(
+            &shown_seat_name(conn, session, task, seat, reserve).await?,
+        ));
     }
     let current = sqlx::query!(
         r#"SELECT id as "id!: JuryAssignmentId", task as "task!: JudgeTask", seat as "seat!: i64",
@@ -1177,7 +1266,8 @@ pub async fn seat_judge(
             reserve,
         )
         .execute(&mut *conn)
-        .await?;
+        .await
+        .map_err(link_refusal)?;
         return Ok(if occupant.is_some() {
             SeatOutcome::Replaced
         } else {
@@ -1241,7 +1331,10 @@ pub async fn unit_of_session(
 
 /// The effective seat count (needed or reserve) of every (session, task) of
 /// a unit, taken before an edit.
-pub struct NeededSnapshot(Vec<(JurySessionId, JudgeTask, bool, i64)>);
+pub struct NeededSnapshot {
+    unit: JuryUnitId,
+    counts: Vec<(JurySessionId, JudgeTask, bool, i64)>,
+}
 
 /// Takes the unit's [`NeededSnapshot`].
 pub async fn needed_snapshot(
@@ -1271,7 +1364,7 @@ pub async fn needed_snapshot(
             }
         }
     }
-    Ok(NeededSnapshot(counts))
+    Ok(NeededSnapshot { unit, counts })
 }
 
 /// A split unit's Durchgang as people read it: its categories' names, `None`
@@ -1308,15 +1401,16 @@ async fn session_label(
     ))
 }
 
-/// After an edit, in the same transaction: refuses (409) when an effective
-/// needed or reserve count went down to below its highest occupied seat. Only
+/// After an edit, in the same transaction: refuses (409) when two sessions of
+/// a Double jury with a session of the unit now share a seat number, or when an effective needed or
+/// reserve count went down to below its highest occupied seat. Only
 /// a real lowering counts, so saving other fields of a unit whose migrated
 /// seats already exceed its count still works. Absent rows occupy nothing.
 pub async fn ensure_seats_fit(
     conn: &mut SqliteConnection,
     before: NeededSnapshot,
 ) -> Result<(), HttpError> {
-    for (session, task, reserve, old) in before.0 {
+    for (session, task, reserve, old) in before.counts {
         let new = session_seat_count(conn, session, task, reserve).await?;
         if new >= old {
             continue;
@@ -1349,12 +1443,38 @@ pub async fn ensure_seats_fit(
         };
         return Err(HttpError::Conflict(format!(
             "{prefix}Platz {} ist noch besetzt ({} {}). Erst den Platz freigeben, dann {what} senken.",
-            seat_name(task, highest.seat, reserve),
+            shown_seat_name(conn, session, task, highest.seat, reserve).await?,
             highest.firstname,
             highest.lastname,
         )));
     }
+    // A raised count can grow into the next session of a Double jury.
+    let overlap = sqlx::query_scalar!(
+        r#"
+        SELECT task as "task!: JudgeTask" FROM view_double_jury_overlap
+        WHERE double_jury_id IN (
+            SELECT d.double_jury_id FROM double_jury_sessions d
+            JOIN jury_sessions s ON s.id = d.session_id
+            WHERE s.unit_id = ?
+        )
+        LIMIT 1
+        "#,
+        before.unit
+    )
+    .fetch_optional(conn)
+    .await?;
+    if let Some(task) = overlap {
+        return Err(overlap_refusal(task));
+    }
     Ok(())
+}
+
+/// Two sessions of a Double jury would share a seat number of the task.
+pub fn overlap_refusal(task: JudgeTask) -> HttpError {
+    HttpError::Conflict(format!(
+        "In der Doppeljury würden sich die Plätze für {} überschneiden. Erst den Platzversatz der Doppeljury anpassen.",
+        task_name(task)
+    ))
 }
 
 /// Removes a judge from a session: the row that is not absent, else the
@@ -1406,7 +1526,7 @@ pub async fn set_absent(
         return Ok(());
     }
     if !absent {
-        let name = seat_name(row.task, row.seat, row.reserve);
+        let name = shown_seat_name(conn, row.session_id, row.task, row.seat, row.reserve).await?;
         let count = session_seat_count(conn, row.session_id, row.task, row.reserve).await?;
         if row.seat > count {
             return Err(HttpError::Conflict(format!(
@@ -1441,7 +1561,8 @@ pub async fn set_absent(
         assignment
     )
     .execute(conn)
-    .await?;
+    .await
+    .map_err(link_refusal)?;
     Ok(())
 }
 
@@ -1467,13 +1588,13 @@ pub async fn substitute_reserve(
         seat
     )
     .fetch_optional(&mut *conn)
-    .await?
-    .ok_or_else(|| {
-        refuse(&format!(
+    .await?;
+    let Some(absent) = absent else {
+        return Err(refuse(&format!(
             "Auf Platz {} sitzt niemand, der fehlen könnte.",
-            seat_label(task, seat)
-        ))
-    })?;
+            shown_seat_name(conn, session, task, seat, false).await?
+        )));
+    };
     let reserve = sqlx::query!(
         r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId"
         FROM jury_assignments
