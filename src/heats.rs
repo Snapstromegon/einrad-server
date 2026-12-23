@@ -200,9 +200,7 @@ pub async fn has_started(conn: &mut SqliteConnection, heat_id: HeatId) -> sqlx::
                 SELECT 1 FROM acts
                 JOIN view_act ON view_act.id = acts.id
                 JOIN categories ON categories.id = view_act.category_id
-                WHERE categories.heat_id = ?1
-                    AND (acts.started_at IS NOT NULL
-                        OR acts.id IN (SELECT act_id FROM act_reruns WHERE act_id IS NOT NULL))
+                WHERE categories.heat_id = ?1 AND acts.started_at IS NOT NULL
                     AND view_act.withdrawn_at IS NULL
             )
             OR EXISTS (

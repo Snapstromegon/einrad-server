@@ -127,7 +127,7 @@ async fn reset_entry(db: &mut sqlx::SqliteConnection, id: i64) -> Result<(), sql
     .execute(&mut *db)
     .await?;
     sqlx::query!(
-        "UPDATE timeplan_slots SET started_at = NULL, ended_at = NULL WHERE timeplan_id = ? AND act_id IS NULL",
+        "UPDATE timeplan_slots SET started_at = NULL, ended_at = NULL WHERE timeplan_id = ? AND label IS NOT NULL",
         id
     )
     .execute(&mut *db)

@@ -38,6 +38,7 @@ import {
   participantName,
   sponsorImage,
   startCategory,
+  RERUN_LABEL,
   startActId,
   startName,
   type TimeplanStart,
@@ -649,7 +650,7 @@ export default class CupViewInfoBoard extends LitElement {
           }
           ${currentAct && startName(currentAct) ? html`<h1>${startName(currentAct)}</h1>` : nothing}
           ${this.renderPerformers(startActId(currentAct))}
-          <h3>${currentAct && startCategory(currentAct)}</h3>
+          <h3>${currentAct && startCategory(currentAct)}${currentAct?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
         </div>`;
       case TimeplanStatus.Judging:
         return html`<div class="judging">
@@ -660,7 +661,7 @@ export default class CupViewInfoBoard extends LitElement {
             <h3>Das war...</h3>
             ${lastAct && startName(lastAct) ? html`<h1>${startName(lastAct)}</h1>` : nothing}
             ${this.renderPerformers(startActId(lastAct))}
-            <h3>${lastAct && startCategory(lastAct)}</h3>
+            <h3>${lastAct && startCategory(lastAct)}${lastAct?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
             <cup-clock></cup-clock>
           </section>
         </div>`;
@@ -695,7 +696,8 @@ export default class CupViewInfoBoard extends LitElement {
     const timeplan = this.predictedTimeplan;
     const acts = (timeplan?.items ?? []).flatMap(blockPlayedActs);
     const playing = this.videoPlayback?.act_id;
-    const act = acts.find((a) => a.id === playing);
+    // The running one: the act may also have run before (heat, rerun).
+    const act = acts.find((a) => a.id === playing && a.status === "Started");
     const next = nextVideoAct(acts, playing);
     return html`<cup-hall-video
       .playback=${this.videoPlayback}
@@ -704,7 +706,7 @@ export default class CupViewInfoBoard extends LitElement {
       <div class="video-heading">
         ${act?.name ? html`<h1>${act.name}</h1>` : nothing}
         ${this.renderPerformers(playing)}
-        <h3>${act?.category_description}</h3>
+        <h3>${act?.category_description}${act?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
       </div>
     </cup-hall-video>`;
   }
