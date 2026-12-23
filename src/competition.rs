@@ -1,3 +1,12 @@
+//! The competition: one per database (ADR 0001), so "current" is the row with the
+//! latest start date. The database is its source, the competition file only an
+//! import (ADR 0005).
+//!
+//! [`upsert_competition`] writes neither the colors (`crate::colors`) nor the logo,
+//! images and sponsors, which have their own writers. The publication
+//! timestamps have their own commands, but a file import also unpublishes the
+//! jury plan (`crate::seed`).
+
 use time::{Date, OffsetDateTime};
 
 use crate::{
@@ -86,6 +95,9 @@ pub struct Features {
     /// Clubs can add an extra description for the moderation while registering
     /// their acts.
     pub moderation_input: Option<bool>,
+    /// The music control plays the videos of video acts, and the info boards
+    /// show them.
+    pub hall_video: Option<bool>,
 }
 
 /// Whether each feature is on, after [`Features::resolve`].
@@ -93,6 +105,7 @@ pub struct Features {
 pub struct ResolvedFeatures {
     pub jury_registration: bool,
     pub moderation_input: bool,
+    pub hall_video: bool,
 }
 
 impl Features {
@@ -102,11 +115,12 @@ impl Features {
     }
 
     /// Fills in what's unset with each feature's build default: the jury
-    /// registration is on, the moderation input is off.
+    /// registration and the hall video are on, the moderation input is off.
     pub fn resolve(&self) -> ResolvedFeatures {
         ResolvedFeatures {
             jury_registration: self.jury_registration.unwrap_or(true),
             moderation_input: self.moderation_input.unwrap_or(false),
+            hall_video: self.hall_video.unwrap_or(true),
         }
     }
 
@@ -218,6 +232,7 @@ impl Competition {
                 jury_registration_end as "jury_registration_end: OffsetDateTime",
                 feature_jury_registration as "feature_jury_registration: bool",
                 feature_moderation_input as "feature_moderation_input: bool",
+                feature_hall_video as "feature_hall_video: bool",
                 photos_source,
                 photos_user,
                 photos_password,
@@ -275,6 +290,7 @@ impl Competition {
                 features: Features {
                     jury_registration: row.feature_jury_registration,
                     moderation_input: row.feature_moderation_input,
+                    hall_video: row.feature_hall_video,
                 },
                 photos: row.photos_source.map(|source| PhotosSettings {
                     source,
@@ -429,11 +445,11 @@ pub async fn upsert_competition(
             payment_deadline, payment_account_holder, payment_iban, payment_bic, payment_reference,
             jury_min_age, jury_deployments_per_two_acts, jury_missing_deployment_fee,
             jury_registration_end, feature_jury_registration, feature_moderation_input,
-            photos_source, photos_user, photos_password, trophy_places, trophy_winners_get_medal,
+            feature_hall_video, photos_source, photos_user, photos_password, trophy_places, trophy_winners_get_medal,
             replacements_get_medal, finals_get_certificates
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?
+            ?, ?, ?, ?, ?
         )
         ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
@@ -461,6 +477,7 @@ pub async fn upsert_competition(
             jury_registration_end = excluded.jury_registration_end,
             feature_jury_registration = excluded.feature_jury_registration,
             feature_moderation_input = excluded.feature_moderation_input,
+            feature_hall_video = excluded.feature_hall_video,
             photos_source = excluded.photos_source,
             photos_user = excluded.photos_user,
             photos_password = excluded.photos_password,
@@ -495,6 +512,7 @@ pub async fn upsert_competition(
         jury.and_then(|jury| jury.registration_end),
         config.features.jury_registration,
         config.features.moderation_input,
+        config.features.hall_video,
         photos.map(|photos| &photos.source),
         photos.and_then(|photos| photos.user.as_ref()),
         photos.and_then(|photos| photos.password.as_ref()),
@@ -517,18 +535,23 @@ mod tests {
         let on = Features {
             jury_registration: Some(true),
             moderation_input: Some(true),
+            hall_video: Some(true),
         };
         let off = Features {
             jury_registration: Some(false),
             moderation_input: Some(false),
+            hall_video: Some(false),
         };
         let unset = Features::default();
         assert!(on.resolve().jury_registration);
         assert!(on.resolve().moderation_input);
+        assert!(on.resolve().hall_video);
         assert!(!off.resolve().jury_registration);
         assert!(!off.resolve().moderation_input);
+        assert!(!off.resolve().hall_video);
         assert!(unset.resolve().jury_registration);
         assert!(!unset.resolve().moderation_input);
+        assert!(unset.resolve().hall_video);
         assert_eq!(Features::of(None), unset.resolve());
     }
 }

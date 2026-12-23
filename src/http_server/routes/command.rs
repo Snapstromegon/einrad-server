@@ -52,6 +52,8 @@ mod image_support;
 mod import_competition;
 mod import_federation_representative_preset;
 mod leave_pair;
+mod link_kuerfoto_from_source;
+mod link_kuerfoto_url;
 mod link_pair;
 mod login;
 mod logout;
@@ -86,6 +88,7 @@ mod reset_block_order;
 mod reset_password;
 mod resolve_unmapped_registration;
 mod restore_db_backup;
+mod retry_kuerfoto;
 mod retry_video_download;
 mod revoke_display;
 mod save_act_song;
@@ -112,6 +115,7 @@ mod set_club_group_type;
 mod set_club_responsible;
 mod set_competition_logo;
 mod set_fee_waived;
+mod set_ffmpeg_max_jobs;
 mod set_final_placement;
 mod set_final_published;
 mod set_heat_skip;
@@ -137,12 +141,19 @@ mod test_video_share_root;
 mod timeplan_backward;
 mod timeplan_forward;
 mod unassign_judge;
+mod unlink_kuerfoto;
 mod update_sponsor;
 mod upload_sponsor_image;
 mod verify_email;
 
 pub fn get_command_router() -> OpenApiRouter {
     OpenApiRouter::new()
+        .routes(routes!(
+            link_kuerfoto_from_source::link_kuerfoto_from_source
+        ))
+        .routes(routes!(link_kuerfoto_url::link_kuerfoto_url))
+        .routes(routes!(retry_kuerfoto::retry_kuerfoto))
+        .routes(routes!(unlink_kuerfoto::unlink_kuerfoto))
         .routes(routes!(edit_jury_session::edit_jury_session))
         .routes(routes!(edit_jury_unit::edit_jury_unit))
         .routes(routes!(save_double_jury::save_double_jury))
@@ -214,6 +225,7 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(set_video_downloads::set_video_downloads))
         .routes(routes!(set_video_size_limits::set_video_size_limits))
+        .routes(routes!(set_ffmpeg_max_jobs::set_ffmpeg_max_jobs))
         .routes(routes!(set_act_withdrawn::set_act_withdrawn))
         .routes(routes!(set_fee_waived::set_fee_waived))
         .routes(routes!(set_act_format::set_act_format))

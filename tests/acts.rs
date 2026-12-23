@@ -129,7 +129,7 @@ async fn song_checker_can_persist_the_original_song_choice() {
 }
 
 #[tokio::test]
-async fn song_checker_can_renormalize_one_act_and_replace_its_old_copy() {
+async fn a_failed_renormalization_keeps_the_old_copy() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db.clone()).await;
     let (owner, single, pair) = club_with_acts(&app).await;
@@ -181,39 +181,127 @@ async fn song_checker_can_renormalize_one_act_and_replace_its_old_copy() {
         )
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    let queued_file: String =
-        sqlx::query_scalar("SELECT song_file_normalized FROM acts WHERE id = ?")
-            .bind(single)
-            .fetch_one(&db)
-            .await
-            .unwrap();
-    // The status isn't checked here: the job may already have finished.
-    assert_ne!(queued_file, "old.normalized.mp3");
+    // Long enough for the job to fail on the empty source.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert_eq!(
-        sqlx::query_scalar::<_, String>("SELECT song_file_normalized FROM acts WHERE id = ?")
-            .bind(pair)
-            .fetch_one(&db)
-            .await
-            .unwrap(),
+        normalized_file_of(&db, single).await.unwrap(),
+        "old.normalized.mp3"
+    );
+    assert_eq!(normalization_status_of(&db, single).await, "done");
+    assert_eq!(
+        normalized_file_of(&db, pair).await.unwrap(),
         "other.normalized.mp3"
     );
+    assert!(uploaded.join("source.mp3").exists());
+    assert_eq!(
+        file_names(&normalized),
+        ["old.normalized.mp3", "other.normalized.mp3"]
+    );
+}
 
-    let mut status = "pending".to_string();
+#[tokio::test]
+async fn renormalizing_swaps_the_copy_once_it_is_ready() {
+    let Some(tone) = tone() else {
+        eprintln!("Skipped: ffmpeg is not installed");
+        return;
+    };
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db.clone()).await;
+    let (_, single, _) = club_with_acts(&app).await;
+    let checker_id = app
+        .create_user_with_roles("Checker", &["music_check"])
+        .await;
+    let checker = app.cookie_for(checker_id);
+    let uploaded = app.data_path().join("songs/uploaded");
+    let normalized = app.data_path().join("songs/normalized");
+    std::fs::create_dir_all(&uploaded).unwrap();
+    std::fs::create_dir_all(&normalized).unwrap();
+    std::fs::write(uploaded.join(format!("{single}.mp3")), tone).unwrap();
+    let current = "old.normalized.mp3";
+    std::fs::write(normalized.join(current), b"current copy").unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = ?, song_file_name = 'tone.mp3', \
+         song_file_normalized = ?, normalization_status = 'done' WHERE id = ?",
+    )
+    .bind(format!("{single}.mp3"))
+    .bind(current)
+    .bind(single)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let response = app
+        .post(
+            "/api/command/renormalize_song",
+            json!({ "act_id": single }),
+            Some(&checker),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let mut copy = current.to_string();
     for _ in 0..100 {
-        status = sqlx::query_scalar("SELECT normalization_status FROM acts WHERE id = ?")
-            .bind(single)
-            .fetch_one(&db)
-            .await
-            .unwrap();
-        if status != "pending" {
+        // Never without a playable copy.
+        assert_eq!(normalization_status_of(&db, single).await, "done");
+        copy = normalized_file_of(&db, single).await.unwrap();
+        if copy != current {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert!(matches!(status.as_str(), "done" | "failed" | "invalid"));
-    assert!(uploaded.join("source.mp3").exists());
-    assert!(!normalized.join("old.normalized.mp3").exists());
-    assert!(normalized.join("other.normalized.mp3").exists());
+    assert_ne!(copy, current);
+    assert!(normalized.join(&copy).is_file());
+    // Players may still hold the previous copy.
+    assert!(normalized.join("old.normalized.mp3").is_file());
+}
+
+#[tokio::test]
+async fn a_renormalization_does_not_replace_a_newer_copy() {
+    let Some(tone) = tone() else {
+        eprintln!("Skipped: ffmpeg is not installed");
+        return;
+    };
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db.clone()).await;
+    let (_, single, _) = club_with_acts(&app).await;
+    let admin = app.create_admin().await;
+    let uploaded = app.data_path().join("songs/uploaded");
+    let normalized = app.data_path().join("songs/normalized");
+    std::fs::create_dir_all(&uploaded).unwrap();
+    std::fs::create_dir_all(&normalized).unwrap();
+    std::fs::write(uploaded.join("source.mp3"), tone).unwrap();
+    std::fs::write(normalized.join("old.normalized.mp3"), b"old copy").unwrap();
+    sqlx::query(
+        "UPDATE acts SET song_file = 'source.mp3', song_file_name = 'source.mp3', \
+         song_file_normalized = 'old.normalized.mp3', normalization_status = 'done' \
+         WHERE id = ?",
+    )
+    .bind(single)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let response = app
+        .post(
+            "/api/command/renormalize_song",
+            json!({ "act_id": single }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    // Another upload wins the race.
+    sqlx::query("UPDATE acts SET song_file_normalized = 'new.normalized.mp3' WHERE id = ?")
+        .bind(single)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert_eq!(
+        normalized_file_of(&db, single).await.unwrap(),
+        "new.normalized.mp3"
+    );
+    assert_eq!(file_names(&normalized), ["old.normalized.mp3"]);
 }
 
 #[tokio::test]
@@ -275,21 +363,15 @@ async fn admin_can_renormalize_all_available_songs_and_skip_missing_uploads() {
     assert_eq!(missing_status, "done");
     assert!(normalized.join("missing.normalized.mp3").exists());
 
-    let mut status = "pending".to_string();
-    for _ in 0..100 {
-        status = sqlx::query_scalar("SELECT normalization_status FROM acts WHERE id = ?")
-            .bind(single)
-            .fetch_one(&db)
-            .await
-            .unwrap();
-        if status != "pending" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    assert!(matches!(status.as_str(), "done" | "failed" | "invalid"));
+    // Long enough for the job to fail on the empty source.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert_eq!(normalization_status_of(&db, single).await, "done");
+    assert_eq!(
+        normalized_file_of(&db, single).await.unwrap(),
+        "old.normalized.mp3"
+    );
     assert!(uploaded.join("source.mp3").exists());
-    assert!(!normalized.join("old.normalized.mp3").exists());
+    assert!(normalized.join("old.normalized.mp3").exists());
 }
 
 /// Category of the act of the given type the rider takes part in.
@@ -518,47 +600,13 @@ async fn save_act_song_stores_file_and_metadata() {
 }
 
 /// The normalization starts right after the upload and reads the file, so the
-/// song must be written when the command answers. A named pipe makes the
-/// write wait for a reader that starts late.
-#[cfg(unix)]
+/// song must be written when the command answers.
 #[tokio::test]
 async fn save_act_song_answers_after_the_song_is_written() {
-    use std::{
-        io::Read,
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-        time::Duration,
-    };
-
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let (cookie, single, _) = club_with_acts(&app).await;
-    std::fs::create_dir_all(app.data_path().join("songs/uploaded")).unwrap();
-    let path = app
-        .data_path()
-        .join("songs/uploaded")
-        .join(format!("{single}.mp3"));
-    let mkfifo = std::process::Command::new("mkfifo")
-        .arg(&path)
-        .status()
-        .unwrap();
-    assert!(mkfifo.success());
-    // More than a pipe holds, so the write blocks until the reader reads.
     let contents = common::fake_mp3_with(&vec![7u8; 1024 * 1024]);
-    let reading = Arc::new(AtomicBool::new(false));
-    let reader = std::thread::spawn({
-        let reading = reading.clone();
-        move || {
-            let mut file = std::fs::File::open(path).unwrap();
-            std::thread::sleep(Duration::from_millis(500));
-            reading.store(true, Ordering::SeqCst);
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            data
-        }
-    });
 
     let response = app
         .post_file(
@@ -570,11 +618,68 @@ async fn save_act_song_answers_after_the_song_is_written() {
         .await;
 
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert!(
-        reading.load(Ordering::SeqCst),
-        "answered before the song was written"
+    let path = app.data_path().join(format!("songs/uploaded/{single}.mp3"));
+    assert_eq!(std::fs::read(path).unwrap(), contents);
+}
+
+#[tokio::test]
+async fn a_failed_upload_keeps_the_stored_song() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db.clone()).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uri = format!("/api/command/save_act_song?act_id={single}");
+    let first = common::fake_mp3_with(b"first");
+    let response = app
+        .post_file(&uri, "first.mp3", &first, Some(&cookie))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    sqlx::query(
+        "CREATE TRIGGER fail_upload BEFORE UPDATE OF song_file ON acts \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let response = app
+        .post_file(
+            &uri,
+            "second.mp3",
+            &common::fake_mp3_with(b"second"),
+            Some(&cookie),
+        )
+        .await;
+
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    let uploaded = app.data_path().join("songs/uploaded");
+    assert_eq!(
+        std::fs::read(uploaded.join(format!("{single}.mp3"))).unwrap(),
+        first
     );
-    assert_eq!(reader.join().unwrap(), contents);
+    assert_eq!(file_names(&uploaded), [format!("{single}.mp3")]);
+    assert_eq!(get_act(&app, single).await["song_file_name"], "first.mp3");
+}
+
+#[tokio::test]
+async fn a_failed_rename_leaves_no_trace() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let (cookie, single, _) = club_with_acts(&app).await;
+    let uploaded = app.data_path().join("songs/uploaded");
+    std::fs::create_dir_all(uploaded.join(format!("{single}.mp3"))).unwrap();
+
+    let response = app
+        .post_file(
+            &format!("/api/command/save_act_song?act_id={single}"),
+            "Mein Lied.mp3",
+            common::FAKE_MP3,
+            Some(&cookie),
+        )
+        .await;
+
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(file_names(&uploaded), [format!("{single}.mp3")]);
+    assert_eq!(get_act(&app, single).await["song_file"], Value::Null);
 }
 
 #[tokio::test]
@@ -602,6 +707,11 @@ async fn save_act_song_replaces_previous_upload() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(get_act(&app, single).await["song_checked"], true);
+    let original = json!({ "act_id": single, "use_original_song": true });
+    let response = app
+        .post("/api/command/set_original_song", original, Some(&admin))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let first_copy = normalized_file_of(&db, single).await;
     app.post_file(
         &uri,
@@ -626,6 +736,7 @@ async fn save_act_song_replaces_previous_upload() {
     assert_ne!(normalized_file_of(&db, single).await, first_copy);
     // Nobody has listened to the new file yet.
     assert_eq!(act["song_checked"], false);
+    assert_eq!(act["use_original_song"], false);
 }
 
 #[tokio::test]
@@ -1214,24 +1325,47 @@ async fn withdrawn_act_leaves_the_startlist_and_keeps_its_fee() {
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
 }
 
-#[tokio::test]
-async fn uploaded_song_gets_a_normalized_copy() {
-    let db = common::in_memory_migrated().await;
-    // A short tone as mp3; without ffmpeg there is nothing to test.
-    let dir = std::env::temp_dir().join(format!("song-{}", Uuid::now_v7()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("tone.mp3");
+/// A short tone as mp3; `None` without ffmpeg, where there is nothing to test.
+fn tone() -> Option<Vec<u8>> {
+    let path = std::env::temp_dir().join(format!("song-{}.mp3", Uuid::now_v7()));
     let generated = std::process::Command::new("ffmpeg")
         .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
         .arg("sine=frequency=440:duration=3")
-        .arg(&source)
+        .arg(&path)
         .status();
     if !generated.is_ok_and(|status| status.success()) {
+        return None;
+    }
+    let song = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    Some(song)
+}
+
+async fn normalization_status_of(db: &sqlx::SqlitePool, act: ActId) -> String {
+    sqlx::query_scalar("SELECT normalization_status FROM acts WHERE id = ?")
+        .bind(act)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+/// The names of the files in `dir`, sorted.
+fn file_names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn uploaded_song_gets_a_normalized_copy() {
+    let db = common::in_memory_migrated().await;
+    let Some(song) = tone() else {
         eprintln!("Skipped: ffmpeg is not installed");
         return;
-    }
-    let song = std::fs::read(&source).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
+    };
 
     let app = TestApp::new(db).await;
     let (cookie, single, _) = club_with_acts(&app).await;

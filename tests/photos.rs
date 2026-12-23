@@ -369,6 +369,62 @@ async fn the_newest_photo_of_a_nextcloud_folder() {
     assert_eq!(body, "original of 1");
 }
 
+/// A public share with a password. Nextcloud answers public WebDAV only with
+/// `X-Requested-With: XMLHttpRequest`.
+async fn fake_share(request: Request) -> Response {
+    let expected = format!("Basic {}", base64_encode(b"AbC123:geheim"));
+    let headers = request.headers();
+    if headers
+        .get(header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap())
+        != Some(expected.as_str())
+        || headers.get("x-requested-with").is_none()
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match (request.method().as_str(), request.uri().path()) {
+        ("PROPFIND", "/public.php/webdav/") => multistatus(&[
+            ("/public.php/webdav/", None),
+            (
+                "/public.php/webdav/a.jpg",
+                Some(("Tue, 13 Oct 2026 10:00:00 GMT", "image/jpeg", "1")),
+            ),
+        ])
+        .into_response(),
+        ("GET", "/public.php/webdav/a.jpg") => {
+            ([(header::CONTENT_TYPE, "image/jpeg")], "original of a").into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[tokio::test]
+async fn a_password_protected_share_is_listed_and_shown() {
+    let db = common::in_memory_migrated().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let app = Router::new().fallback(any(fake_share));
+        axum::serve(listener, app).await.unwrap();
+    });
+    let app = TestApp::with_photos(
+        db,
+        PhotosSettings {
+            source: format!("http://{address}/s/AbC123"),
+            user: None,
+            password: Some("geheim".into()),
+        },
+    )
+    .await;
+    let admin = app.create_admin().await;
+    app.sync_photos().await.unwrap();
+
+    assert_eq!(
+        follow(&app, &admin, "/api/photos/newest").await,
+        ("original of a".to_owned(), "image/jpeg".to_owned())
+    );
+}
+
 async fn follow_id(app: &TestApp, cookie: &str, url: &str) -> (String, StatusCode) {
     let image = app.get(url, Some(cookie)).await;
     (

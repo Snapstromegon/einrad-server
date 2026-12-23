@@ -49,7 +49,7 @@
 //! ended at the same time, so "ended and empty" means "skipped".
 
 use crate::act_format::ActFormat;
-use crate::competition::Competition;
+use crate::competition::{Competition, Features};
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
 use std::collections::{HashMap, HashSet};
 
@@ -251,6 +251,17 @@ pub struct CategoryInfo {
     pub judge_duration_seconds: i64,
 }
 
+/// Whether an act's video can play in the hall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HallVideo {
+    /// The server has a downloaded copy.
+    Ready,
+    Missing,
+    /// The competition plays no videos in the hall.
+    Off,
+}
+
 /// An act in a start block.
 #[derive(Debug, Clone)]
 pub struct ActSlot {
@@ -264,8 +275,7 @@ pub struct ActSlot {
     pub ended_at: Option<OffsetDateTime>,
     pub music_started_at: Option<OffsetDateTime>,
     pub act_format: ActFormat,
-    /// Whether the server has a downloaded copy of its video.
-    pub has_video: bool,
+    pub hall_video: HallVideo,
     /// Whether it sits in its block's stored slots, rather than coming from
     /// the block's home category.
     pub stored: bool,
@@ -677,6 +687,7 @@ pub async fn load(db: &mut SqliteConnection) -> sqlx::Result<Timeplan> {
 /// effective warm-ups, as `audience` may see it.
 pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Result<Timeplan> {
     let public = audience == Audience::Public;
+    let hall_video = Features::current(&mut *db).await?.hall_video;
     let mut category_order: HashMap<CategoryId, i64> = HashMap::new();
     let categories: HashMap<CategoryId, CategoryInfo> = sqlx::query!(
         r#"
@@ -776,7 +787,11 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         ended_at: row.ended_at,
         music_started_at: row.music_started_at,
         act_format: row.act_format,
-        has_video: row.has_video,
+        hall_video: match (hall_video, row.has_video) {
+            (false, _) => HallVideo::Off,
+            (true, true) => HallVideo::Ready,
+            (true, false) => HallVideo::Missing,
+        },
         stored: false,
     })
     .collect();

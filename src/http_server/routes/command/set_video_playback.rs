@@ -6,6 +6,7 @@ use tracing::{instrument, warn};
 use utoipa::ToSchema;
 
 use crate::{
+    competition::Features,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     ids::ActId,
     player::PlayerHub,
@@ -65,6 +66,11 @@ pub async fn set_video_playback(
     if !(state.position >= 0.0 && state.position.is_finite()) {
         return Err(HttpError::BadRequestMessage(
             "Ungültige Position.".to_string(),
+        ));
+    }
+    if !Features::current(&db).await?.hall_video {
+        return Err(HttpError::BadRequestMessage(
+            "Bei diesem Wettkampf laufen keine Videos in der Halle.".to_string(),
         ));
     }
     let mut tx = begin_write(&db).await?;

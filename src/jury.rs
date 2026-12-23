@@ -1815,7 +1815,7 @@ mod tests {
             ended_at: None,
             music_started_at: None,
             act_format: crate::act_format::ActFormat::Live,
-            has_video: false,
+            hall_video: crate::timeplan::HallVideo::Missing,
             predicted_start: at,
             predicted_end: at,
             planned_start: at,

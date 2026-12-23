@@ -450,7 +450,7 @@ export default class CupViewStartlist extends LitElement {
 
   override render() {
     return html`<header>
-        <img src=${competitionLogo()} />
+        <img src=${competitionLogo()} alt="" />
         <h1>Startliste ${competitionName(this.systemStatus?.competition)}</h1>
         <span class="date"
           >${

@@ -980,9 +980,9 @@ export default class CupTimeplan extends LitElement {
     const problem = songProblem(act);
     const video = start.act_format === "video";
     const [tone, icon, label] = video
-      ? start.has_video
-        ? ["muted", "videocam", "Video-Kür"]
-        : ["bad", "videocam_off", "Video-Kür: kein Video auf dem Server"]
+      ? start.hall_video === "missing"
+        ? ["bad", "videocam_off", "Video-Kür: kein Video auf dem Server"]
+        : ["muted", "videocam", "Video-Kür"]
       : needsSong(act)
         ? ["bad", "music_off", "Keine Musik hochgeladen"]
         : problem

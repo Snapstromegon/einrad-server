@@ -186,7 +186,7 @@ How an act is performed: `live` (rides on the floor to its uploaded song, the de
 _Avoid_: Act type (for this meaning)
 
 **Hall video** (Saalvideo):
-The video of the running video act as the music control plays it, always muted; the info boards mirror it. Its playback (playing or paused, and where) is in the database until the act ends. Only the downloaded copy is played. (#413)
+The video of the running video act as the music control plays it, always muted; the info boards mirror it. Its playback (playing or paused, and where) is in the database until the act ends. Only the downloaded copy is played. A competition can switch it off (`hall_video`). (#413)
 
 **Music length** (Musiklänge):
 How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.

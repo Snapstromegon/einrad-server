@@ -28,7 +28,7 @@ use axum::body::Bytes;
 use percent_encoding::percent_decode_str;
 use reqwest::{
     Method,
-    header::{CONTENT_TYPE, HeaderValue},
+    header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc2822};
@@ -36,7 +36,12 @@ use tracing::{info, warn};
 use url::Url;
 use utoipa::ToSchema;
 
-use crate::{competition::Competition, reloadable_sqlite::ReloadableSqlite};
+use crate::{
+    competition::Competition,
+    kuerfotos,
+    reloadable_sqlite::ReloadableSqlite,
+    video_download::{FetchError, read_limited},
+};
 
 /// How often the source is listed.
 pub const POLL_EVERY: Duration = Duration::from_secs(5);
@@ -261,7 +266,14 @@ impl Photos {
     pub fn new() -> Result<Arc<Self>, String> {
         // reqwest uses rustls without a crypto provider of its own.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        // Nextcloud answers a public share's WebDAV only with this header;
+        // other servers ignore it.
+        let headers = HeaderMap::from_iter([(
+            HeaderName::from_static("x-requested-with"),
+            HeaderValue::from_static("XMLHttpRequest"),
+        )]);
         let http = reqwest::Client::builder()
+            .default_headers(headers)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .build()
@@ -477,6 +489,79 @@ impl Photos {
             }
         }
         Ok(true)
+    }
+
+    /// Where the listed photo `id` is, as a Kürfoto stores it: the location
+    /// (WebDAV href or local path), which unlike the id doesn't change with
+    /// the file, and the photo source it is in.
+    pub fn location_of(&self, id: &str) -> Option<(String, String)> {
+        let state = self.lock();
+        let photo = state.photos.iter().find(|photo| photo.id == id)?;
+        Some((
+            photo.location.clone(),
+            state.settings.as_ref()?.source.clone(),
+        ))
+    }
+
+    /// The file at `location` of the photo source `photo_source`, as it is
+    /// (not scaled by Nextcloud's preview), at most [`kuerfotos::MAX_BYTES`].
+    /// The error is for people.
+    pub async fn read_original(
+        &self,
+        location: &str,
+        photo_source: &str,
+    ) -> Result<Vec<u8>, String> {
+        let source = {
+            let state = self.lock();
+            if state.settings.as_ref().map(|s| s.source.as_str()) != Some(photo_source) {
+                return Err("Das Foto ist aus einer anderen Fotoquelle.".to_owned());
+            }
+            state.source.clone().ok_or("Die Fotoquelle ist ungültig.")?
+        };
+        let unreadable = || "Das Foto ist in der Fotoquelle nicht erreichbar.".to_owned();
+        let too_large = || "Die Datei ist größer als 25 MB.".to_owned();
+        match source {
+            Source::Local(dir) => {
+                let path = PathBuf::from(location);
+                if !path.starts_with(&dir) {
+                    return Err(unreadable());
+                }
+                let metadata = tokio::fs::metadata(&path).await.map_err(|_| unreadable())?;
+                if !metadata.is_file() {
+                    return Err(unreadable());
+                }
+                if metadata.len() > kuerfotos::MAX_BYTES as u64 {
+                    return Err(too_large());
+                }
+                tokio::fs::read(&path).await.map_err(|_| unreadable())
+            }
+            Source::WebDav { folder, auth, .. } => {
+                let url = folder.join(location).map_err(|_| unreadable())?;
+                // An href is a path on the server; never follow one to
+                // another host with the login.
+                if url.origin() != folder.origin() {
+                    return Err(unreadable());
+                }
+                let mut request = self.http.get(url);
+                if let Some((user, password)) = &auth {
+                    request = request.basic_auth(user, Some(password));
+                }
+                let response = request
+                    .send()
+                    .await
+                    .and_then(reqwest::Response::error_for_status)
+                    .map_err(|e| {
+                        warn!("Couldn't read {location}: {}", e.without_url());
+                        unreadable()
+                    })?;
+                read_limited(response, kuerfotos::MAX_BYTES)
+                    .await
+                    .map_err(|e| match e {
+                        FetchError::TooLarge => too_large(),
+                        _ => unreadable(),
+                    })
+            }
+        }
     }
 
     /// A photo's image, unless it's unknown or hidden.

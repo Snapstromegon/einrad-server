@@ -18,6 +18,7 @@ const storedVideos = (count: number) =>
 import "../elements/cup-federation-representatives.js";
 import "../elements/cup-nextcloud-profiles.js";
 import "../elements/cup-video-share-roots.js";
+import "../elements/cup-work-queues.js";
 
 /** One row per setting; a new setting is one more line here. */
 const rows = (
@@ -31,9 +32,9 @@ const rows = (
 
 /**
  * System settings (Systemadmin, `manage_system`): the official video form
- * URL, whether the server downloads videos and the Nextcloud profiles and
- * share roots of all events. Secrets never leave the server; the API only
- * says whether they are set.
+ * URL, how many ffmpeg jobs run at once, whether the server downloads videos and the Nextcloud profiles and
+ * share roots of all events, and the background work queues. Secrets never
+ * leave the server; the API only says whether they are set.
  */
 @customElement("cup-view-admin-system")
 export default class CupViewAdminSystem extends LitElement {
@@ -115,6 +116,23 @@ export default class CupViewAdminSystem extends LitElement {
     await this.settings.run();
   }
 
+  /** Saves how many ffmpeg jobs run at once; empty is the default. */
+  async onSaveFfmpegMaxJobs(e: SubmitEvent) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget as HTMLFormElement);
+    this.error = null;
+    try {
+      await unwrap(
+        client.setFfmpegMaxJobs({
+          body: { max_jobs: Number(data.get("max_jobs")) || null },
+        }),
+      );
+    } catch (e) {
+      this.error = `Anzahl konnte nicht gespeichert werden: ${errorMessage(e)}`;
+    }
+    await this.settings.run();
+  }
+
   /** Deletes every downloaded video copy; links, PDFs and decisions stay. */
   async onDeleteAllVideos(e: Event) {
     const stored = Number((e.currentTarget as HTMLButtonElement).dataset.count);
@@ -191,6 +209,23 @@ export default class CupViewAdminSystem extends LitElement {
             <button type="submit">Speichern</button>
             <p class="muted">Leer lassen für den eingebauten Standard.</p>
           </form>
+          <form @submit=${this.onSaveFfmpegMaxJobs}>
+            <label
+              >Lieder gleichzeitig normalisieren (ffmpeg)
+              <input
+                type="number"
+                name="max_jobs"
+                min="1"
+                step="1"
+                .value=${s.ffmpeg_max_jobs?.toString() ?? ""}
+                placeholder="${s.ffmpeg_max_jobs_default} (Standard)"
+              />
+            </label>
+            <button type="submit">Speichern</button>
+            <p class="muted">
+              Mehr geht schneller, lastet den Server aber stärker aus.
+            </p>
+          </form>
           <label
             ><input
               type="checkbox"
@@ -253,6 +288,8 @@ export default class CupViewAdminSystem extends LitElement {
             @changed=${this.reloadSettings}
           ></cup-video-share-roots>`,
       })}
+      <h2>Hintergrundaufgaben</h2>
+      <cup-work-queues></cup-work-queues>
       <h2>Verbandsvertreter für die Videoqualifikation</h2>
       ${renderLoadingTask(this.representatives, {
         pending: () => html`<p>Lädt …</p>`,

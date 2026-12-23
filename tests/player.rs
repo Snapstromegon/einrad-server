@@ -2185,6 +2185,34 @@ async fn music_starts(app: &TestApp, act: ActId) -> (Option<String>, Option<Stri
     .unwrap()
 }
 
+#[tokio::test]
+async fn a_competition_can_switch_the_hall_video_off() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    make_video_act(&app, anna).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    let ok = set_video(&app, &admin, anna, playing_at(5.0)).await;
+    assert_eq!(ok, StatusCode::OK);
+
+    // Off in the middle of the video: the boards stop at once.
+    sqlx::query("UPDATE competition SET feature_hall_video = FALSE")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    let refused = set_video(&app, &admin, anna, playing_at(6.0)).await;
+    assert_eq!(refused, StatusCode::BAD_REQUEST);
+    let stopped = set_video(&app, &admin, anna, Value::Null).await;
+    assert_eq!(stopped, StatusCode::OK);
+    // It stays a video act, just without its video.
+    let timeplan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+    let timeplan = timeplan.body.to_string();
+    assert!(timeplan.contains(r#""act_format":"video""#), "{timeplan}");
+    assert!(timeplan.contains(r#""hall_video":"off""#), "{timeplan}");
+}
+
 /// The rerun runs right after its first run or, with `later`, in a block of
 /// its own.
 async fn a_rerun_plays_the_video_from_the_start(later: bool) {
@@ -2283,7 +2311,7 @@ async fn the_music_control_switches_the_act_format_and_the_timeplan_says_so() {
         plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"].clone()
     };
     assert_eq!(slot().await["act_format"], "video");
-    assert_eq!(slot().await["has_video"], true);
+    assert_eq!(slot().await["hall_video"], "ready");
 
     set_format(&app, &music, anna, "live").await;
     assert_eq!(slot().await["act_format"], "live");
@@ -2319,7 +2347,7 @@ async fn a_video_act_without_a_copy_runs_but_plays_nothing() {
     let plan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
     let slot = &plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"];
     assert_eq!(slot["status"], "Started");
-    assert_eq!(slot["has_video"], false);
+    assert_eq!(slot["hall_video"], "missing");
     assert_eq!(
         set_video(&app, &admin, anna, playing_at(0.0)).await,
         StatusCode::BAD_REQUEST
