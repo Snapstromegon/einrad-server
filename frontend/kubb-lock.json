@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "dfac3a6aac76175f945e54a7f07796c14980932b4075660094177e5f6aa15bc5",
+      "hash": "b0d4f0eb4d2d7b0eb568b96fd1fa3f273fc0da1a58cfb8b7520d33dcbfc9f869",
       "sources": [
         "../openapi.json"
       ]
@@ -102,8 +102,8 @@
       "output": "75368e9c10cdf8c04519151a58744ffa705edfbcdc7d0fe26c5eca991dd94659"
     },
     "src/ts/gen/clients/createClub.ts": {
-      "source": "5ed28f4dc16e7715a8718c0dfd40e826c911d070c93c3836fcd2e1cad7f1861c",
-      "output": "181ddf1ecc521a1c54636642ccd40a1d8d1474c0e06c55b7bb3dd018f8e46136"
+      "source": "71d6bef8b12afe2dc229106b1b58756b92f5496e6a910c10f6d47ddbd15cc33b",
+      "output": "a13c73897dc2ed6e25a023efc8da1f17b61d1336b2ad80a2c397822f62060ab5"
     },
     "src/ts/gen/clients/createClubGroup.ts": {
       "source": "dfcd91636a64417010f8e39ef5dc9c735518cde7c2d5c96b1b0685157931adeb",
@@ -189,6 +189,10 @@
       "source": "ee34779c1e86f0c3a5368f3ce402a1ec1a60496e09c2c9fc84f058aad88b5396",
       "output": "0fb00c55e131e9243ffe3d65fbe2b8cfcf51b3a8ea7fdd610da8c87a8dbab384"
     },
+    "src/ts/gen/clients/dissolveDoubleJury.ts": {
+      "source": "261b62fa1ef4e2be25c6d081957713dc2b4a89668164019be165a4993f3a6b2e",
+      "output": "0f9ba14d705490749d8d3e33c8f417cd925fa04a61695f60c1a62bc683173d7d"
+    },
     "src/ts/gen/clients/dissolvePair.ts": {
       "source": "8a111bc344d08afa92ffd9db21b2baed7c260d6a4cf947223d24437953649816",
       "output": "c6086f9d2c2acea3eb5893cce3a585e15e4c3d83ab091b67357034eacd23d05d"
@@ -222,12 +226,12 @@
       "output": "716fe83431ed18a2b53c75ebede0b0155d3ed7947da1767e0d568dea6a48ca31"
     },
     "src/ts/gen/clients/editJurySession.ts": {
-      "source": "fc3fec7062417c5e90a903312608ad832c979b1d131b5a63d3e63e0d30306f06",
-      "output": "920a5d3c72a42b5d2b1ac40bd20db3ae1f7eed2038254c3c4014b53dc00684f4"
+      "source": "697e1d70cfed4eb347d9c1fc81153457c5135abbc84a8c5c917a7c0587610358",
+      "output": "91f504beee30340d234e68b8f2147e4c0595de71778d110e93c6663309e367a3"
     },
     "src/ts/gen/clients/editJuryUnit.ts": {
-      "source": "d2b10893404f8afbfdee59ac6a4920f72efa2929e49c9867d87e35702da63ab5",
-      "output": "34bc416bf9c483f044b86fda3ea49cf61d7be33d3468cd5d3ff1d87c653620df"
+      "source": "1d093376167781c194b3a2a205194bea93a4902ccd9c577ce9683c92b6481fef",
+      "output": "588203b4d2043b695782c00f0ae900f42d0b8e9caaab6521ff40c86c2f3a8e20"
     },
     "src/ts/gen/clients/editRider.ts": {
       "source": "07562df969f8106baa9ef328c976fac376c42c9acb35e89188f292a71b68a984",
@@ -334,8 +338,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "2fa3258c55d9f23a79ddd67d5f897aeb2bbddfa891271b6710acbe919b09efd0",
-      "output": "16ccbef99a3bf8cfc2ba3e2017e95f7516bbf5766afefdd4278c44ae62044254"
+      "source": "399470f8f9b574546d3cd5f5e1fcbbe8f6972f0a972f6fd343455b1c2f11b87c",
+      "output": "c9f462599dc83e7caa2fd9896d9965d8cf0f65dd647007156f5750fb296e737b"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -466,8 +470,8 @@
       "output": "6c4f70de527caf761cd122e366092140beb17103b7d12d56e90ff03c6333c072"
     },
     "src/ts/gen/clients/login.ts": {
-      "source": "19bbe6eb1ed7430a002d0a71bcddb5b6b5d0faa6dc431be20b9ba5580b099aa2",
-      "output": "f41edd548082f4cf0aaaa4696c5341e33c42ecca93ef7c9b5d7b838aac7751bb"
+      "source": "fcec65d5d17f28296007912c407fc17d21c7fe2e42cedf0fabfa83d17abe6b03",
+      "output": "de04aaf16fd317921273c774f21048aa9032d0a21e429d59b9068bd64600b206"
     },
     "src/ts/gen/clients/logout.ts": {
       "source": "ee124f0c4a21f47e00cd90e664515b19a4b5a706801b07e245d9f8c689e36ef3",
@@ -522,8 +526,8 @@
       "output": "081b2bd8341f2ad6425bdd697d12ee72fa9e3f7bb787dbfa24b183dc6759b485"
     },
     "src/ts/gen/clients/reloadDb.ts": {
-      "source": "028d4d33eae5c69ab999bd38f04d405223f5d2bec4ee290711b665ab51928387",
-      "output": "c2cdd0981566e49cbbbd8974453adb0758014578203a5c3182b56353460bee1d"
+      "source": "59fcd334128f35642836a17a7715624b1206e984a90bf16bab66543c149b17ef",
+      "output": "4c8450d57c85ad29bb146111a5e69216eec89b8ae51aad37502305cb3012e40b"
     },
     "src/ts/gen/clients/removeBreakImage.ts": {
       "source": "d9c691bfa28ec2f429af782925b8b532bc36446e77e3a2459e59b8cbb4632bdf",
@@ -574,20 +578,20 @@
       "output": "6c670a03f03dd71f571ccf859cb312233a528beb6c48530be24802d023da8672"
     },
     "src/ts/gen/clients/requestPasswordReset.ts": {
-      "source": "806ed544f339d7b82b1f62a318a83c2901ec4fdebadd7e48a93a0c90b54aa747",
-      "output": "0a0fda3de9dcc0560deb37a1efae943157e5e8b9983201ec07838dbd6c3ea3f6"
+      "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
+      "output": "647cfa6de2cc231ee0c22a117cb97d8c3d9e037477b49e092dcd046f97cd8e38"
     },
     "src/ts/gen/clients/resendMailValidation.ts": {
-      "source": "6d2f5de9c51d5f0179bb28729b95c32f65126d3d287e66d011f26348338f0f58",
-      "output": "6251198ac8880fe486b7c46d2b184fe90038277f5a696df276e9b432c80f43aa"
+      "source": "b8b8093d38cb5cc8cbfc7cb3c3d649b09464356c783ff336179e148eba7cc7f8",
+      "output": "b1a1c93a3a972c87948cc398c08da2ec2db0ecd77577e6ae73071b262da02277"
     },
     "src/ts/gen/clients/resetBlockOrder.ts": {
       "source": "52e672162665e3d37710cfa557958a7d43f361c63ecaaab565c6c6ce20cd0cc0",
       "output": "591f496bfa91c8b70f6f195ef18effd44400fccd681588db18a63d1ba54ee630"
     },
     "src/ts/gen/clients/resetPassword.ts": {
-      "source": "be46c1f73d9adf0f416da1c4addb9a3845d34b1b8a14dfaa920da81cce63e1ac",
-      "output": "1e651b247d2177fcd6a6ce4246e520f0b096f038c9f5b93d8fd469e08955d2ec"
+      "source": "f18d6fdea48b8f184a1f81635bee43154ce7aee377b70f1041e8c8def797b229",
+      "output": "330a2f34b3fde91ab4d5adffefcec843c8fdb1cd7a4fb24a9f41e22b65ad915c"
     },
     "src/ts/gen/clients/resolveUnmappedRegistration.ts": {
       "source": "ebd385ed2bdf058f1420feb017353246a8c9b4071db605df5e6496057213cac8",
@@ -608,6 +612,10 @@
     "src/ts/gen/clients/saveActSong.ts": {
       "source": "528e0292e2d219c3b932e46f2db1fa8b92a7a66798c38627c6e5fac64563fee1",
       "output": "83388ae68fa30fa125e44b5e71b2eed83347169c9eec03af6e7580d819d9b53c"
+    },
+    "src/ts/gen/clients/saveDoubleJury.ts": {
+      "source": "0d81658258fbc0d4a35ee80f9c57aceae08048bc85985bf91a6d125838e6a450",
+      "output": "a434d4eecdd5008e9605459608fdcb0af1be38b3768f2fcc1e0ed57916e261f5"
     },
     "src/ts/gen/clients/saveFederationRepresentative.ts": {
       "source": "6258b2ee1b225a4c5f9092094ddb7977512ab280fb1e3b0400fab4d856f37b29",
@@ -646,8 +654,8 @@
       "output": "d713cd0382adf27dc5dbfe415f19614648b7806a26f1c7207560579eae810c51"
     },
     "src/ts/gen/clients/setActOrder.ts": {
-      "source": "b5a2b9a7cd9d711d9017d50dbee98c9e2ca45b047a362732c8dfe39d0352110f",
-      "output": "c3696177337e9e4329504dcb72afcf4bf13e053d0aa207820ac175652a0af2b6"
+      "source": "d82734ee0a1a3a9c72af19dd5350f5683c53e6fad4d86b84942ce57f8c4b3fcb",
+      "output": "6a62672afe54ddc5699551788ae41199c0511e5c166deb5e71afc31adc271cd4"
     },
     "src/ts/gen/clients/setActWithdrawn.ts": {
       "source": "20cdc9ecb5d46a5772b8ebd9340621a468a2e47b6b9640dc4feae24df1d5a882",
@@ -718,8 +726,8 @@
       "output": "4324cd06ce8a49e9c8489b1ead390ddc46f08b2ba331097776771b4243602b8c"
     },
     "src/ts/gen/clients/setJurySessions.ts": {
-      "source": "c8399e689fe4b6f54731427faa8a907871adce2ca6e3ea956ed29058fee52b22",
-      "output": "4ca68f31b8869ed6e0336d4743c735a50459da31369cce59e981b1a8ffdb790d"
+      "source": "39853926f0f73cdc3d0befbb39e35228f7c0e420de5e2245fbd5c2f4ee6a5330",
+      "output": "2e11e769a8eeda4229718fccb387809798faf2c5816c736009a0ccf912523d9a"
     },
     "src/ts/gen/clients/setOfficialVideoFormUrl.ts": {
       "source": "306be6f71100c46baa304cd3ee48b83fbaaea86fe27873332c8d30d858f7a419",
@@ -738,8 +746,8 @@
       "output": "2c2661c83cadd881bc6addb4f97859033d79ef399ab8981da8a16c39e3bf8349"
     },
     "src/ts/gen/clients/setSongChecked.ts": {
-      "source": "eb3a785c5e87751ec890af68c38b0ed8b6dcced2c60b6fb3086d00d686888b0c",
-      "output": "bedd16e0f50fd9eec46b59b9e8771aff9cc7be35b19ef9dd440d7e926566fb5b"
+      "source": "15422dc277cffb79c63d62e6185143e0ad8d6a4a4537663a65b6b86edb881bb5",
+      "output": "00d3166c6f1e3a570266b116afa2a4bd78b381e016dd9fe3b7f968dfb07c486f"
     },
     "src/ts/gen/clients/setStartlistPublished.ts": {
       "source": "0b4f77a50f626eac063f8ac6f7fc95adc0ee19f190d7dad9217501d52874d924",
@@ -798,20 +806,20 @@
       "output": "dbb2a85392550f6b95395a55a45570eb97d87cf3c844450940f8f9c99d4e5966"
     },
     "src/ts/gen/clients/verifyEmail.ts": {
-      "source": "3a7ed5d66e204649cc0f8c577b0f398defc9e71b064ac5769766448bafa2679c",
-      "output": "171fe90e61940927bd7626c31ce9d11ea52b2efed4e82098a3aa8ac67eca93d9"
+      "source": "04f6115ecb694112ddb07d52fd4f74dc20358b734e63b25888a4fd662822ec19",
+      "output": "b39f21cd2d27d784abb3eada523bf1eda0d1f1cafbec52f6aa2860d58e39e0a3"
     },
     "src/ts/gen/clients/whoami.ts": {
       "source": "e8829b673166a59c5231271ef942ffa538734bcf9cc215cc7b110791b395b2e1",
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "81ec182431cb338d96ca94daf738b3357bd419b699387c2b2927d99f50670f52",
-      "output": "f8f01633508a1bbc63bbc2fde4c2ceb7ddebe158230a5d2ed94b7bda2d2d1d80"
+      "source": "b9caf51fa571b5b5e088efada3017a085eb4cc101fdb01d596c5d2503ddd4469",
+      "output": "0f9a3d852304fee557be190da0d625dfc48ce60d902c03a6817e18271a6f05b5"
     },
     "src/ts/gen/types.ts": {
-      "source": "339839fb3ed7a3014c2650795ffa0a68771a9943e4798fcf016a2b707fca5ca7",
-      "output": "8d328be6f63c61b72655235adf278e426904a4e70885c3415d0f027b46b65935"
+      "source": "28ce5679b73f242763e71d6662991bbb4039e3cc42be831ecde2e356f443f5ce",
+      "output": "a9af6a940e53f5c55237598413c7d8bc04ea87c3c9d69d17cf6595fe2194c73b"
     }
   }
 }

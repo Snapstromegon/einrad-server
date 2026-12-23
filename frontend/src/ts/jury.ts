@@ -176,6 +176,21 @@ export const reserveFor = (
       ? category.reserve_performance
       : category.reserve_dismounts) ?? 0;
 
+/**
+ * What a Durchgang's shown seat numbers are shifted by in its double jury
+ * (ADR 0027); 0 outside one. Reserve seats are never shifted.
+ */
+export const seatOffset = (
+  session: {
+    double_jury?: {
+      offset_technical: number;
+      offset_performance: number;
+      offset_dismounts: number;
+    } | null;
+  },
+  task: Task,
+) => session.double_jury?.[`offset_${task}`] ?? 0;
+
 /** Rows of the plan that sit on a seat now: an absent judge is history only. */
 export const present = <A extends { absent?: boolean }>(
   assignments: A[],
@@ -599,7 +614,8 @@ const sessionOverrides = (
   reserve_dismounts: session.override_reserve_dismounts ?? null,
 });
 
-const overrideValue = (value: string) =>
+/** A number input's value: null when blank. */
+export const overrideValue = (value: string) =>
   value.trim() === "" ? null : Math.trunc(Number(value));
 
 /**
