@@ -17,6 +17,7 @@ import {
   breakEnd,
   formatDuration,
   formatTime,
+  hasMusic,
   isFinalist,
   isGroupActType,
   RERUN_LABEL,
@@ -432,7 +433,7 @@ export default class CupViewAdminModeration extends LitElement {
 
   /** The current phase's timer as a bar, e.g. the act time. */
   private renderProgress(live: Live, act?: Act) {
-    const timer = phaseTimer(live, this.now, !!act?.song_file);
+    const timer = phaseTimer(live, this.now, hasMusic(live.act, act));
     if (!timer) {
       return nothing;
     }
@@ -481,6 +482,10 @@ export default class CupViewAdminModeration extends LitElement {
 
   /** The act's song while a player (or the music control) has it loaded. */
   private renderSong(live: Live, act: Act) {
+    // A video act plays no song.
+    if (act.act_format === "video") {
+      return nothing;
+    }
     const playback = this.playback;
     if (!playback || playback.act_id !== act.id) {
       return this.renderSongLength(act);

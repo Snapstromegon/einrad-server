@@ -104,6 +104,10 @@ pub async fn timeplan_backward(
         }
     }
 
+    sqlx::query!("DELETE FROM video_playback")
+        .execute(&mut *tx)
+        .await?;
+
     tx.commit().await?;
     // A remote player gets the song of the act now due; it doesn't start.
     if let Err(e) = player_hub.cue_from_timeplan().await {

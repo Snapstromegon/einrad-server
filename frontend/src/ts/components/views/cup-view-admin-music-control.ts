@@ -1,6 +1,6 @@
 import { consume } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, queryAll, state } from "lit/decorators.js";
+import { customElement, query, queryAll, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -37,6 +37,7 @@ import {
   checkInStats,
   formatDuration,
   formatTime,
+  hasMusic,
   isEmptyBlock,
   isFinalist,
   isGroupActType,
@@ -69,6 +70,8 @@ import { formatClock } from "../../waveform";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-timeplan.js";
+import "../elements/cup-act-video.js";
+import type CupActVideo from "../elements/cup-act-video.js";
 
 type Act = schemas.Act;
 type Category = schemas.Category;
@@ -650,6 +653,7 @@ export default class CupViewAdminMusicControl extends LitElement {
   @state() private photos?: PhotosOverview;
 
   @queryAll("audio") private audios!: NodeListOf<HTMLAudioElement>;
+  @query("cup-act-video") private actVideo?: CupActVideo | null;
 
   private remote = new PlayerSocket<ToController, ControllerMessage>({
     url: () => playerSocketUrl(location, "controller"),
@@ -731,10 +735,7 @@ export default class CupViewAdminMusicControl extends LitElement {
    * stop the music; while it plays, the browser asks first.
    */
   private onBeforeUnload = (e: BeforeUnloadEvent) => {
-    const playing = [...this.audios].some(
-      (audio) => !audio.paused && !audio.ended,
-    );
-    if (playing) {
+    if (this.localPlaying() || this.actVideo?.playing) {
       e.preventDefault();
       // For browsers that ignore preventDefault() here.
       e.returnValue = true;
@@ -1236,6 +1237,8 @@ export default class CupViewAdminMusicControl extends LitElement {
         <cup-timeplan
           is-admin
           dense
+          format-actions
+          @format=${this.onFormat}
           .timeplan=${this.timeplan}
           .acts=${this.acts ?? null}
           .checkIns=${this.checkIns ?? null}
@@ -1354,7 +1357,7 @@ export default class CupViewAdminMusicControl extends LitElement {
     // An act's time runs from its music's start; without music from the
     // act's start.
     const act = live.act && this.actsById.get(live.act.id);
-    const timer = phaseTimer(live, this.now, !!act?.song_file);
+    const timer = phaseTimer(live, this.now, hasMusic(live.act, act));
     if (!timer) {
       return nothing;
     }
@@ -1414,9 +1417,11 @@ export default class CupViewAdminMusicControl extends LitElement {
     // element isn't recreated when the act ends.
     const file = songFile(act, this.originalSongs.has(act.id));
     // A remote player plays it instead (see `renderPlayback`).
-    return html`${this.renderSong(act)}
+    const video = live.act.act_format === "video";
+    return html`${this.renderFormat(live.act)}
+      ${video ? this.renderVideo(live, live.act) : this.renderSong(act)}
       ${
-        file && !this.remotePlayer
+        file && !video && !this.remotePlayer
           ? keyed(
               // A rerun gets a fresh player, at the song's start.
               `${file}|${act.song_file_name ?? ""}|${live.act.rerun ?? ""}`,
@@ -1468,6 +1473,105 @@ export default class CupViewAdminMusicControl extends LitElement {
           : nothing
       }
       ${this.renderPhotoPreview(live)}`;
+  }
+
+  /** Live or video, switchable on the spot, with the missing-video warning. */
+  private renderFormat(start: TimeplanAct) {
+    const button = (format: schemas.ActFormat, label: string) =>
+      html`<button
+        class="btn small"
+        aria-pressed=${start.act_format === format}
+        data-id=${start.id}
+        data-format=${format}
+        ?disabled=${this.busy}
+        @click=${this.onFormatClick}
+      >
+        ${label}
+      </button>`;
+    return html`<div class="players row" role="group" aria-label="Kürformat">
+        <span class="muted">Kürformat</span>
+        ${button("live", "Live")} ${button("video", "Video")}
+      </div>
+      ${
+        start.act_format === "video" && start.hall_video === "missing"
+          ? html`<div class="warn-banner" role="alert">
+              <span>Kein Video auf dem Server</span>
+              <button
+                class="btn small"
+                data-id=${start.id}
+                data-format="live"
+                ?disabled=${this.busy}
+                @click=${this.onFormatClick}
+              >
+                Auf Live umstellen
+              </button>
+            </div>`
+          : nothing
+      }`;
+  }
+
+  private renderVideo(live: Live, start: TimeplanAct) {
+    if (start.hall_video === "off") {
+      return html`<p class="muted">
+        Videos in der Halle sind für diesen Wettkampf ausgeschaltet.
+      </p>`;
+    }
+    if (start.hall_video === "missing") {
+      return nothing;
+    }
+    // Every run of the act (e.g. a rerun) gets a fresh player, at the video's
+    // start.
+    return keyed(
+      `${start.id}|${start.started_at}`,
+      html`<cup-act-video
+        .actId=${start.id}
+        .running=${live.phase === "act"}
+        @video-started=${this.onVideoStarted}
+        @video-error=${this.onVideoError}
+      ></cup-act-video>`,
+    );
+  }
+
+  private onVideoStarted() {
+    const live = this.timeplan ? liveState(this.timeplan, this.now) : undefined;
+    // The act's time runs from the video's start.
+    if (live?.musicPending) {
+      void this.reload();
+    }
+  }
+
+  private onVideoError(e: CustomEvent<string>) {
+    this.commandError = e.detail;
+  }
+
+  private onFormatClick(e: Event) {
+    const { id, format } = (e.currentTarget as HTMLElement).dataset;
+    if (id && format) {
+      void this.setFormat(id, format as schemas.ActFormat);
+    }
+  }
+
+  private onFormat(e: CustomEvent<{ id: string; format: schemas.ActFormat }>) {
+    void this.setFormat(e.detail.id, e.detail.format);
+  }
+
+  private async setFormat(actId: string, format: schemas.ActFormat) {
+    const act = this.actsById.get(actId);
+    if (!act || act.act_format === format) {
+      return;
+    }
+    const label = format === "video" ? "Video" : "Live";
+    if (!confirm(`Auf ${label} umstellen?\n\n${actParticipantsLabel(act)}`)) {
+      return;
+    }
+    await this.runCommand(
+      async () =>
+        await unwrap(
+          client.setActFormat({
+            body: { act_id: actId, act_format: format },
+          }),
+        ),
+    );
   }
 
   /**
@@ -1654,12 +1758,17 @@ export default class CupViewAdminMusicControl extends LitElement {
             : nothing
         }
         ${
-          act?.song_file
+          act?.song_file && next.act.act_format === "live"
             ? html`${songDurationChip(act, this.categories)}`
             : nothing
         }
-        ${act ? this.renderSongChip(act) : nothing}
+        ${
+          act && next.act.act_format === "live"
+            ? this.renderSongChip(act)
+            : nothing
+        }
       </header>
+      ${this.renderFormat(next.act)}
       ${
         act
           ? html`<cup-act-participants
@@ -1787,7 +1896,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         : nothing
     }
     ${
-      remote
+      remote && !(live.phase === "act" && live.act?.act_format === "video")
         ? this.renderRemote(live, remote)
         : this.remoteLost
           ? html`<div class="warn-banner remote-note" role="alert">
@@ -1926,7 +2035,8 @@ export default class CupViewAdminMusicControl extends LitElement {
     // "Weiter" cues it on its own, unless the act has no music.
     // Nor while a song from the award queue is loaded.
     const wrongCue =
-      expected?.song_file &&
+      expected?.act_format === "live" &&
+      expected.song_file &&
       cue?.act_id !== expected.id &&
       pending?.act_id !== expected.id &&
       !hub.queue.some((entry) => entry.act_id === cue?.act_id)

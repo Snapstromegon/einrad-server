@@ -10,6 +10,7 @@ import { displayColors } from "../../styles/theme";
 import {
   type ActsEntry,
   actClubNames,
+  actParticipantsLabel,
   blockPlayedActs,
   blockStarts,
   startCountLabel,
@@ -303,6 +304,20 @@ export default class CupTimeplan extends LitElement {
         font-weight: 600;
       }
 
+      .dense .format {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        /* The smallest target that can still be tapped. */
+        min-width: 24px;
+        min-height: 24px;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+      }
+
       .dense > .act.finalist .who {
         font-style: italic;
       }
@@ -384,6 +399,12 @@ export default class CupTimeplan extends LitElement {
   includeOriginalTime = false;
   @property({ attribute: "is-admin", type: Boolean }) isAdmin = false;
   @property({ type: Boolean }) description = false;
+  /**
+   * Dense admin list: the music icon of a start that hasn't ended switches
+   * its format. It only fires `format` with `{ id, format }`.
+   */
+  @property({ attribute: "format-actions", type: Boolean })
+  formatActions = false;
   /** Compact light list for admin pages: one line per act. */
   @property({ type: Boolean }) dense = false;
   /**
@@ -789,7 +810,7 @@ export default class CupTimeplan extends LitElement {
       >
       ${
         this.isAdmin && act
-          ? html`${this.renderActCheckIns(act)}${this.renderSong(act)}`
+          ? html`${this.renderActCheckIns(act)}${this.renderFormatSwitch(timeplanAct, act)}`
           : nothing
       }
     </div>`;
@@ -929,12 +950,41 @@ export default class CupTimeplan extends LitElement {
     >`;
   }
 
-  private renderSong(act: Act) {
+  private renderFormatSwitch(start: TimeplanAct, act: Act) {
+    if (!this.formatActions || start.status === "Ended") {
+      return this.renderSong(start, act);
+    }
+    const format = start.act_format === "video" ? "live" : "video";
+    const action = `auf ${format === "video" ? "Video" : "Live"} umstellen`;
+    const [, , state] = this.songState(start, act);
+    const label = `${state} – ${action}`;
+    return html`<button
+      class="format"
+      title=${label}
+      aria-label="${label}: ${actParticipantsLabel(act)}"
+      data-id=${start.id}
+      data-format=${format}
+      @click=${this.onFormat}
+    >
+      ${this.renderSong(start, act, true)}
+    </button>`;
+  }
+
+  private onFormat(e: Event) {
+    const { id, format } = (e.currentTarget as HTMLElement).dataset;
+    this.dispatchEvent(new CustomEvent("format", { detail: { id, format } }));
+  }
+
+  /** Tone, icon and label of an act's music or video. */
+  private songState(start: TimeplanAct, act: Act) {
     const problem = songProblem(act);
-    const [tone, icon, label] = needsSong(act)
-      ? ["bad", "music_off", "Keine Musik hochgeladen"]
-      : !act.song_file
-        ? ["muted", "videocam", "Video-Kür"]
+    const video = start.act_format === "video";
+    const [tone, icon, label] = video
+      ? start.hall_video === "missing"
+        ? ["bad", "videocam_off", "Video-Kür: kein Video auf dem Server"]
+        : ["muted", "videocam", "Video-Kür"]
+      : needsSong(act)
+        ? ["bad", "music_off", "Keine Musik hochgeladen"]
         : problem
           ? [
               problem.tone,
@@ -944,11 +994,18 @@ export default class CupTimeplan extends LitElement {
           : act.song_checked
             ? ["ok", "music_note", "Musik geprüft"]
             : ["warn", "music_note", "Musik nicht geprüft"];
+    return [tone, icon, label];
+  }
+
+  /** `decorative` inside a button, which names it itself. */
+  private renderSong(start: TimeplanAct, act: Act, decorative = false) {
+    const [tone, icon, label] = this.songState(start, act);
     return html`<span
       class="material-icon song ${tone}"
-      role="img"
-      title=${label}
-      aria-label=${label}
+      role=${decorative ? nothing : "img"}
+      title=${decorative ? nothing : label}
+      aria-label=${decorative ? nothing : label}
+      aria-hidden=${decorative ? "true" : nothing}
       >${icon}</span
     >`;
   }

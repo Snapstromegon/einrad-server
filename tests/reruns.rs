@@ -572,8 +572,28 @@ async fn a_finalist_slot_is_rerun_with_the_finals_durations_and_its_own_times() 
         s.forward().await;
         s.forward().await;
     }
-    s.ok("set_act_music_started", json!({ "act_id": anna }))
-        .await;
+    // Her video plays for the rerun too.
+    sqlx::query("UPDATE acts SET act_format = 'video' WHERE id = ?")
+        .bind(anna)
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO video_applications
+            (id, act_id, video_url, submitted_at, updated_at,
+             download_state, video_file, video_size, video_content_type)
+        VALUES (?, ?, 'https://example.org/v', '', '', 'ready', 'video', 0, 'video/mp4')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(anna)
+    .execute(&s.app.db)
+    .await
+    .unwrap();
+    s.ok(
+        "set_video_playback",
+        json!({ "act_id": anna, "playback": { "position": 0.0, "playing": true } }),
+    )
+    .await;
     let slots = s.slots(block).await;
     let rerun = slots.last().unwrap();
     assert_eq!(rerun["status"], "Started");

@@ -1651,3 +1651,465 @@ async fn a_published_final_plays_the_songs_of_its_placed_acts() {
     let message = tonpult.wait_for("Anna's cue", |m| m["type"] == "cue").await;
     assert_eq!(message, cue(original_song(anna, "Anna")));
 }
+
+/// Makes `act_id` a video act whose video the server has downloaded.
+async fn make_video_act(app: &TestApp, act_id: ActId) {
+    sqlx::query("UPDATE acts SET act_format = 'video' WHERE id = ?")
+        .bind(act_id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO video_applications
+            (id, act_id, video_url, submitted_at, updated_at,
+             download_state, video_file, video_size, video_content_type)
+        VALUES (?, ?, 'https://example.org/v', '', '', 'ready', ?, 0, 'video/mp4')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(act_id)
+    .bind(Uuid::new_v4().to_string())
+    .execute(&app.db)
+    .await
+    .unwrap();
+}
+
+async fn command(app: &TestApp, admin: &str, name: &str, body: Value) -> common::TestResponse {
+    app.post(&format!("/api/command/{name}"), body, Some(admin))
+        .await
+}
+
+async fn set_video(app: &TestApp, admin: &str, act: ActId, playback: Value) -> StatusCode {
+    let body = json!({ "act_id": act, "playback": playback });
+    app.post("/api/command/set_video_playback", body, Some(admin))
+        .await
+        .status
+}
+
+fn playing_at(position: f64) -> Value {
+    json!({ "position": position, "playing": true })
+}
+
+fn paused_at(position: f64) -> Value {
+    json!({ "position": position, "playing": false })
+}
+
+/// What the info boards get.
+async fn video(app: &TestApp, admin: &str) -> Value {
+    let response = app.get("/api/query/get_video_playback", Some(admin)).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.body["playback"].clone()
+}
+
+async fn set_format(app: &TestApp, admin: &str, act: ActId, format: &str) {
+    let body = json!({ "act_id": act, "act_format": format });
+    let response = command(app, admin, "set_act_format", body).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+}
+
+#[tokio::test]
+async fn a_video_act_sends_no_song_to_the_player() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
+    let (anna, berta) = (acts[0], acts[1]);
+    // Anna keeps her old song file.
+    make_video_act(&app, anna).await;
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    // Warm-up, then Anna's act.
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(0.0)).await,
+        StatusCode::OK
+    );
+    controller
+        .send(json!({ "type": "cue", "act_id": anna, "original": false }))
+        .await;
+    controller
+        .wait_for("the refused cue", |m| m["type"] == "error")
+        .await;
+
+    // Her judging: now Berta's song comes, and nothing of Anna's came before.
+    forward(&app, &admin).await;
+    loop {
+        let message = tonpult.next().await;
+        match message["type"].as_str().unwrap() {
+            "cue" => {
+                assert_eq!(message, cue(original_song(berta, "Berta")));
+                break;
+            }
+            "prefetch" => assert!(!act_ids(&message["songs"]).contains(&anna.to_string())),
+            "play" => panic!("the player was told to play"),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_song_still_playing_stops_when_the_running_act_is_a_video() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
+    let anna = acts[0];
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    tonpult
+        .wait_for("Anna's cue", |m| m == &cue(original_song(anna, "Anna")))
+        .await;
+    tonpult.send(status("playing", 5.0)).await;
+    controller
+        .wait_state("state with Tonpult playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+
+    // Her video application is confirmed after all.
+    make_video_act(&app, anna).await;
+    set_format(&app, &admin, anna, "video").await;
+
+    let message = tonpult
+        .wait_for("the stop", |m| m["type"] != "prefetch")
+        .await;
+    assert_eq!(message, json!({ "type": "stop" }));
+    let message = tonpult
+        .wait_for("the unload", |m| m["type"] != "prefetch")
+        .await;
+    assert_eq!(message, json!({ "type": "clear" }));
+    // Starting the video stops whatever was started on the player since.
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(0.0)).await,
+        StatusCode::OK
+    );
+    let message = tonpult
+        .wait_for("the stop", |m| m["type"] != "prefetch")
+        .await;
+    assert_eq!(message, json!({ "type": "stop" }));
+}
+
+#[tokio::test]
+async fn a_live_act_after_a_video_act_is_not_cued_early() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta", "Clara"]).await;
+    let (anna, berta, clara) = (acts[0], acts[1], acts[2]);
+    make_video_act(&app, berta).await;
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    tonpult
+        .wait_for("Anna's cue", |m| m == &cue(original_song(anna, "Anna")))
+        .await;
+    // Anna is judged: Berta's video is next, so Clara's song only preloads.
+    forward(&app, &admin).await;
+    controller
+        .wait_state("nothing cued", |s| s["cue"].is_null())
+        .await;
+    let mut preloaded = vec![];
+    loop {
+        let message = tonpult.next().await;
+        if message["type"] == "prefetch" {
+            preloaded = act_ids(&message["songs"]);
+        }
+        assert_ne!(message["type"], "cue", "{message}");
+        if message["type"] == "clear" {
+            break;
+        }
+    }
+    assert_eq!(preloaded, ids(&[clara]));
+}
+
+#[tokio::test]
+async fn the_video_playback_is_kept_for_the_running_video_act() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
+    let (anna, berta) = (acts[0], acts[1]);
+    make_video_act(&app, anna).await;
+    forward(&app, &admin).await;
+    // Not running yet (warm-up).
+    let start = playing_at(0.0);
+    assert_eq!(
+        set_video(&app, &admin, anna, start.clone()).await,
+        StatusCode::BAD_REQUEST
+    );
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    assert_eq!(
+        set_video(&app, &admin, berta, start.clone()).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(-1.0)).await,
+        StatusCode::BAD_REQUEST
+    );
+
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(12.0)).await,
+        StatusCode::OK
+    );
+    let playback = video(&app, &admin).await;
+    assert_eq!(playback["act_id"], json!(anna));
+    assert_eq!(playback["playing"], true);
+    let position = playback["position"].as_f64().unwrap();
+    assert!((11.9..17.0).contains(&position), "{position}");
+    let music_started: Option<String> =
+        sqlx::query_scalar("SELECT music_started_at FROM acts WHERE id = ?")
+            .bind(anna)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert!(music_started.is_some(), "the act time runs from the video");
+
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(20.5)).await,
+        StatusCode::OK
+    );
+    let playback = video(&app, &admin).await;
+    assert_eq!(
+        playback,
+        json!({ "act_id": anna, "position": 20.5, "playing": false })
+    );
+    // A late stop of another act's video changes nothing.
+    assert_eq!(
+        set_video(&app, &admin, berta, Value::Null).await,
+        StatusCode::OK
+    );
+    assert_eq!(video(&app, &admin).await["position"], 20.5);
+    assert_eq!(
+        set_video(&app, &admin, anna, Value::Null).await,
+        StatusCode::OK
+    );
+    assert_eq!(video(&app, &admin).await, Value::Null);
+
+    // Switching to live ends it for good, also when switched back.
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(3.0)).await,
+        StatusCode::OK
+    );
+    set_format(&app, &admin, anna, "live").await;
+    set_format(&app, &admin, anna, "video").await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+
+    // "Weiter" and "Zurück" end it; a late pause doesn't bring it back.
+    assert_eq!(
+        set_video(&app, &admin, anna, start.clone()).await,
+        StatusCode::OK
+    );
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(9.0)).await,
+        StatusCode::BAD_REQUEST
+    );
+    let back = command(&app, &admin, "timeplan_backward", json!(null)).await;
+    assert_eq!(back.status, StatusCode::OK);
+    assert_eq!(video(&app, &admin).await, Value::Null);
+}
+
+/// `(music_started_at of the first run, of the rerun)`.
+async fn music_starts(app: &TestApp, act: ActId) -> (Option<String>, Option<String>) {
+    sqlx::query_as(
+        "SELECT
+            (SELECT music_started_at FROM acts WHERE id = ?1),
+            (SELECT music_started_at FROM timeplan_slots WHERE act_id = ?1 AND rerun)",
+    )
+    .bind(act)
+    .fetch_one(&app.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_competition_can_switch_the_hall_video_off() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    make_video_act(&app, anna).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    let ok = set_video(&app, &admin, anna, playing_at(5.0)).await;
+    assert_eq!(ok, StatusCode::OK);
+
+    // Off in the middle of the video: the boards stop at once.
+    sqlx::query("UPDATE competition SET feature_hall_video = FALSE")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    let refused = set_video(&app, &admin, anna, playing_at(6.0)).await;
+    assert_eq!(refused, StatusCode::BAD_REQUEST);
+    let stopped = set_video(&app, &admin, anna, Value::Null).await;
+    assert_eq!(stopped, StatusCode::OK);
+    // It stays a video act, just without its video.
+    let timeplan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+    let timeplan = timeplan.body.to_string();
+    assert!(timeplan.contains(r#""act_format":"video""#), "{timeplan}");
+    assert!(timeplan.contains(r#""hall_video":"off""#), "{timeplan}");
+}
+
+/// The rerun runs right after its first run or, with `later`, in a block of
+/// its own.
+async fn a_rerun_plays_the_video_from_the_start(later: bool) {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    make_video_act(&app, anna).await;
+    let mut block: i64 = sqlx::query_scalar("SELECT id FROM timeplan")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    // Warm-up, then Anna.
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(30.0)).await,
+        StatusCode::OK
+    );
+    if later {
+        let body = json!({
+            "earliest_start_time": null,
+            "duration_seconds": null,
+            "label": "Nachstarter",
+            "kind": "acts",
+        });
+        let response = command(&app, &admin, "add_timeplan_entry", body).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        block = sqlx::query_scalar("SELECT MAX(id) FROM timeplan")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    }
+    let body = json!({ "timeplan_id": block, "start": { "Act": { "act_id": anna } } });
+    let response = command(&app, &admin, "schedule_rerun", body).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let first_run = music_starts(&app, anna).await.0;
+
+    // Her judging, then the rerun.
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(0.0)).await,
+        StatusCode::OK
+    );
+    let playback = video(&app, &admin).await;
+    assert_eq!(playback["act_id"], json!(anna));
+    assert!(playback["position"].as_f64().unwrap() < 5.0, "{playback}");
+    let (first, rerun) = music_starts(&app, anna).await;
+    assert_eq!(first, first_run);
+    assert!(rerun.is_some(), "the rerun's time runs from the video");
+
+    // "Zurück" ends it, and the rerun starts over.
+    let back = command(&app, &admin, "timeplan_backward", json!(null)).await;
+    assert_eq!(back.status, StatusCode::OK);
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(9.0)).await,
+        StatusCode::BAD_REQUEST
+    );
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    assert_eq!(music_starts(&app, anna).await, (first_run, None));
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(2.0)).await,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_video_rerun_right_after_its_first_run_starts_the_video_over() {
+    a_rerun_plays_the_video_from_the_start(false).await;
+}
+
+#[tokio::test]
+async fn a_video_rerun_in_a_later_block_starts_the_video_over() {
+    a_rerun_plays_the_video_from_the_start(true).await;
+}
+
+#[tokio::test]
+async fn the_music_control_switches_the_act_format_and_the_timeplan_says_so() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    make_video_act(&app, anna).await;
+    let user = app
+        .create_user_with_roles("Max Müller", &["music_control"])
+        .await;
+    let music = app.cookie_for(user);
+    let slot = async || {
+        let plan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+        plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"].clone()
+    };
+    assert_eq!(slot().await["act_format"], "video");
+    assert_eq!(slot().await["hall_video"], "ready");
+
+    set_format(&app, &music, anna, "live").await;
+    assert_eq!(slot().await["act_format"], "live");
+
+    let checker = app
+        .create_user_with_roles("Mia Beispiel", &["music_check"])
+        .await;
+    let body = json!({ "act_id": anna, "act_format": "video" });
+    let refused = command(&app, &app.cookie_for(checker), "set_act_format", body).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let body = json!({ "act_id": anna, "playback": null });
+    let refused = command(&app, &app.cookie_for(checker), "set_video_playback", body).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let anonymous = app.get("/api/query/get_video_playback", None).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_video_act_without_a_copy_runs_but_plays_nothing() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna"]).await;
+    let anna = acts[0];
+    set_format(&app, &admin, anna, "video").await;
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+
+    let plan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+    let slot = &plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"];
+    assert_eq!(slot["status"], "Started");
+    assert_eq!(slot["hall_video"], "missing");
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(0.0)).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    // Nothing of her old song reaches the player.
+    controller
+        .send(json!({ "type": "volume", "volume": 0.5 }))
+        .await;
+    loop {
+        let message = tonpult.next().await;
+        assert_ne!(message["type"], "cue", "{message}");
+        if message["type"] == "volume" && message["volume"] == 0.5 {
+            break;
+        }
+    }
+}

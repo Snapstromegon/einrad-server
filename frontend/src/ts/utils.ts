@@ -71,6 +71,8 @@ export const finalistAct = (
         category: finalist.act.category,
         category_description: finalist.act.category_description,
         status: finalist.status,
+        act_format: finalist.act.act_format,
+        hall_video: finalist.act.hall_video,
         act_duration_seconds: finalist.act_duration_seconds,
         judge_duration_seconds: finalist.judge_duration_seconds,
         started_at: finalist.started_at,
@@ -554,6 +556,20 @@ export const songFile = (
   act: { song_file?: string | null; song_file_normalized?: string | null },
   original = false,
 ) => (original ? act.song_file : (act.song_file_normalized ?? act.song_file));
+
+/**
+ * Whether the act's time waits for music: a video act's video if it plays
+ * in the hall, a live act's song.
+ */
+export const hasMusic = (
+  start:
+    | { act_format: schemas.ActFormat; hall_video: schemas.HallVideo }
+    | undefined,
+  act: { song_file?: string | null } | undefined,
+) =>
+  start?.act_format === "video"
+    ? start.hall_video === "ready"
+    : !!act?.song_file;
 
 /** The song file selected for this act in the database. */
 export const songFileForAct = (act: {

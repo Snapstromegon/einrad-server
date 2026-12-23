@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::act_format::ActFormat;
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
 use axum::{Extension, Json, extract::Query};
 use tracing::instrument;
@@ -11,7 +12,7 @@ use crate::{
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    timeplan::{self, Audience, EntryKind, Slot, Start},
+    timeplan::{self, Audience, EntryKind, HallVideo, Slot, Start},
 };
 
 /// Who judges an act: each heat has one jury, a final's finalists share the
@@ -119,6 +120,8 @@ pub struct TimeplanAct {
     /// from here.
     #[serde(with = "time::serde::iso8601::option")]
     pub music_started_at: Option<time::OffsetDateTime>,
+    pub act_format: ActFormat,
+    pub hall_video: HallVideo,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: time::OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
@@ -207,6 +210,8 @@ pub struct TimeplanFinalistAct {
     /// The category's age limits, for showing an age group (`U11`, `15+`).
     pub min_age: Option<f64>,
     pub under_age: Option<f64>,
+    pub act_format: ActFormat,
+    pub hall_video: HallVideo,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -276,16 +281,20 @@ impl TimeplanEntry {
         }
     }
 
-    /// The acts whose songs play in a start block, in order: its acts and
-    /// the acts placed in its finalist slots, each with its slot's status.
-    pub fn songs(&self) -> impl Iterator<Item = (ActId, &TimeplanItemStatus)> {
+    /// The acts that play in a start block, in order: its acts and the acts
+    /// placed in its finalist slots, each with its format and its slot's
+    /// status.
+    pub fn acts(&self) -> impl Iterator<Item = (ActId, ActFormat, &TimeplanItemStatus)> {
         let slots = match self {
             TimeplanEntry::Acts { slots, .. } => slots.as_slice(),
             TimeplanEntry::Custom { .. } => &[],
         };
         slots.iter().filter_map(|slot| match slot {
-            TimeplanSlot::Act(act) => Some((act.id, &act.status)),
-            TimeplanSlot::Finalist(finalist) => Some((finalist.act.as_ref()?.id, &finalist.status)),
+            TimeplanSlot::Act(act) => Some((act.id, act.act_format, &act.status)),
+            TimeplanSlot::Finalist(finalist) => {
+                let act = finalist.act.as_ref()?;
+                Some((act.id, act.act_format, &finalist.status))
+            }
             TimeplanSlot::Break(_) => None,
         })
     }
@@ -556,6 +565,8 @@ pub fn predict_from(
                                 started_at: act.started_at,
                                 ended_at: act.ended_at,
                                 music_started_at: act.music_started_at,
+                                act_format: act.act_format,
+                                hall_video: act.hall_video,
                                 predicted_start,
                                 predicted_end: act
                                     .ended_at
@@ -634,6 +645,8 @@ pub fn predict_from(
                                         .categories
                                         .get(&act.category_id)
                                         .and_then(|c| c.under_age),
+                                    act_format: act.act_format,
+                                    hall_video: act.hall_video,
                                 }),
                                 act_duration_seconds: act_duration.whole_seconds(),
                                 judge_duration_seconds: judge_duration.whole_seconds(),
@@ -753,6 +766,8 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
+            act_format: ActFormat::Live,
+            hall_video: HallVideo::Missing,
             stored: true,
         })
     }
