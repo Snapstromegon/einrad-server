@@ -7,6 +7,7 @@ import {
   mediaErrorMessage,
   PlayerSocket,
   playbackState,
+  newPlayerId,
   playerSocketUrl,
   prefetchPlan,
   reconnectDelay,
@@ -42,6 +43,17 @@ describe("playerSocketUrl", () => {
       playerSocketUrl(location, "player", "   "),
       "ws://h/api/ws/player?mode=player",
     );
+  });
+
+  test("carries the player's id", () => {
+    const location = { protocol: "http:", host: "h" };
+    const id = newPlayerId();
+    assert.match(id, /^[0-9a-f]{32}$/);
+    assert.equal(
+      playerSocketUrl(location, "player", "", id),
+      `ws://h/api/ws/player?mode=player&id=${id}`,
+    );
+    assert.notEqual(newPlayerId(), id);
   });
 });
 

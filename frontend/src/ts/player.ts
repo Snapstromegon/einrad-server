@@ -23,12 +23,22 @@ export const playerSocketUrl = (
   location: Pick<Location, "protocol" | "host">,
   mode: Mode,
   name?: string,
+  id?: string,
 ) => {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const trimmed = name?.trim();
-  const query = `mode=${mode}${trimmed ? `&name=${encodeURIComponent(trimmed)}` : ""}`;
+  const query = `mode=${mode}${trimmed ? `&name=${encodeURIComponent(trimmed)}` : ""}${id ? `&id=${id}` : ""}`;
   return `${protocol}//${location.host}/api/ws/player?${query}`;
 };
+
+/**
+ * A random UUID, in the form without dashes; `crypto.randomUUID` is missing
+ * on plain http, as in a venue's network.
+ */
+export const newPlayerId = () =>
+  [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 
 /** The first reconnect waits this long, … */
 export const RECONNECT_MIN_MS = 1000;

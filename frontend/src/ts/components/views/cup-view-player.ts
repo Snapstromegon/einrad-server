@@ -13,6 +13,7 @@ import {
   playbackLabels,
   playbackState,
   playbackTones,
+  newPlayerId,
   playerSocketUrl,
   type Song,
   SongCache,
@@ -228,17 +229,16 @@ export default class CupViewPlayer extends LitElement {
     return audio;
   })();
   private cache = new SongCache();
+  /**
+   * Per page load, so the server knows this player again after a lost
+   * connection, and two tabs never share one.
+   */
+  private readonly playerId = newPlayerId();
   private socket = new PlayerSocket<ToPlayer, PlayerMessage>({
-    url: () => playerSocketUrl(location, "player", this.name),
+    url: () => playerSocketUrl(location, "player", this.name, this.playerId),
     onMessage: (message) => this.handle(message),
     onOpen: () => this.report(true),
-    onChange: () => {
-      // A new connection is a new player: no longer the selected one.
-      if (this.socket.state !== "open") {
-        this.active = false;
-      }
-      this.requestUpdate();
-    },
+    onChange: () => this.requestUpdate(),
   });
   private lastReport = "";
   private timer?: ReturnType<typeof setInterval>;
@@ -370,8 +370,8 @@ export default class CupViewPlayer extends LitElement {
   /** Loads a song paused at the start, from memory if it was prefetched. */
   private cue(song: Song) {
     const audio = this.audio;
-    // The music control selects this player again after a reconnect and
-    // cues the song it still plays: keep playing instead of cutting it off.
+    // After a reconnect the server cues the song it still plays: keep
+    // playing instead of cutting it off.
     if (this.song?.url === song.url && !audio.paused && !audio.ended) {
       this.song = song;
       return;
@@ -517,15 +517,6 @@ export default class CupViewPlayer extends LitElement {
     if (name === this.name) {
       return;
     }
-    if (
-      this.active &&
-      !confirm(
-        "Umbenennen verbindet den Player neu. Er ist danach nicht mehr ausgewählt und muss in der Musiksteuerung neu gewählt werden. Laufende Musik spielt weiter.",
-      )
-    ) {
-      input.value = this.name;
-      return;
-    }
     this.name = name;
     saveName(name);
     this.socket.reconnect();
@@ -625,7 +616,7 @@ export default class CupViewPlayer extends LitElement {
           >Spielt, ist aber nicht ausgewählt
           <small
             >Die Musiksteuerung steuert diesen Player gerade nicht – z. B.
-            nach einem Verbindungsabbruch. Dort „${name}“ wieder wählen.</small
+            nach einem längeren Verbindungsabbruch. Dort „${name}“ wieder wählen.</small
           ></span
         >
         <button class="btn danger" @click=${this.stopLocally}>
