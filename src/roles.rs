@@ -266,7 +266,8 @@ impl Role {
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
             ],
-            Role::MusicCheck => &[P::CheckSongs],
+            // Checks the music before the start list is published.
+            Role::MusicCheck => &[P::ViewUnpublishedStartlist, P::CheckSongs],
             // Photographs the acts; no write access besides their photos.
             Role::Photographer => &[
                 P::ViewModeration,
@@ -393,7 +394,10 @@ mod tests {
                     P::ViewUnpublishedStartlist,
                 ],
             ),
-            (Role::MusicCheck, vec![P::CheckSongs]),
+            (
+                Role::MusicCheck,
+                vec![P::ViewUnpublishedStartlist, P::CheckSongs],
+            ),
             (
                 Role::Photographer,
                 vec![

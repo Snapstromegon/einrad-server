@@ -266,7 +266,7 @@ never open another club's registration: that stays with the club contact.
 | Check-in | The check-in desk with birthdates and club balances, the medals |
 | Musiksteuerung | The music control, players, award ceremonies, the moderation screen and checking riders in at the start |
 | Moderation | The moderation screen |
-| Musikprüfung | Marking songs as checked in the acts overview |
+| Musikprüfung | Marking songs as checked in the acts overview; sees the start list and the timeplan before they are published |
 
 Give player logins (web player, `cup-player`) only the Musiksteuerung role.
 
