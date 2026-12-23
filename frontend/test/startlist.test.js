@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
-import CupViewStartlist from "../src/ts/components/views/cup-view-startlist.ts";
+import CupViewStartlist, {
+  buildStartlist,
+} from "../src/ts/components/views/cup-view-startlist.ts";
 
 /** Every value bound anywhere in a Lit template, `repeat` items included. */
 const templateText = (value) => {
@@ -21,21 +23,33 @@ const templateText = (value) => {
   return String(value);
 };
 
-const section = (start_number) => ({
-  category: { name: "EWU13", description: "Einzel Weiblich U13" },
-  acts: [
-    {
-      act: {
-        id: "1",
-        name: "Sternenstaub",
-        act_type: "single",
-        participants: [
-          { firstname: "Erika", lastname: "Mustermann", club_name: "RSV" },
-        ],
-        start_number,
-      },
-    },
-  ],
+const section = (number) => ({
+  id: "EWU13",
+  title: "Einzel Weiblich U13",
+  category: "EWU13",
+  rows: [{ id: "1", number, name: "Sternenstaub", who: "Erika Mustermann" }],
+});
+
+const rider = { firstname: "Erika", lastname: "Mustermann", club_name: "RSV" };
+const act = {
+  id: "1",
+  name: "Sternenstaub",
+  act_type: "single",
+  category: "EWU13",
+  participants: [rider],
+  start_number: 4,
+};
+const finalist = (id, start_number, placed) => ({
+  Finalist: {
+    id,
+    start_number,
+    label: `${id}. Finalist (JE EW)`,
+    final_id: "final",
+    final_name: "Finale EW",
+    final_description: "Finale Einzel Weiblich",
+    predicted_start: "2027-06-06T10:00:00Z",
+    act: placed ? { id: "1" } : null,
+  },
 });
 
 describe("start list", () => {
@@ -52,6 +66,35 @@ describe("start list", () => {
     assert.match(
       templateText(view.renderSection(section(null))),
       /<td class="number">⌛<\/td>/,
+    );
+  });
+
+  test("lists a final with the numbers of its places", () => {
+    const { sections } = buildStartlist([{ name: "EWU13" }], [act], {
+      items: [
+        {
+          timeplan_entry: {
+            Acts: {
+              categories: [],
+              warmup_seconds: 0,
+              slots: [finalist("1", 30, true), finalist("2", 31, false)],
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(
+      sections.map((s) => [s.title, s.rows.map((r) => [r.number, r.name])]),
+      [
+        ["EWU13", [[4, "Sternenstaub"]]],
+        [
+          "Finale Einzel Weiblich",
+          [
+            [30, "Sternenstaub"],
+            [31, ""],
+          ],
+        ],
+      ],
     );
   });
 });

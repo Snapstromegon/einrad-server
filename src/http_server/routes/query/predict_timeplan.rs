@@ -11,7 +11,7 @@ use crate::{
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    timeplan::{self, Audience, EntryKind, Slot},
+    timeplan::{self, Audience, EntryKind, Slot, Start},
 };
 
 /// Who judges an act: each heat has one jury, a final's finalists share the
@@ -96,7 +96,7 @@ pub struct TimeplanAct {
     pub status: TimeplanItemStatus,
     pub id: ActId,
     pub name: String,
-    /// Event-wide, `null` until the start list was first published.
+    /// Event-wide; `null` only if it isn't planned (ADR 0040).
     pub start_number: Option<i64>,
     /// The final it starts in directly, as its heat's Vorlauf is skipped.
     pub final_id: Option<FinalId>,
@@ -156,6 +156,8 @@ pub struct TimeplanBreak {
 pub struct TimeplanFinalist {
     pub status: TimeplanItemStatus,
     pub id: FinalSlotId,
+    /// The slot's own event-wide number, not the placed act's.
+    pub start_number: Option<i64>,
     /// "3. Finalist (E EM 1)".
     pub label: String,
     pub final_id: FinalId,
@@ -194,8 +196,6 @@ pub struct TimeplanFinalist {
 pub struct TimeplanFinalistAct {
     pub id: ActId,
     pub name: String,
-    /// Event-wide, `null` until the start list was first published.
-    pub start_number: Option<i64>,
     /// The act's category, from its heat.
     pub category_id: CategoryId,
     pub category: String,
@@ -531,7 +531,10 @@ pub fn predict_from(
                                 status: TimeplanItemStatus::of(act.started_at, act.ended_at)?,
                                 id: act.id,
                                 name: act.name.clone(),
-                                start_number: act.start_number,
+                                start_number: loaded
+                                    .start_numbers
+                                    .get(&Start::Act(act.id))
+                                    .copied(),
                                 final_id: direct_final,
                                 category_id: act.category_id,
                                 category: act.category.clone(),
@@ -589,6 +592,10 @@ pub fn predict_from(
                                     finalist.ended_at,
                                 )?,
                                 id: finalist.id,
+                                start_number: loaded
+                                    .start_numbers
+                                    .get(&Start::Finalist(finalist.heat_id, finalist.number))
+                                    .copied(),
                                 label: finalist.label(),
                                 final_id: finalist.final_id,
                                 final_name: finalist.final_name.clone(),
@@ -602,7 +609,6 @@ pub fn predict_from(
                                 act: finalist.act.as_ref().map(|act| TimeplanFinalistAct {
                                     id: act.id,
                                     name: act.name.clone(),
-                                    start_number: act.start_number,
                                     category_id: act.category_id,
                                     category: act.category.clone(),
                                     category_description: loaded
@@ -706,7 +712,7 @@ pub fn predict_from(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeplan::{ActSlot, BreakSlot, CategoryInfo, Entry, FinalistSlot};
+    use crate::timeplan::{ActSlot, BreakSlot, CategoryInfo, Entry, FinalistSlot, planned_starts};
     use time::macros::datetime;
     use time::{Duration, OffsetDateTime};
 
@@ -735,7 +741,6 @@ mod tests {
             name: "Max Müller".into(),
             category_id,
             category: "EWU11".into(),
-            start_number: None,
             started_at: None,
             ended_at: None,
             music_started_at: None,
@@ -776,6 +781,25 @@ mod tests {
             started_at: None,
             ended_at: None,
         })
+    }
+
+    #[test]
+    fn planned_starts_are_the_acts_and_finalists_in_order_without_breaks() {
+        let category_id = CategoryId::new();
+        let entries = vec![
+            block(
+                1,
+                None,
+                vec![act(category_id), pause(5), finalist(FinalId::new())],
+            ),
+            block(2, None, vec![act(category_id)]),
+        ];
+        let expected: Vec<Start> = [(0, 0), (0, 2), (1, 0)]
+            .iter()
+            .filter_map(|&(entry, slot): &(usize, usize)| entries[entry].slots[slot].start())
+            .collect();
+        assert_eq!(expected.len(), 3);
+        assert_eq!(planned_starts(&entries).collect::<Vec<_>>(), expected);
     }
 
     fn block(id: i64, earliest: Option<OffsetDateTime>, slots: Vec<Slot>) -> Entry {
@@ -820,6 +844,7 @@ mod tests {
             acts: HashMap::new(),
             block_of_act: HashMap::new(),
             direct_acts: HashMap::new(),
+            start_numbers: HashMap::new(),
         }
     }
 

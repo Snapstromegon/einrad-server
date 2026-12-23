@@ -120,6 +120,7 @@ mod set_original_song;
 mod set_photo_hidden;
 mod set_single;
 mod set_song_checked;
+mod set_start_numbers_sealed;
 mod set_startlist_published;
 mod set_user_roles;
 mod set_video_downloads;
@@ -286,6 +287,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(substitute_reserve::substitute_reserve))
         .routes(routes!(set_jury_plan_published::set_jury_plan_published))
         .routes(routes!(set_jury_sessions::set_jury_sessions))
+        .routes(routes!(set_start_numbers_sealed::set_start_numbers_sealed))
         .routes(routes!(set_startlist_published::set_startlist_published))
         .routes(routes!(unassign_judge::unassign_judge))
         .routes(routes!(send_club_mail::send_club_mail))

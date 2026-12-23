@@ -40,17 +40,21 @@ def write(out_dir, name, content):
 
 
 def starts(timeplan):
-    """The `(status, act or None)` of every act and final slot, in order."""
+    """The `(status, act or None, start number)` of every act and final slot."""
     for item in timeplan["items"]:
         for slot in item["timeplan_entry"].get("Acts", {}).get("slots", []):
             if "Act" in slot:
-                yield slot["Act"]["status"], slot["Act"]
+                act = slot["Act"]
+                yield act["status"], act, act["start_number"]
             elif "Finalist" in slot:
-                yield slot["Finalist"]["status"], slot["Finalist"]["act"]
+                place = slot["Finalist"]
+                # The place's number: the placed act has another in its heat.
+                yield place["status"], place["act"], place["start_number"]
 
 
-def texts(act):
-    """The content of the files for an act of `/startlist`, as in `FILES`."""
+def texts(act, number):
+    """The content of the files, as in `FILES`, for an act of `/startlist`
+    starting with `number`."""
     riders = [p for p in act["participants"] if not p["is_replacement"]]
     if act["act_type"].startswith("group"):
         names = act["group_name"]
@@ -63,7 +67,6 @@ def texts(act):
         age_group = f"{act['min_age']:g}+"
     else:
         age_group = ""
-    number = act["start_number"]
     return (
         names,
         act["name"],
@@ -76,11 +79,11 @@ def texts(act):
 def current(url):
     """The new content of the files, or `None` to keep them."""
     slots = list(starts(fetch(url, "/api/query/predict_timeplan?public=true")))
-    for status, act in slots:
+    for status, act, number in slots:
         if status == "Started" and act:
             startlist = {a["id"]: a for a in fetch(url, "/api/query/startlist")}
-            return texts(startlist[act["id"]])
-    statuses = {status for status, _ in slots}
+            return texts(startlist[act["id"]], number)
+    statuses = {status for status, _, _ in slots}
     # Before the first start and after the end; in between the last act stays.
     if statuses <= {"Planned"} or statuses <= {"Ended"}:
         return ("",) * len(FILES)

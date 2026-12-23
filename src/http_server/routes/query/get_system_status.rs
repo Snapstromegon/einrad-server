@@ -23,6 +23,8 @@ pub struct SystemStatus {
     /// Whether an admin published the start list and the timeplan; before,
     /// only the organizer team sees them.
     startlist_published: bool,
+    /// Whether the start numbers are sealed; before, they follow the plan.
+    start_numbers_sealed: bool,
     /// Whether mails can be sent (SMTP is set); mail features are hidden
     /// without it. Never carries the settings themselves.
     smtp_configured: bool,
@@ -51,6 +53,7 @@ pub async fn get_system_status(
         jury_registration: features.jury_registration,
         moderation_input: features.moderation_input,
         startlist_published: Competition::startlist_published(&db).await?,
+        start_numbers_sealed: Competition::start_numbers_sealed(&db).await?,
         smtp_configured: system_settings::get(&db).await?.smtp().is_some(),
     }))
 }

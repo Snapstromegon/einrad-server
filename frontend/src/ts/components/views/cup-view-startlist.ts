@@ -15,11 +15,14 @@ import {
   actParticipantsLabel,
   blockActs,
   blockOf,
+  blockStarts,
   competitionLogo,
   competitionName,
+  dayKey,
   formatDateRange,
   formatTime,
   groupByDay,
+  isFinalist,
   isGroupActType,
   participantName,
 } from "../../utils";
@@ -36,18 +39,28 @@ interface Warmup {
   categories: Category[];
 }
 
+interface StartlistRow {
+  id: string;
+  number?: number | null;
+  name: string;
+  who: string;
+  /** Predicted, if the timeplan has it. */
+  start?: string;
+}
+
+/** A category's Vorlauf or a final. */
 interface StartlistSection {
-  category: Category;
-  /**
-   * The acts with their predicted start, if the timeplan has them; in
-   * timeplan order, as acts can be moved to other blocks.
-   */
-  acts: { act: StartlistAct; start?: string }[];
+  id: string;
+  title: string;
+  /** In timeplan order, as starts can be moved to other blocks. */
+  rows: StartlistRow[];
   warmup?: Warmup;
+  /** The category, to name the others it warms up with. */
+  category?: string;
 }
 
 interface Startlist {
-  /** Only categories with acts. */
+  /** Only categories and finals with starts. */
   sections: StartlistSection[];
   warmups: Warmup[];
 }
@@ -67,12 +80,45 @@ const performers = (act: StartlistAct) =>
         .join(" & ");
 
 /**
+ * The finals with their reserved places, placed acts named once published.
+ */
+const finalSections = (
+  acts: StartlistAct[],
+  timeplan: Timeplan | undefined,
+): StartlistSection[] => {
+  const actsById = new Map(acts.map((act) => [act.id, act]));
+  const sections = new Map<string, StartlistSection>();
+  for (const item of timeplan?.items ?? []) {
+    for (const start of blockStarts(item)) {
+      if (!isFinalist(start)) {
+        continue;
+      }
+      const section = sections.get(start.final_id) ?? {
+        id: start.final_id,
+        title: start.final_description,
+        rows: [],
+      };
+      sections.set(start.final_id, section);
+      const act = start.act && actsById.get(start.act.id);
+      section.rows.push({
+        id: start.id,
+        number: start.start_number,
+        name: act ? act.name : "",
+        who: act ? performers(act) : start.label,
+        start: start.predicted_start,
+      });
+    }
+  }
+  return [...sections.values()];
+};
+
+/**
  * Groups the acts by category and takes the predicted times from the
  * timeplan, wherever the acts run. A block with warm-up time starts a
  * warm-up; the blocks right after it without warm-up time share that one.
  * A category warms up with the first block it has acts in.
  */
-const buildStartlist = (
+export const buildStartlist = (
   categories: Category[],
   acts: StartlistAct[],
   timeplan: Timeplan | undefined,
@@ -127,25 +173,33 @@ const buildStartlist = (
 
   const position = (act: StartlistAct) =>
     actPositions.get(act.id) ?? Number.MAX_SAFE_INTEGER;
-  return {
-    sections: categories.flatMap((category) => {
-      const categoryActs = actsByCategory.get(category.name);
-      if (!categoryActs) {
-        return [];
-      }
-      const withStarts = categoryActs.map((act) => ({
-        act,
+  const sections = categories.flatMap((category): StartlistSection[] => {
+    const categoryActs = actsByCategory.get(category.name);
+    if (!categoryActs) {
+      return [];
+    }
+    // In timeplan order; acts not in it keep their order, at the end.
+    const rows = categoryActs
+      .sort((a, b) => position(a) - position(b))
+      .map((act) => ({
+        id: act.id,
+        number: act.start_number,
+        name: act.name,
+        who: performers(act),
         start: actStarts.get(act.id),
       }));
-      return [
-        {
-          category,
-          // In timeplan order; acts not in it keep their order, at the end.
-          acts: withStarts.sort((a, b) => position(a.act) - position(b.act)),
-          warmup: warmupByCategory.get(category.name),
-        },
-      ];
-    }),
+    return [
+      {
+        id: category.name,
+        title: categoryLabel(category),
+        category: category.name,
+        rows,
+        warmup: warmupByCategory.get(category.name),
+      },
+    ];
+  });
+  return {
+    sections: [...sections, ...finalSections(acts, timeplan)],
     warmups: warmups.filter((w) => w.categories.length > 0),
   };
 };
@@ -297,13 +351,13 @@ export default class CupViewStartlist extends LitElement {
     },
   });
 
-  renderSection({ category, acts, warmup }: StartlistSection) {
+  renderSection({ title, category, rows, warmup }: StartlistSection) {
     const others = (warmup?.categories ?? []).filter(
-      (c) => c.name !== category.name,
+      (c) => c.name !== category,
     );
     return html`
       <section class="category">
-        <h3>${categoryLabel(category)}</h3>
+        <h3>${title}</h3>
         ${
           warmup
             ? html`<p class="warmup">
@@ -326,14 +380,14 @@ export default class CupViewStartlist extends LitElement {
           </thead>
           <tbody>
           ${repeat(
-            acts,
-            ({ act }) => act.id,
-            ({ act, start }) => html`
+            rows,
+            (row) => row.id,
+            (row) => html`
               <tr>
-                <td class="number">${act.start_number ?? "⌛"}</td>
-                <td>${act.name}</td>
-                <td>${performers(act)}</td>
-                <td class="time">${formatTime(start)}</td>
+                <td class="number">${row.number ?? "⌛"}</td>
+                <td>${row.name}</td>
+                <td>${row.who}</td>
+                <td class="time">${formatTime(row.start)}</td>
               </tr>
             `,
           )}
@@ -348,9 +402,17 @@ export default class CupViewStartlist extends LitElement {
       return html`<p>Die Startliste ist noch leer.</p>`;
     }
     // Events over several days get a heading per day, if the times are known.
-    const first = (section: StartlistSection) => section.acts[0]?.start;
+    const first = (section: StartlistSection) => section.rows[0]?.start;
+    // Finals come after the categories, so sort them into their days.
     const days = sections.every(first)
-      ? groupByDay(sections, (section) => first(section) as string)
+      ? groupByDay(
+          sections.toSorted((a, b) =>
+            dayKey(first(a) as string).localeCompare(
+              dayKey(first(b) as string),
+            ),
+          ),
+          (section) => first(section) as string,
+        )
       : [{ day: "", label: "", items: sections }];
     return html`
       ${repeat(
@@ -361,7 +423,7 @@ export default class CupViewStartlist extends LitElement {
             day.day ? html`<h2 class="day">${day.label}</h2>` : nothing
           }${repeat(
             day.items,
-            (section) => section.category.name,
+            (section) => section.id,
             (section) => this.renderSection(section),
           )}`,
       )}
@@ -397,6 +459,11 @@ export default class CupViewStartlist extends LitElement {
           >Alle Zeitangaben sind vorläufig und können sich am Wettkampftag nach
           vorne UND hinten verschieben.</i
         >
+        ${
+          this.systemStatus && !this.systemStatus.start_numbers_sealed
+            ? html`<i>Auch die Startnummern sind noch vorläufig.</i>`
+            : nothing
+        }
         ${this.startlist.render({
           pending: () => html`<p>Startliste wird geladen …</p>`,
           error: (error) =>

@@ -267,15 +267,19 @@ async fn a_final_block_reserves_its_slots_with_the_finals_durations() {
     assert_eq!(items[2]["planned_start"], items[1]["planned_end"]);
 
     // The finalists aren't known: the startlist CSV lists the slots as
-    // comments, without start numbers.
+    // comments, with their start numbers.
     let response = app.get("/api/query/get_startlist_csv", None).await;
     assert_eq!(response.status, StatusCode::OK);
     let csv = response.body.as_str().unwrap();
-    for label in [FINAL, "1. Finalist (JE EW)", "1. Finalist (E EW)"] {
+    for end in [
+        FINAL,
+        "1. Finalist (JE EW) (Startnummer 1)",
+        "1. Finalist (E EW) (Startnummer 3)",
+    ] {
         assert!(
             csv.lines()
-                .any(|line| line.starts_with("# ") && line.ends_with(label)),
-            "{label} in {csv}"
+                .any(|line| line.starts_with("# ") && line.ends_with(end)),
+            "{end} in {csv}"
         );
     }
     assert!(!csv.contains(";1. Finalist"), "{csv}");

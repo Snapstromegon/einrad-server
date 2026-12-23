@@ -35,16 +35,16 @@ def act(id, **fields):
         "participants": [rider("Max", "Müller")],
         "min_age": 11.0,
         "under_age": 13.0,
-        "start_number": 7,
     } | fields
 
 
 def timeplan(*slots):
-    """A start block of `(status, act id or None)`; `F` marks a final slot."""
+    """A start block of `(status, act id or None)`; `F` marks a final slot.
+    Acts start with number 7, final slots with 30."""
     built = [
-        {"Finalist": {"status": status, "act": id and {"id": id}}}
+        {"Finalist": {"status": status, "act": id and {"id": id}, "start_number": 30}}
         if final
-        else {"Act": {"status": status, "id": id}}
+        else {"Act": {"status": status, "id": id, "start_number": 7}}
         for status, id, final in ((*s, False)[:3] for s in slots)
     ]
     return {
@@ -138,6 +138,8 @@ class LivestreamTest(unittest.TestCase):
         self.serve(timeplan(("Ended", "a"), ("Started", "a", True)), [act("a")])
         self.cycle()
         self.assertEqual(self.files()[0], "Max Müller")
+        # The final's number, not the Vorlauf's.
+        self.assertEqual(self.files()[4], "30")
 
     def test_between_acts_the_last_one_stays(self):
         shown = self.show(act("a"))

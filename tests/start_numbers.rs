@@ -11,7 +11,7 @@ const START: &str = "2026-04-19T09:00:00Z";
 /// The last migration before the start numbers.
 const BEFORE: i64 = 20261222120000;
 
-/// An app with an unpublished start list and an empty timeplan.
+/// An app with a published start list and an empty timeplan.
 struct Setup {
     app: TestApp,
     admin: String,
@@ -21,7 +21,6 @@ struct Setup {
 
 async fn setup() -> Setup {
     let app = TestApp::new(common::in_memory_migrated().await).await;
-    common::set_startlist_published(&app.db, false).await;
     let admin = app.create_admin().await;
     let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
     sqlx::query("DELETE FROM timeplan")
@@ -41,8 +40,8 @@ impl Setup {
         self.app.start_command(&self.admin, command, body).await;
     }
 
-    async fn publish(&self, published: bool) {
-        self.command("set_startlist_published", json!({ "published": published }))
+    async fn seal(&self, sealed: bool) {
+        self.command("set_start_numbers_sealed", json!({ "sealed": sealed }))
             .await;
     }
 
@@ -54,48 +53,62 @@ impl Setup {
         (rider, self.app.act_of(rider).await)
     }
 
+    async fn entry(&self, home: &str, id: Value) {
+        let mut body = json!({
+            "earliest_start_time": START,
+            "duration_seconds": null,
+            "label": null,
+        });
+        body[home] = id;
+        self.command("add_timeplan_entry", body).await;
+    }
+
     async fn block(&self, category: &str) {
-        let category_id = self.app.category_id(category).await;
-        self.command(
-            "add_timeplan_entry",
-            json!({
-                "earliest_start_time": START,
-                "duration_seconds": null,
-                "label": null,
-                "category_id": category_id,
-            }),
-        )
-        .await;
+        let id = self.app.category_id(category).await;
+        self.entry("category_id", json!(id)).await;
     }
 
+    /// The block of "Finale EW": 2 places of "JE EW", 1 of "E EW".
     async fn final_block(&self) {
-        let final_id = self.app.final_id("Finale EW").await;
+        let id = self.app.final_id("Finale EW").await;
+        self.entry("final_id", json!(id)).await;
+    }
+
+    /// Orders the acts of the first block.
+    async fn order(&self, acts: &[ActId]) {
+        let block = self.get("/api/query/list_timeplan").await[0]["id"].clone();
+        let slots: Vec<Value> = acts
+            .iter()
+            .map(|act| json!({ "Act": { "act_id": act } }))
+            .collect();
         self.command(
-            "add_timeplan_entry",
-            json!({
-                "earliest_start_time": null,
-                "duration_seconds": null,
-                "label": null,
-                "final_id": final_id,
-            }),
+            "set_block_order",
+            json!({ "timeplan_id": block, "slots": slots }),
         )
         .await;
     }
 
-    async fn number(&self, act: ActId) -> Option<i64> {
-        sqlx::query_scalar("SELECT number FROM start_numbers WHERE act_id = ?")
-            .bind(act)
-            .fetch_optional(&self.app.db)
-            .await
-            .unwrap()
-    }
-
-    async fn numbers(&self, acts: &[ActId]) -> Vec<Option<i64>> {
-        let mut numbers = vec![];
-        for act in acts {
-            numbers.push(self.number(*act).await);
+    /// Replaces the slots of "Finale EW" with `(heat, count)` groups.
+    async fn edit_final(&self, groups: &[(&str, i64)]) {
+        let mut slot_groups = vec![];
+        for (heat, count) in groups {
+            slot_groups.push(json!({ "heat_id": self.app.heat_id(heat).await, "count": count }));
         }
-        numbers
+        self.command(
+            "edit_final",
+            json!({
+                "id": self.app.final_id("Finale EW").await,
+                "new_name": "Finale EW",
+                "description": "Finale Einzel Weiblich",
+                "act_type": "single",
+                "is_single_male": false,
+                "einfahrzeit_seconds": 300,
+                "act_duration_seconds": 180,
+                "judge_duration_seconds": 120,
+                "slot_groups": slot_groups,
+            }),
+        )
+        .await;
     }
 
     async fn get(&self, uri: &str) -> Value {
@@ -104,168 +117,92 @@ impl Setup {
         response.body
     }
 
-    /// The `(act id, start_number)` of the predicted timeplan's starts.
-    async fn predicted(&self) -> Vec<(Value, Value)> {
-        let timeplan = self.get("/api/query/predict_timeplan").await;
-        timeplan["items"]
+    /// The `(firstname or finalist label, start_number)` of the predicted
+    /// timeplan's starts, in order.
+    async fn predicted(&self) -> Vec<(String, Option<i64>)> {
+        let startlist = self.get("/api/query/startlist").await;
+        let startlist = startlist.as_array().unwrap();
+        self.get("/api/query/predict_timeplan").await["items"]
             .as_array()
             .unwrap()
             .iter()
             .filter_map(|item| item["timeplan_entry"]["Acts"]["slots"].as_array())
             .flatten()
             .filter_map(|slot| {
-                let act = if slot["Act"].is_object() {
-                    &slot["Act"]
+                let (name, start) = if let Some(act) = slot.get("Act") {
+                    let listed = startlist.iter().find(|a| a["id"] == act["id"]).unwrap();
+                    (&listed["participants"][0]["firstname"], act)
                 } else {
-                    &slot["Finalist"]["act"]
+                    let finalist = slot.get("Finalist")?;
+                    (&finalist["label"], finalist)
                 };
-                act.is_object()
-                    .then(|| (act["id"].clone(), act["start_number"].clone()))
+                Some((
+                    name.as_str().unwrap().to_string(),
+                    start["start_number"].as_i64(),
+                ))
+            })
+            .collect()
+    }
+
+    /// The `(firstname, start_number)` of the start list.
+    async fn listed(&self) -> Vec<(String, Option<i64>)> {
+        self.get("/api/query/startlist")
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|act| {
+                let firstname = act["participants"][0]["firstname"].as_str().unwrap();
+                (firstname.to_string(), act["start_number"].as_i64())
             })
             .collect()
     }
 }
 
-#[tokio::test]
-async fn publishing_numbers_the_acts_in_planned_order() {
-    let s = setup().await;
-    let (_, anna) = s.act("Anna", 2018).await;
-    let (_, berta) = s.act("Berta", 2015).await;
-    // Planned the other way round than the categories are ordered.
-    s.block("EWU13").await;
-    s.block("EWU11").await;
-
-    assert_eq!(s.numbers(&[berta, anna]).await, [None, None]);
-    let startlist = s.get("/api/query/startlist").await;
-    assert_eq!(startlist[0]["start_number"], Value::Null);
-
-    s.publish(true).await;
-    assert_eq!(s.numbers(&[berta, anna]).await, [Some(1), Some(2)]);
-    let startlist = s.get("/api/query/startlist").await;
-    let listed: Vec<_> = startlist
-        .as_array()
-        .unwrap()
+fn numbers(starts: &[(&str, i64)]) -> Vec<(String, Option<i64>)> {
+    starts
         .iter()
-        .map(|act| (act["id"].clone(), act["start_number"].clone()))
-        .collect();
-    assert_eq!(listed, [(json!(anna), json!(2)), (json!(berta), json!(1))]);
+        .map(|(name, number)| ((*name).to_string(), Some(*number)))
+        .collect()
+}
+
+const FIRST: &str = "1. Finalist (JE EW)";
+const SECOND: &str = "2. Finalist (JE EW)";
+const THIRD: &str = "3. Finalist (JE EW)";
+const OTHER: &str = "1. Finalist (E EW)";
+
+#[tokio::test]
+async fn numbers_follow_the_plan_until_sealed() {
+    let s = setup().await;
+    let (_, anna) = s.act("Anna", 2015).await;
+    let (_, berta) = s.act("Berta", 2015).await;
+    s.block("EWU13").await;
+    s.final_block().await;
+
     assert_eq!(
         s.predicted().await,
-        [(json!(berta), json!(1)), (json!(anna), json!(2))]
+        numbers(&[
+            ("Anna", 1),
+            ("Berta", 2),
+            (FIRST, 3),
+            (SECOND, 4),
+            (OTHER, 5)
+        ])
     );
-}
-
-#[tokio::test]
-async fn reordering_and_repeating_change_no_number() {
-    let s = setup().await;
-    let (_, anna) = s.act("Anna", 2015).await;
-    let (_, berta) = s.act("Berta", 2015).await;
-    s.block("EWU13").await;
-    s.publish(true).await;
-    let before = s.numbers(&[anna, berta]).await;
-
-    let block = s.get("/api/query/list_timeplan").await[0]["id"].clone();
-    s.command(
-        "set_block_order",
-        json!({
-            "timeplan_id": block,
-            "slots": [{ "Act": { "act_id": berta } }, { "Act": { "act_id": anna } }],
-        }),
-    )
-    .await;
-    // Run the first act, then take it back to run it again.
-    s.command("timeplan_forward", json!(null)).await;
-    s.command("timeplan_backward", json!(null)).await;
-    s.publish(true).await;
-
-    assert_eq!(s.numbers(&[anna, berta]).await, before);
-}
-
-#[tokio::test]
-async fn late_acts_get_the_next_number_and_dropped_ones_leave_a_gap() {
-    let s = setup().await;
-    let (_, anna) = s.act("Anna", 2015).await;
-    s.block("EWU13").await;
-    s.publish(true).await;
-
-    let (dora_rider, dora) = s.act("Dora", 2015).await;
-    assert_eq!(s.numbers(&[anna, dora]).await, [Some(1), Some(2)]);
-
-    s.app.close_registration().await;
-    s.command(
-        "set_act_withdrawn",
-        json!({ "act_id": dora, "withdrawn": true }),
-    )
-    .await;
-    s.command(
-        "set_act_withdrawn",
-        json!({ "act_id": dora, "withdrawn": false }),
-    )
-    .await;
-    assert_eq!(s.number(dora).await, Some(2));
-
-    // Even the highest number isn't handed out again.
-    s.command("delete_rider", json!({ "rider_id": dora_rider }))
-        .await;
-    common::set_registration_status(&s.app.db, &common::open_registration()).await;
-    let (_, erna) = s.act("Erna", 2015).await;
-    assert_eq!(s.number(erna).await, Some(3));
-
-    // Unpublishing and publishing again reassigns nothing.
-    s.publish(false).await;
-    let (_, frida) = s.act("Frida", 2015).await;
-    assert_eq!(s.number(frida).await, None);
-    s.publish(true).await;
+    s.order(&[berta, anna]).await;
     assert_eq!(
-        s.numbers(&[anna, erna, frida]).await,
-        [Some(1), Some(3), Some(4)]
+        s.predicted().await[..2],
+        numbers(&[("Berta", 1), ("Anna", 2)])
     );
-    // The CSV has the start numbers, gaps included, not a count of its own.
-    let csv = s.app.get_raw("/api/query/get_startlist_csv", &[]).await;
-    let csv = String::from_utf8(csv.bytes).unwrap();
-    for number in [1, 3, 4] {
-        assert!(csv.contains(&format!(";1;{number};Deutschland;")), "{csv}");
-    }
+    assert_eq!(s.listed().await, numbers(&[("Anna", 2), ("Berta", 1)]));
 }
 
 #[tokio::test]
-async fn acts_outside_the_plan_are_numbered_last_and_keep_it() {
-    let s = setup().await;
-    let group = s.app.create_group(&s.owner, s.club_id, "Die Räder").await;
-    let (_, anna) = s.act("Anna", 2015).await;
-    let (_, berta) = s.act("Berta", 2015).await;
-    s.app.close_registration().await;
-    s.command(
-        "set_act_withdrawn",
-        json!({ "act_id": anna, "withdrawn": true }),
-    )
-    .await;
-    s.block("EWU13").await;
-    s.publish(true).await;
-    assert_eq!(
-        s.numbers(&[berta, group, anna]).await,
-        [Some(1), Some(2), Some(3)]
-    );
-
-    // Gets riders and with them a category, without being added.
-    common::set_registration_status(&s.app.db, &common::open_registration()).await;
-    let riders = s.app.add_riders(&s.owner, s.club_id, "Greta", 3).await;
-    let response = s
-        .app
-        .set_group_members(&s.owner, s.club_id, group, &riders, &[])
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(s.number(group).await, Some(2));
-}
-
-#[tokio::test]
-async fn an_act_keeps_its_number_in_the_final() {
+async fn a_placed_act_has_another_number_in_the_final() {
     let s = setup().await;
     let (_, anna) = s.act("Anna", 2015).await;
     s.block("EWU13").await;
     s.final_block().await;
-    s.publish(true).await;
-
     let finals = s.get("/api/query/list_finals").await;
     let final_id = finals[0]["id"].clone();
     s.command(
@@ -282,46 +219,211 @@ async fn an_act_keeps_its_number_in_the_final() {
     )
     .await;
 
+    let timeplan = s.get("/api/query/predict_timeplan").await;
+    let finalist = &timeplan["items"][1]["timeplan_entry"]["Acts"]["slots"][0]["Finalist"];
+    assert_eq!(finalist["act"]["id"], json!(anna));
+    assert_eq!(finalist["start_number"], json!(2));
+    assert_eq!(s.listed().await, numbers(&[("Anna", 1)]));
+}
+
+#[tokio::test]
+async fn sealed_numbers_never_change_and_new_starts_get_the_next() {
+    let s = setup().await;
+    let (_, anna) = s.act("Anna", 2015).await;
+    let (dora_rider, dora) = s.act("Dora", 2015).await;
+    let (_, berta) = s.act("Berta", 2015).await;
+    // Not planned: numbered after the planned starts when sealing.
+    s.act("Carla", 2018).await;
+    s.block("EWU13").await;
+    s.final_block().await;
+    s.seal(true).await;
+    s.seal(true).await;
+
+    let sealed = numbers(&[("Carla", 7), ("Anna", 1), ("Dora", 2), ("Berta", 3)]);
+    assert_eq!(s.listed().await, sealed);
+
+    s.order(&[berta, dora, anna]).await;
+    s.app.close_registration().await;
+    for withdrawn in [true, false] {
+        s.command(
+            "set_act_withdrawn",
+            json!({ "act_id": dora, "withdrawn": withdrawn }),
+        )
+        .await;
+    }
+    // Run the first act, then take it back to run it again.
+    s.command("timeplan_forward", json!(null)).await;
+    s.command("timeplan_backward", json!(null)).await;
+    assert_eq!(s.listed().await, sealed);
+
+    // A deleted act leaves a gap, even as the highest number.
+    common::set_registration_status(&s.app.db, &common::open_registration()).await;
+    let (erna_rider, _) = s.act("Erna", 2015).await;
+    assert_eq!(s.listed().await.last().unwrap().1, Some(8));
+    for rider_id in [erna_rider, dora_rider] {
+        s.command("delete_rider", json!({ "rider_id": rider_id }))
+            .await;
+    }
+    s.act("Frida", 2015).await;
+    assert_eq!(
+        s.listed().await,
+        numbers(&[("Carla", 7), ("Anna", 1), ("Berta", 3), ("Frida", 9)])
+    );
+    // The CSV has the same numbers, the finalist places' too.
+    let csv = s.app.get_raw("/api/query/get_startlist_csv", &[]).await;
+    let csv = String::from_utf8(csv.bytes).unwrap();
+    for number in [1, 3, 9] {
+        assert!(csv.contains(&format!(";1;{number};Deutschland;")), "{csv}");
+    }
+    assert!(csv.contains(&format!("{FIRST} (Startnummer 4)")), "{csv}");
+}
+
+#[tokio::test]
+async fn editing_a_sealed_final_keeps_the_numbers_of_its_places() {
+    let s = setup().await;
+    s.final_block().await;
+    s.seal(true).await;
     assert_eq!(
         s.predicted().await,
-        [(json!(anna), json!(1)), (json!(anna), json!(1))]
+        numbers(&[(FIRST, 1), (SECOND, 2), (OTHER, 3)])
+    );
+
+    // Reordered and shrunk, then grown again: the slots are all new rows.
+    s.edit_final(&[("E EW", 1), ("JE EW", 1)]).await;
+    assert_eq!(s.predicted().await, numbers(&[(OTHER, 3), (FIRST, 1)]));
+    s.edit_final(&[("JE EW", 3), ("E EW", 1)]).await;
+    assert_eq!(
+        s.predicted().await,
+        numbers(&[(FIRST, 1), (SECOND, 2), (THIRD, 4), (OTHER, 3)])
     );
 }
 
 #[tokio::test]
-async fn the_migration_numbers_a_published_start_list_in_planned_order() {
+async fn a_heat_in_two_groups_of_a_final_counts_on() {
     let s = setup().await;
-    // Born 2009 is EWU19, of no heat; 2015 (EWU13) is of the heat "JE EW".
-    let (_, anna) = s.act("Anna", 2015).await;
-    let (_, berta) = s.act("Berta", 2009).await;
-    let (_, carla) = s.act("Carla", 2009).await;
-    let group = s.app.create_group(&s.owner, s.club_id, "Die Räder").await;
-    // JE EW skips its Vorlauf: Anna starts in the final, planned first.
+    s.final_block().await;
+    s.edit_final(&[("JE EW", 1), ("E EW", 1), ("JE EW", 1)])
+        .await;
+    s.seal(true).await;
+    assert_eq!(
+        s.predicted().await,
+        numbers(&[(FIRST, 1), (OTHER, 2), (SECOND, 3)])
+    );
+}
+
+#[tokio::test]
+async fn a_skipped_vorlauf_numbers_the_act_in_the_final_only() {
+    let s = setup().await;
+    s.act("Anna", 2015).await;
     sqlx::query("UPDATE heats SET skip = TRUE WHERE name = 'JE EW'")
         .execute(&s.app.db)
         .await
         .unwrap();
-    // Neither the category order nor the final's block comes first.
     s.block("EWU13").await;
-    s.block("EWU19").await;
     s.final_block().await;
-    let block = s.get("/api/query/list_timeplan").await[1]["id"].clone();
-    s.command(
-        "set_block_order",
-        json!({
-            "timeplan_id": block,
-            "slots": [{ "Act": { "act_id": carla } }, { "Act": { "act_id": berta } }],
-        }),
-    )
-    .await;
-    let migrator = sqlx::migrate!("./migrations");
-    let migrate_again = async || {
-        migrator.undo(&s.app.db, BEFORE).await.unwrap();
-        migrator.run(&s.app.db).await.unwrap();
-        s.numbers(&[carla, berta, anna, group]).await
-    };
-    assert_eq!(migrate_again().await, [None; 4]);
+    // The unused places of "JE EW" aren't planned.
+    assert_eq!(s.predicted().await, numbers(&[(OTHER, 1), ("Anna", 2)]));
+    assert_eq!(s.listed().await, numbers(&[("Anna", 2)]));
 
-    common::set_startlist_published(&s.app.db, true).await;
-    assert_eq!(migrate_again().await, [Some(1), Some(2), Some(3), Some(4)]);
+    s.seal(true).await;
+    // Un-skipped, the Vorlauf is the act's own run; the places have theirs.
+    sqlx::query("UPDATE heats SET skip = FALSE")
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        s.predicted().await,
+        numbers(&[("Anna", 2), (FIRST, 3), (SECOND, 4), (OTHER, 1)])
+    );
+}
+
+#[tokio::test]
+async fn taking_the_seal_back_counts_from_1_again() {
+    let s = setup().await;
+    let (anna_rider, _) = s.act("Anna", 2015).await;
+    let (_, berta) = s.act("Berta", 2015).await;
+    let (_, carla) = s.act("Carla", 2015).await;
+    s.block("EWU13").await;
+    s.seal(true).await;
+    s.command("delete_rider", json!({ "rider_id": anna_rider }))
+        .await;
+    s.order(&[carla, berta]).await;
+    assert_eq!(s.listed().await, numbers(&[("Berta", 2), ("Carla", 3)]));
+
+    s.seal(false).await;
+    let plan = numbers(&[("Berta", 2), ("Carla", 1)]);
+    assert_eq!(s.listed().await, plan);
+    s.seal(true).await;
+    assert_eq!(s.listed().await, plan);
+}
+
+#[tokio::test]
+async fn deleting_a_final_and_its_heat_keeps_their_numbers_taken() {
+    let s = setup().await;
+    s.final_block().await;
+    s.seal(true).await;
+    let final_id = s.app.final_id("Finale EW").await;
+    let heat_id = s.app.heat_id("E EW").await;
+    s.command("delete_final", json!({ "id": final_id })).await;
+    s.command("delete_heat", json!({ "id": heat_id })).await;
+
+    s.act("Anna", 2015).await;
+    assert_eq!(s.listed().await, numbers(&[("Anna", 4)]));
+}
+
+#[tokio::test]
+async fn only_those_who_plan_the_competition_can_seal() {
+    let s = setup().await;
+    let lead = s.app.create_user_with_roles("Lead", &["jury_lead"]).await;
+    let lead = s.app.cookie_for(lead);
+    for (cookie, status) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(s.owner.as_str()), StatusCode::FORBIDDEN),
+        (Some(lead.as_str()), StatusCode::FORBIDDEN),
+        (Some(s.admin.as_str()), StatusCode::OK),
+    ] {
+        let response = s
+            .app
+            .post(
+                "/api/command/set_start_numbers_sealed",
+                json!({ "sealed": true }),
+                cookie,
+            )
+            .await;
+        assert_eq!(response.status, status);
+    }
+    let status = s.get("/api/query/get_system_status").await;
+    assert_eq!(status["start_numbers_sealed"], json!(true));
+}
+
+#[tokio::test]
+async fn unsealed_numbers_are_as_hidden_as_the_start_list() {
+    let s = setup().await;
+    common::set_startlist_published(&s.app.db, false).await;
+    for uri in [
+        "/api/query/startlist",
+        "/api/query/predict_timeplan",
+        "/api/query/get_startlist_csv",
+    ] {
+        let response = s.app.get(uri, Some(&s.owner)).await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn migrating_counts_the_places_of_a_heat_through_a_final() {
+    let s = setup().await;
+    let migrator = sqlx::migrate!("./migrations");
+    migrator.undo(&s.app.db, BEFORE).await.unwrap();
+    // As a heat in two groups was numbered before.
+    sqlx::query("UPDATE final_slots SET number = 1")
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    migrator.run(&s.app.db).await.unwrap();
+    let places: Vec<i64> = sqlx::query_scalar("SELECT number FROM final_slots ORDER BY position")
+        .fetch_all(&s.app.db)
+        .await
+        .unwrap();
+    assert_eq!(places, [1, 2, 1]);
 }
