@@ -56,8 +56,8 @@ export default class CupActVideo extends LitElement {
 
   override updated(changed: PropertyValues<this>) {
     if (changed.get("running") === true && !this.running) {
-      // The act is judged now.
-      this.video?.pause();
+      // The act is judged now; "Zurück" starts the video over.
+      this.video?.load();
     }
   }
 
