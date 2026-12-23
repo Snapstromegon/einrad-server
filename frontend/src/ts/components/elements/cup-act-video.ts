@@ -1,6 +1,5 @@
 import { css, html, LitElement, type PropertyValues } from "lit";
 import { customElement, property, query } from "lit/decorators.js";
-import { keyed } from "lit/directives/keyed.js";
 import { errorMessage, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -44,8 +43,6 @@ export default class CupActVideo extends LitElement {
   @property({ attribute: "act-id" }) actId = "";
   /** The act runs, so its video is the hall's. */
   @property({ type: Boolean }) running = false;
-  /** When the act started; another start begins the video again. */
-  @property({ attribute: "started-at" }) startedAt: string | null = null;
 
   @query("video") private video?: HTMLVideoElement;
   /** Commands go out one after the other, in the order they happened. */
@@ -61,10 +58,6 @@ export default class CupActVideo extends LitElement {
     if (changed.get("running") === true && !this.running) {
       // The act is judged now.
       this.video?.pause();
-    }
-    if (changed.get("startedAt") && this.startedAt) {
-      // A rerun: back to the start.
-      this.video?.load();
     }
   }
 
@@ -146,24 +139,21 @@ export default class CupActVideo extends LitElement {
   }
 
   override render() {
-    return html`${keyed(
-      this.actId,
-      html`<video
-          controls
-          playsinline
-          preload="auto"
-          aria-label="Video der Kür (ohne Ton)"
-          .muted=${true}
-          src=${videoMediaUrl(this.actId)}
-          @loadedmetadata=${this.onLoaded}
-          @playing=${this.onStateChange}
-          @pause=${this.onStateChange}
-          @seeked=${this.onStateChange}
-          @ended=${this.onEnded}
-          @volumechange=${this.onVolumeChange}
-          @error=${this.onError}
-        ></video>`,
-    )}
+    return html`<video
+        controls
+        playsinline
+        preload="auto"
+        aria-label="Video der Kür (ohne Ton)"
+        .muted=${true}
+        src=${videoMediaUrl(this.actId)}
+        @loadedmetadata=${this.onLoaded}
+        @playing=${this.onStateChange}
+        @pause=${this.onStateChange}
+        @seeked=${this.onStateChange}
+        @ended=${this.onEnded}
+        @volumechange=${this.onVolumeChange}
+        @error=${this.onError}
+      ></video>
       <button class="btn" @click=${this.onStop}>
         <span class="material-icon" aria-hidden="true">stop</span>
         Stopp

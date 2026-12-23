@@ -656,6 +656,56 @@ async fn timeplan_steps_cue_the_songs_without_starting_them() {
     assert_eq!(state["active_player"], id);
 }
 
+/// The rerun right after its own first run: the song is stopped, which puts
+/// every player back to its start, and stays cued.
+#[tokio::test]
+async fn a_rerun_after_its_first_run_gets_its_song_from_the_start_again() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
+    select(&mut controller, &id).await;
+    tonpult
+        .wait_for("Anna's cue", |m| m == &cue(original_song(anna, "Anna")))
+        .await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    let block: i64 = sqlx::query_scalar("SELECT id FROM timeplan")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let response = app
+        .post(
+            "/api/command/schedule_rerun",
+            json!({ "timeplan_id": block, "start": { "Act": { "act_id": anna } } }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    tonpult.send(status("playing", 90.0)).await;
+    controller
+        .wait_state("state with Tonpult playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+
+    forward(&app, &admin).await;
+    tonpult
+        .wait_for("the stop", |m| m == &json!({ "type": "stop" }))
+        .await;
+    tonpult.send(status("ready", 0.0)).await;
+    forward(&app, &admin).await;
+    let state = controller
+        .wait_state("state with Anna cued", |s| {
+            s["cue"] == original_song(anna, "Anna")
+        })
+        .await;
+    assert_eq!(state["pending_cue"], Value::Null);
+}
+
 #[tokio::test]
 async fn ending_an_act_stops_its_music() {
     let db = common::in_memory_migrated().await;
@@ -1628,6 +1678,51 @@ async fn a_changed_choice_does_not_push_out_the_waiting_song() {
     assert_eq!(message, cue(berta_normalized));
 }
 
+/// Anna's act is coming up twice: her own run and her rerun.
+#[tokio::test]
+async fn a_changed_choice_applies_to_the_rerun_too() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
+    let (anna, berta) = (acts[0], acts[1]);
+    pretend_normalized(&app, anna).await;
+    let berta_normalized = normalized_song(berta, "Berta", &pretend_normalized(&app, berta).await);
+    // Warm-up, then Anna.
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    let block: i64 = sqlx::query_scalar("SELECT id FROM timeplan")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let response = app
+        .post(
+            "/api/command/schedule_rerun",
+            json!({ "timeplan_id": block, "start": { "Act": { "act_id": anna } } }),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let address = app.serve().await;
+    let (mut controller, _) = controller(address, &admin).await;
+    let (mut tonpult, _) = player(address, &admin, &mut controller, "Tonpult").await;
+
+    choose_original(&app, &admin, anna, true).await;
+
+    let prefetch = tonpult
+        .wait_for("the songs coming up", |m| m["type"] == "prefetch")
+        .await;
+    assert_eq!(
+        prefetch["songs"],
+        json!([
+            original_song(anna, "Anna"),
+            berta_normalized,
+            original_song(anna, "Anna")
+        ])
+    );
+}
+
 #[tokio::test]
 async fn a_published_final_plays_the_songs_of_its_placed_acts() {
     let db = common::in_memory_migrated().await;
@@ -1716,91 +1811,6 @@ async fn a_published_final_plays_the_songs_of_its_placed_acts() {
     forward(&app, &admin).await;
     let message = tonpult.wait_for("Anna's cue", |m| m["type"] == "cue").await;
     assert_eq!(message, cue(original_song(anna, "Anna")));
-}
-
-#[tokio::test]
-async fn a_rerun_of_the_running_act_cues_its_song_anew() {
-    let db = common::in_memory_migrated().await;
-    let app = TestApp::new(db).await;
-    let admin = app.create_admin().await;
-    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
-    let anna = acts[0];
-    let address = app.serve().await;
-    let (mut controller, _) = controller(address, &admin).await;
-    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
-    select(&mut controller, &id).await;
-    tonpult
-        .wait_for("Anna's cue", |m| m == &cue(original_song(anna, "Anna")))
-        .await;
-    forward(&app, &admin).await;
-    forward(&app, &admin).await;
-    // Her music fails.
-    tonpult.send(status("error", 30.0)).await;
-    controller
-        .wait_state("state with the failed player", |s| {
-            find_player(s, "Tonpult").unwrap()["status"]["state"] == "error"
-        })
-        .await;
-
-    let response = app
-        .post(
-            "/api/command/rerun_start",
-            json!({ "Act": { "act_id": anna } }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-
-    let message = tonpult
-        .wait_for("the stop", |m| m["type"] != "prefetch")
-        .await;
-    assert_eq!(message, json!({ "type": "stop" }));
-    let message = tonpult
-        .wait_for("Anna's cue again", |m| m["type"] != "prefetch")
-        .await;
-    assert_eq!(message, cue(original_song(anna, "Anna")));
-}
-
-#[tokio::test]
-async fn a_rerun_of_an_ended_act_doesnt_stop_the_player() {
-    let db = common::in_memory_migrated().await;
-    let app = TestApp::new(db).await;
-    let admin = app.create_admin().await;
-    let acts = acts_with_songs(&app, &admin, &["Anna", "Berta"]).await;
-    let (anna, berta) = (acts[0], acts[1]);
-    let address = app.serve().await;
-    let (mut controller, _) = controller(address, &admin).await;
-    let (mut tonpult, id) = player(address, &admin, &mut controller, "Tonpult").await;
-    select(&mut controller, &id).await;
-    // Warm-up, Anna and her judging: Berta is cued and plays.
-    for _ in 0..3 {
-        forward(&app, &admin).await;
-    }
-    tonpult
-        .wait_for("Berta's cue", |m| m == &cue(original_song(berta, "Berta")))
-        .await;
-    tonpult.send(status("playing", 5.0)).await;
-    controller
-        .wait_state("state with Tonpult playing", |s| {
-            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
-        })
-        .await;
-
-    let response = app
-        .post(
-            "/api/command/rerun_start",
-            json!({ "Act": { "act_id": anna } }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-
-    // Her song waits; the next thing the player hears is the pause.
-    controller.send(json!({ "type": "pause" })).await;
-    let message = tonpult
-        .wait_for("the pause", |m| m["type"] != "prefetch")
-        .await;
-    assert_eq!(message, json!({ "type": "pause" }));
 }
 
 /// Makes `act_id` a video act whose video the server has downloaded.
@@ -2106,22 +2116,101 @@ async fn the_video_playback_is_kept_for_the_running_video_act() {
     let back = command(&app, &admin, "timeplan_backward", json!(null)).await;
     assert_eq!(back.status, StatusCode::OK);
     assert_eq!(video(&app, &admin).await, Value::Null);
+}
 
-    // A rerun starts the video over.
+/// `(music_started_at of the first run, of the rerun)`.
+async fn music_starts(app: &TestApp, act: ActId) -> (Option<String>, Option<String>) {
+    sqlx::query_as(
+        "SELECT
+            (SELECT music_started_at FROM acts WHERE id = ?1),
+            (SELECT music_started_at FROM timeplan_slots WHERE act_id = ?1 AND rerun)",
+    )
+    .bind(act)
+    .fetch_one(&app.db)
+    .await
+    .unwrap()
+}
+
+/// The rerun runs right after its first run or, with `later`, in a block of
+/// its own.
+async fn a_rerun_plays_the_video_from_the_start(later: bool) {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    make_video_act(&app, anna).await;
+    let mut block: i64 = sqlx::query_scalar("SELECT id FROM timeplan")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    // Warm-up, then Anna.
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
     assert_eq!(
-        set_video(&app, &admin, anna, paused_at(30.0)).await,
+        set_video(&app, &admin, anna, playing_at(30.0)).await,
         StatusCode::OK
     );
-    let rerun = command(
-        &app,
-        &admin,
-        "rerun_start",
-        json!({ "Act": { "act_id": anna } }),
-    )
-    .await;
-    assert_eq!(rerun.status, StatusCode::OK, "{:?}", rerun.body);
+    if later {
+        let body = json!({
+            "earliest_start_time": null,
+            "duration_seconds": null,
+            "label": "Nachstarter",
+            "kind": "acts",
+        });
+        let response = command(&app, &admin, "add_timeplan_entry", body).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        block = sqlx::query_scalar("SELECT MAX(id) FROM timeplan")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    }
+    let body = json!({ "timeplan_id": block, "start": { "Act": { "act_id": anna } } });
+    let response = command(&app, &admin, "schedule_rerun", body).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let first_run = music_starts(&app, anna).await.0;
+
+    // Her judging, then the rerun.
     forward(&app, &admin).await;
     assert_eq!(video(&app, &admin).await, Value::Null);
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(0.0)).await,
+        StatusCode::OK
+    );
+    let playback = video(&app, &admin).await;
+    assert_eq!(playback["act_id"], json!(anna));
+    assert!(playback["position"].as_f64().unwrap() < 5.0, "{playback}");
+    let (first, rerun) = music_starts(&app, anna).await;
+    assert_eq!(first, first_run);
+    assert!(rerun.is_some(), "the rerun's time runs from the video");
+
+    // "Zurück" ends it, and the rerun starts over.
+    let back = command(&app, &admin, "timeplan_backward", json!(null)).await;
+    assert_eq!(back.status, StatusCode::OK);
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(9.0)).await,
+        StatusCode::BAD_REQUEST
+    );
+    forward(&app, &admin).await;
+    assert_eq!(video(&app, &admin).await, Value::Null);
+    assert_eq!(music_starts(&app, anna).await, (first_run, None));
+    assert_eq!(
+        set_video(&app, &admin, anna, paused_at(2.0)).await,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_video_rerun_right_after_its_first_run_starts_the_video_over() {
+    a_rerun_plays_the_video_from_the_start(false).await;
+}
+
+#[tokio::test]
+async fn a_video_rerun_in_a_later_block_starts_the_video_over() {
+    a_rerun_plays_the_video_from_the_start(true).await;
 }
 
 #[tokio::test]

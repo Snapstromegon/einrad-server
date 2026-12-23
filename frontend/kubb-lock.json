@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "ca0675ddff4be0c18396034fad47bf83fedafb62776a44591a71336e2af6696f",
+      "hash": "b0d4f0eb4d2d7b0eb568b96fd1fa3f273fc0da1a58cfb8b7520d33dcbfc9f869",
       "sources": [
         "../openapi.json"
       ]
@@ -84,10 +84,6 @@
     "src/ts/gen/clients/assignJudge.ts": {
       "source": "0c74f5dfc5a92620e5ace581c7796ea15efd85885abd40c8b934e03ebb3cc940",
       "output": "091788539cc11fef97cda112ee081bccfc142e957ffd838bfadb8085fa75e89a"
-    },
-    "src/ts/gen/clients/cancelRerun.ts": {
-      "source": "f63ed08fc5586523523335775a37fc51470cec9cfbc7aee5a08f56773937f9ae",
-      "output": "95c4cd89f9d0d3661c03082b740b59c9d266c3c330bcb098fac7f71fa7bda401"
     },
     "src/ts/gen/clients/checkDbBackup.ts": {
       "source": "f09001ee3d6c8b43e35a20ce0633fb3667f2e2780ded47317916c50179bff414",
@@ -193,6 +189,10 @@
       "source": "ee34779c1e86f0c3a5368f3ce402a1ec1a60496e09c2c9fc84f058aad88b5396",
       "output": "0fb00c55e131e9243ffe3d65fbe2b8cfcf51b3a8ea7fdd610da8c87a8dbab384"
     },
+    "src/ts/gen/clients/dissolveDoubleJury.ts": {
+      "source": "261b62fa1ef4e2be25c6d081957713dc2b4a89668164019be165a4993f3a6b2e",
+      "output": "0f9ba14d705490749d8d3e33c8f417cd925fa04a61695f60c1a62bc683173d7d"
+    },
     "src/ts/gen/clients/dissolvePair.ts": {
       "source": "8a111bc344d08afa92ffd9db21b2baed7c260d6a4cf947223d24437953649816",
       "output": "c6086f9d2c2acea3eb5893cce3a585e15e4c3d83ab091b67357034eacd23d05d"
@@ -226,12 +226,12 @@
       "output": "716fe83431ed18a2b53c75ebede0b0155d3ed7947da1767e0d568dea6a48ca31"
     },
     "src/ts/gen/clients/editJurySession.ts": {
-      "source": "fc3fec7062417c5e90a903312608ad832c979b1d131b5a63d3e63e0d30306f06",
-      "output": "920a5d3c72a42b5d2b1ac40bd20db3ae1f7eed2038254c3c4014b53dc00684f4"
+      "source": "697e1d70cfed4eb347d9c1fc81153457c5135abbc84a8c5c917a7c0587610358",
+      "output": "91f504beee30340d234e68b8f2147e4c0595de71778d110e93c6663309e367a3"
     },
     "src/ts/gen/clients/editJuryUnit.ts": {
-      "source": "d2b10893404f8afbfdee59ac6a4920f72efa2929e49c9867d87e35702da63ab5",
-      "output": "34bc416bf9c483f044b86fda3ea49cf61d7be33d3468cd5d3ff1d87c653620df"
+      "source": "1d093376167781c194b3a2a205194bea93a4902ccd9c577ce9683c92b6481fef",
+      "output": "588203b4d2043b695782c00f0ae900f42d0b8e9caaab6521ff40c86c2f3a8e20"
     },
     "src/ts/gen/clients/editRider.ts": {
       "source": "07562df969f8106baa9ef328c976fac376c42c9acb35e89188f292a71b68a984",
@@ -314,16 +314,12 @@
       "output": "767098660193399ba417636b749f2f2aea64186a5c888e943ad4ac158e4a4c32"
     },
     "src/ts/gen/clients/getVideoApplicationMedia.ts": {
-      "source": "bef4816d7406f868e3089df56d76c53c848e8f989b669be3b7091f46b84913fa",
-      "output": "5e32bece07732f3e0e5338001a794dea6196198f61299dae47c635f26697afbf"
+      "source": "91579e7924b2a66ee21a865b7add5f3494360db948e0463e67ebafb0b6812966",
+      "output": "d2186c01be263acdaa307492f1a1c8c2ab9f54b052e13cb65028e7a049d2243d"
     },
     "src/ts/gen/clients/getVideoApplicationPdf.ts": {
       "source": "f6834586177d91bf7fd21a2b00e57089e2169217b3995b54a1e6d2926d1d547d",
       "output": "704fc47d9aae7fbce2bd72b9452155513e22b635a3a19d5f4c0e62c6358498cf"
-    },
-    "src/ts/gen/clients/getVideoPlayback.ts": {
-      "source": "207be6d525e94a49b48a38ab2dde464a3cb17ba50640ba9b5cc9643aae523933",
-      "output": "09f517ff82de259a67b8ab7925f0ae7c7201de721f0371c1d354cfd0d321aab5"
     },
     "src/ts/gen/clients/getVideoQualificationSettings.ts": {
       "source": "ed604ebcaec3125eff05a92b2b17bf94b6ada1abaa6691c13bdf668c0f28957b",
@@ -342,8 +338,8 @@
       "output": "e375c262a4cc3fbd9e5d037e5b854dbeb405fa1ffbe6d01592cbf3ff04cd22cf"
     },
     "src/ts/gen/clients/index.ts": {
-      "source": "32a67fe7cf3a9962c8d0baa552da1a9595cf5f51918ccee31bbe4f659fbd6299",
-      "output": "dc571f8fe1ee72fa49cb3bbe1f240fd788179c8da289d15532f6a47558823da5"
+      "source": "399470f8f9b574546d3cd5f5e1fcbbe8f6972f0a972f6fd343455b1c2f11b87c",
+      "output": "c9f462599dc83e7caa2fd9896d9965d8cf0f65dd647007156f5750fb296e737b"
     },
     "src/ts/gen/clients/juryplan.ts": {
       "source": "e254007c3ebb6070ac9e1095552bf0bedb44f4684fbdaf70afc3383bfdbe98a5",
@@ -585,10 +581,6 @@
       "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
       "output": "647cfa6de2cc231ee0c22a117cb97d8c3d9e037477b49e092dcd046f97cd8e38"
     },
-    "src/ts/gen/clients/rerunStart.ts": {
-      "source": "08fe69fd51f1a1a723655a45dade30c40f627cc647b5f18cc258eb29b7a90b1e",
-      "output": "e7c1bcead135ba96c00bf9cd5edd6794c664e9bceaf1fc7adf23a16cc97f09fb"
-    },
     "src/ts/gen/clients/resendMailValidation.ts": {
       "source": "b8b8093d38cb5cc8cbfc7cb3c3d649b09464356c783ff336179e148eba7cc7f8",
       "output": "b1a1c93a3a972c87948cc398c08da2ec2db0ecd77577e6ae73071b262da02277"
@@ -618,8 +610,12 @@
       "output": "08652f71ccbfcf025af3e5f2ae2f4704b5cbe1c3d56b432676eca472f28afc22"
     },
     "src/ts/gen/clients/saveActSong.ts": {
-      "source": "f73a287987c76904eb65aab60966bc7fa4386ada4256469c9dd0c2754ceda294",
-      "output": "f5b26892d490b17debe75b1bf9927e73ce068684dc90f2e5e9dc1d673438a77a"
+      "source": "528e0292e2d219c3b932e46f2db1fa8b92a7a66798c38627c6e5fac64563fee1",
+      "output": "83388ae68fa30fa125e44b5e71b2eed83347169c9eec03af6e7580d819d9b53c"
+    },
+    "src/ts/gen/clients/saveDoubleJury.ts": {
+      "source": "0d81658258fbc0d4a35ee80f9c57aceae08048bc85985bf91a6d125838e6a450",
+      "output": "a434d4eecdd5008e9605459608fdcb0af1be38b3768f2fcc1e0ed57916e261f5"
     },
     "src/ts/gen/clients/saveFederationRepresentative.ts": {
       "source": "6258b2ee1b225a4c5f9092094ddb7977512ab280fb1e3b0400fab4d856f37b29",
@@ -650,8 +646,8 @@
       "output": "6c3df20f72e17ae42941b707207489617014b50f556081d46aba889e863451de"
     },
     "src/ts/gen/clients/setActFormat.ts": {
-      "source": "46e9183f0fbd994dff6eed3198b7e7e14c4e89f739228915f79a9e558cfaff2c",
-      "output": "9c65083c2b664d550744c6f7d0ba3f3b43c4e0cce6fa77157d5af25e7162024e"
+      "source": "fc6986fa20fb0106b8c6a2cfc1bf8f1513754026e6c8f3e7c09300e8b4ad7ccf",
+      "output": "ecf8ccba95d74c53ca6f62775b814fd520719d86103224f17d81076db50d65f6"
     },
     "src/ts/gen/clients/setActMusicStarted.ts": {
       "source": "347beea256829d5f70afaa710d9c4ac61beac9170cf6d691e56c62a30348faf8",
@@ -730,16 +726,16 @@
       "output": "4324cd06ce8a49e9c8489b1ead390ddc46f08b2ba331097776771b4243602b8c"
     },
     "src/ts/gen/clients/setJurySessions.ts": {
-      "source": "c8399e689fe4b6f54731427faa8a907871adce2ca6e3ea956ed29058fee52b22",
-      "output": "4ca68f31b8869ed6e0336d4743c735a50459da31369cce59e981b1a8ffdb790d"
+      "source": "39853926f0f73cdc3d0befbb39e35228f7c0e420de5e2245fbd5c2f4ee6a5330",
+      "output": "2e11e769a8eeda4229718fccb387809798faf2c5816c736009a0ccf912523d9a"
     },
     "src/ts/gen/clients/setOfficialVideoFormUrl.ts": {
       "source": "306be6f71100c46baa304cd3ee48b83fbaaea86fe27873332c8d30d858f7a419",
       "output": "5166b7ab11596655047b36e4ed0f054c20faa376343debc4594a6256436bad65"
     },
     "src/ts/gen/clients/setOriginalSong.ts": {
-      "source": "8e118c0973d5eb88038f7e53dbd5d21030f7a21ad8570fba2196fbaef24e1fa7",
-      "output": "1c087ebfb1ed79a7f8becec9fa0a94a9ceec1a30bd2f8a8b0652bda8ced55710"
+      "source": "9cefca1005dc520189c998cb858e6dc79374e97031d1d8de5d345f2508444870",
+      "output": "02b35d81ec2d3524210ed8881ee74b96c825b7e5fcbd84d7bb2f121308d2dd83"
     },
     "src/ts/gen/clients/setPhotoHidden.ts": {
       "source": "d6d1d186742f7cdbe12ffb198d1dc8294c478a7a1daa8bdd572030d783a52418",
@@ -768,10 +764,6 @@
     "src/ts/gen/clients/setVideoFormPdf.ts": {
       "source": "64cf3f0941a61b0be4886bf3a89c5ac787460360776899abf603665f7f60255f",
       "output": "91c81369f757495b192328f3c5a17a07e41d106b02cb5d422577eb6d9b200556"
-    },
-    "src/ts/gen/clients/setVideoPlayback.ts": {
-      "source": "3b9c74fe44b018c670ac0b818056f195e7c3ba0ce868f2087824dddc11e83e8c",
-      "output": "44a918dfdbf4751dab0eb9af8c59c35f6d811da13a3a78f59e317e8809591636"
     },
     "src/ts/gen/clients/setVideoSizeLimits.ts": {
       "source": "111987cb2dcfc70ebe9834ac5688d07dd454ebf996c4b273abb6424c76028472",
@@ -822,12 +814,12 @@
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "49e8e2a6b0fca02f9fb5d8c774e85054a1a87e80321fea0cdf46fec3e6b0ce56",
-      "output": "a6210ff9d73031e062b364b7e4d4ad32e0d9d57992d8f31f20e7492023331be8"
+      "source": "b9caf51fa571b5b5e088efada3017a085eb4cc101fdb01d596c5d2503ddd4469",
+      "output": "0f9a3d852304fee557be190da0d625dfc48ce60d902c03a6817e18271a6f05b5"
     },
     "src/ts/gen/types.ts": {
-      "source": "a1a3375a78bca8f7c2ff2a2a34bc247cdbf2036ec45cfaf127f9c8654f8782d8",
-      "output": "4ceb01305b74741e77d535079e5f3791d23d2654b0a2cc7e77fc3b70cf5e8c5d"
+      "source": "28ce5679b73f242763e71d6662991bbb4039e3cc42be831ecde2e356f443f5ce",
+      "output": "a9af6a940e53f5c55237598413c7d8bc04ea87c3c9d69d17cf6595fe2194c73b"
     }
   }
 }

@@ -10,7 +10,8 @@ CREATE TABLE "video_playback" (
   CHECK (("started_at" IS NULL) <> ("paused_position" IS NULL))
 );
 
--- The playback while it applies: a running video act with a downloaded copy.
+-- The playback while it applies: a running video act (also in a rerun) with a
+-- downloaded copy. After the reruns' migration, which rebuilds timeplan_slots.
 CREATE VIEW "view_video_playback" AS
 SELECT
   p.act_id,
@@ -24,4 +25,13 @@ WHERE (a.started_at IS NOT NULL AND a.ended_at IS NULL)
     SELECT 1 FROM final_slots s JOIN finals f ON f.id = s.final_id
     WHERE s.act_id = a.id AND s.started_at IS NOT NULL AND s.ended_at IS NULL
       AND f.placement_published
+  )
+  OR EXISTS (
+    SELECT 1 FROM timeplan_slots t
+    WHERE t.rerun AND t.started_at IS NOT NULL AND t.ended_at IS NULL
+      AND (t.act_id = a.id OR EXISTS (
+        SELECT 1 FROM final_slots s JOIN finals f ON f.id = s.final_id
+        WHERE s.heat_id = t.heat_id AND s.number = t.number AND s.act_id = a.id
+          AND f.placement_published
+      ))
   );

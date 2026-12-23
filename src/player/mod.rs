@@ -1195,16 +1195,18 @@ impl PlayerHub {
     }
 
     /// Puts `song` into the songs coming up in place of its act's other
-    /// version, e.g. the original instead of the normalized copy.
+    /// version, e.g. the original instead of the normalized copy; also where
+    /// the act comes up again for its rerun.
     fn prefetch_instead(inner: &mut Inner, song: Song) {
         let Some(mut songs) = inner.prefetch.clone() else {
             return;
         };
-        let Some(entry) = songs.iter_mut().find(|s| s.act_id == song.act_id) else {
-            return;
-        };
-        if *entry != song {
-            *entry = song;
+        let mut changed = false;
+        for entry in songs.iter_mut().filter(|s| s.act_id == song.act_id) {
+            changed |= *entry != song;
+            entry.clone_from(&song);
+        }
+        if changed {
             Self::set_prefetch(inner, songs);
         }
     }
@@ -1240,22 +1242,16 @@ impl PlayerHub {
     /// mid-song, the new song waits until it is stopped or over. Also sends
     /// the songs coming up.
     pub async fn cue_from_timeplan(&self) -> Result<(), sqlx::Error> {
-        self.cue_next(false, false).await
+        self.cue_next(false).await
     }
 
     /// Like [`Self::cue_from_timeplan`] after an act ended: the active player
     /// stops its music first, so the next song needn't wait.
     pub async fn stop_and_cue_from_timeplan(&self) -> Result<(), sqlx::Error> {
-        self.cue_next(true, false).await
+        self.cue_next(true).await
     }
 
-    /// Stops the active player and cues anew, also the song already cued:
-    /// its act runs again, and a player that failed loads it once more.
-    pub async fn recue_from_timeplan(&self) -> Result<(), sqlx::Error> {
-        self.cue_next(true, true).await
-    }
-
-    async fn cue_next(&self, mut stop: bool, again: bool) -> Result<(), sqlx::Error> {
+    async fn cue_next(&self, mut stop: bool) -> Result<(), sqlx::Error> {
         let Upcoming {
             songs,
             next,
@@ -1271,7 +1267,7 @@ impl PlayerHub {
         let same_act = |song: &Option<Song>| {
             song.as_ref().map(|s| s.act_id) == next.as_ref().map(|s| s.act_id)
         };
-        if same_act(&inner.cue) && !again {
+        if same_act(&inner.cue) {
             // A new version of the cued song may still wait.
             if !same_act(&inner.pending_cue) {
                 inner.pending_cue = None;

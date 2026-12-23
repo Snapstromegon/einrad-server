@@ -38,4 +38,17 @@ describe("hall video sync", () => {
     // Before the start, the running act's own.
     assert.equal(nextVideoAct(acts).id, "playing");
   });
+
+  test("loads the video ahead again for its rerun", () => {
+    const run = (status) => ({
+      id: "a",
+      act_format: "video",
+      has_video: true,
+      status,
+    });
+    assert.equal(
+      nextVideoAct([run("Ended"), run("Planned")]).status,
+      "Planned",
+    );
+  });
 });

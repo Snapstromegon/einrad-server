@@ -83,7 +83,8 @@ pub async fn list_timeplan(
             show_photos,
             internal AND NOT ?1 as "internal!: bool",
             EXISTS (
-                SELECT 1 FROM timeplan_slots WHERE timeplan_slots.timeplan_id = timeplan.id
+                SELECT 1 FROM timeplan_slots
+                WHERE timeplan_slots.timeplan_id = timeplan.id AND NOT timeplan_slots.rerun
             ) as "manually_ordered!: bool",
             started_at,
             ended_at

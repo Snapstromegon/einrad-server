@@ -267,15 +267,19 @@ async fn a_final_block_reserves_its_slots_with_the_finals_durations() {
     assert_eq!(items[2]["planned_start"], items[1]["planned_end"]);
 
     // The finalists aren't known: the startlist CSV lists the slots as
-    // comments, without start numbers.
+    // comments, with their start numbers.
     let response = app.get("/api/query/get_startlist_csv", None).await;
     assert_eq!(response.status, StatusCode::OK);
     let csv = response.body.as_str().unwrap();
-    for label in [FINAL, "1. Finalist (JE EW)", "1. Finalist (E EW)"] {
+    for end in [
+        FINAL,
+        "1. Finalist (JE EW) (Startnummer 1)",
+        "1. Finalist (E EW) (Startnummer 3)",
+    ] {
         assert!(
             csv.lines()
-                .any(|line| line.starts_with("# ") && line.ends_with(label)),
-            "{label} in {csv}"
+                .any(|line| line.starts_with("# ") && line.ends_with(end)),
+            "{end} in {csv}"
         );
     }
     assert!(!csv.contains(";1. Finalist"), "{csv}");
@@ -1030,62 +1034,4 @@ async fn a_final_blocks_warmup_is_its_own_and_leaves_the_final_alone() {
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let items = predicted_items(&app).await;
     assert_eq!(items[0]["timeplan_entry"]["Acts"]["warmup_seconds"], finals);
-}
-
-#[tokio::test]
-async fn a_finalist_slot_runs_again() {
-    let app = TestApp::new(common::in_memory_migrated().await).await;
-    let admin = app.create_admin().await;
-    replace_timeplan(
-        &app,
-        &admin,
-        &[final_entry(app.final_id(FINAL).await, Some(START))],
-    )
-    .await;
-    // Warm-up, then the first finalist runs and is judged.
-    step(&app, &admin, "timeplan_forward").await;
-    step(&app, &admin, "timeplan_forward").await;
-    step(&app, &admin, "timeplan_forward").await;
-    let slot = finalists(&predicted_items(&app).await[0])[0].clone();
-    let body = json!({ "Finalist": { "final_slot_id": slot["id"] } });
-
-    let response = app
-        .post("/api/command/rerun_start", body.clone(), Some(&admin))
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-
-    let pending = finalists(&predicted_items(&app).await[0])[0].clone();
-    assert_eq!(pending["status"], "Planned");
-    assert_eq!(pending["rerun_pending"], true);
-    // It still counts as started: the slot keeps its act and the final its
-    // slots.
-    assert!(list_finals(&app).await[0]["started"].as_bool().unwrap());
-    assert!(
-        list_finals(&app).await[0]["slots"][0]["started"]
-            .as_bool()
-            .unwrap()
-    );
-    let response = app
-        .post(
-            "/api/command/set_final_placement",
-            json!({
-                "id": app.final_id(FINAL).await,
-                "slots": [{ "slot_id": slot["id"], "act_id": "00000000-0000-0000-0000-000000000001" }],
-            }),
-            Some(&admin),
-        )
-        .await;
-    assert!(
-        response.body.to_string().contains("hat schon begonnen"),
-        "{:?}",
-        response.body
-    );
-
-    let response = app
-        .post("/api/command/cancel_rerun", body, Some(&admin))
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    let restored = finalists(&predicted_items(&app).await[0])[0].clone();
-    assert_eq!(restored["status"], "Ended");
-    assert_eq!(restored["started_at"], slot["started_at"]);
 }

@@ -154,6 +154,20 @@ impl Competition {
         .unwrap_or(false))
     }
 
+    /// Whether an admin sealed the current competition's start numbers; until
+    /// then they follow the plan (ADR 0040).
+    pub async fn start_numbers_sealed(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<bool> {
+        Ok(sqlx::query_scalar!(
+            r#"
+            SELECT start_numbers_sealed_at IS NOT NULL as "sealed!: bool"
+            FROM competition ORDER BY start_date DESC LIMIT 1
+            "#
+        )
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false))
+    }
+
     /// The last day of the current competition (the one with the latest start
     /// date), or `None` without a competition.
     pub async fn latest_end_date(db: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<Option<Date>> {

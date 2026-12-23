@@ -44,6 +44,8 @@ import {
   lastEndedSlot,
   nextTimeplanEntry,
   songProblem,
+  RERUN_LABEL,
+  runKey,
   slotAct,
   slotItem,
   songFile,
@@ -59,7 +61,6 @@ import {
   phaseLabels,
   phaseTimer,
   phaseTones,
-  restartedActIds,
   scheduleOffset,
   type Timeplan,
   type TimeplanAct,
@@ -77,8 +78,6 @@ type Category = schemas.Category;
 type Playback = schemas.Playback;
 type TimeplanSlot = schemas.TimeplanSlot;
 type PhotosOverview = schemas.PhotosOverview;
-
-type RerunButton = HTMLButtonElement & { rerunSlot: TimeplanSlot };
 
 /** Lets a reload after a command release the buttons after this long. */
 const RELOAD_TIMEOUT_MS = 5000;
@@ -205,14 +204,6 @@ export default class CupViewAdminMusicControl extends LitElement {
         flex-direction: column;
         min-height: 0;
         border-right: 1px solid var(--color-border);
-      }
-
-      #next .past {
-        display: flex;
-        align-items: center;
-        gap: 0.375rem;
-        padding: 2px 6px;
-        border-bottom: 1px solid var(--color-border);
       }
 
       #next h2 {
@@ -428,10 +419,6 @@ export default class CupViewAdminMusicControl extends LitElement {
       .next-card .error-banner,
       .next-card .warn-banner {
         margin-bottom: 0;
-      }
-
-      .rerun-current {
-        align-self: flex-start;
       }
 
       .controls {
@@ -663,8 +650,6 @@ export default class CupViewAdminMusicControl extends LitElement {
   /** The info board's photos (`[competition.photos]`). */
   @state() private photos?: PhotosOverview;
 
-  /** Whether the timeplan list shows the finished starts, to rerun one. */
-  @state() private showPast = false;
   @queryAll("audio") private audios!: NodeListOf<HTMLAudioElement>;
   @query("cup-act-video") private actVideo?: CupActVideo | null;
 
@@ -819,17 +804,12 @@ export default class CupViewAdminMusicControl extends LitElement {
   /**
    * Judging starts in silence: pauses this browser's song of an act that
    * just ended, whichever music control pressed "Weiter". The server stops
-   * a remote player. A start that was undone (rerun, "Zurück") rewinds.
+   * a remote player.
    */
   private stopEndedActs(before: Timeplan, after: Timeplan) {
     const ended = new Set(endedActIds(before, after));
-    const restarted = new Set(restartedActIds(before, after));
     for (const audio of this.audios) {
-      const act = audio.dataset.act ?? "";
-      if (restarted.has(act)) {
-        // Also clears a failed load.
-        audio.load();
-      } else if (ended.has(act)) {
+      if (ended.has(audio.dataset.act ?? "")) {
         audio.pause();
       }
     }
@@ -1248,22 +1228,11 @@ export default class CupViewAdminMusicControl extends LitElement {
       ${this.renderOverview()}
       <aside id="next">
         <h2>Zeitplan</h2>
-        <label class="past"
-          ><input
-            type="checkbox"
-            .checked=${this.showPast}
-            @change=${this.onShowPast}
-          />
-          Erledigte anzeigen</label
-        >
         <cup-timeplan
           is-admin
           dense
-          rerun-actions
           format-actions
           @format=${this.onFormat}
-          ?include-past=${this.showPast}
-          @rerun=${this.onRerun}
           .timeplan=${this.timeplan}
           .acts=${this.acts ?? null}
           .checkIns=${this.checkIns ?? null}
@@ -1276,7 +1245,6 @@ export default class CupViewAdminMusicControl extends LitElement {
             ? html`${this.renderStatus(live)}
               <section class="current">
                 ${this.renderPlayback(live)} ${this.renderCurrent(live)}
-                ${this.renderRerunCurrent(live)}
               </section>
               ${this.renderNext(live)}`
             : html`<section class="current placeholder">
@@ -1445,6 +1413,7 @@ export default class CupViewAdminMusicControl extends LitElement {
     const held = [...this.audios].find(
       (audio) =>
         audio.dataset.act === act.id &&
+        audio.dataset.rerun === `${live.act?.rerun ?? ""}` &&
         audio.dataset.name === (act.song_file_name ?? "") &&
         (!audio.paused || (audio.currentTime > 0 && !audio.ended)),
     );
@@ -1459,7 +1428,8 @@ export default class CupViewAdminMusicControl extends LitElement {
       ${
         file && !video && !this.remotePlayer
           ? keyed(
-              `${file}|${act.song_file_name ?? ""}`,
+              // A rerun gets a fresh player, at the song's start.
+              `${file}|${act.song_file_name ?? ""}|${live.act.rerun ?? ""}`,
               html`<cup-waveform .limit=${this.actDuration(act.id)}
               ><audio
                 controls
@@ -1467,6 +1437,7 @@ export default class CupViewAdminMusicControl extends LitElement {
                 src=${songUrl(file)}
                 data-act=${act.id}
                 data-name=${act.song_file_name ?? ""}
+                data-rerun=${live.act.rerun ?? ""}
                 data-original=${original ? "true" : "false"}
                 @playing=${this.onLocalPlaying}
                 @play=${this.reportLocalPlayback}
@@ -1503,6 +1474,7 @@ export default class CupViewAdminMusicControl extends LitElement {
           : nothing
       }
       ${act.name ? html`<h2 class="act-title">${act.name}</h2>` : nothing}
+      ${live.act.rerun ? html`<div class="muted">${RERUN_LABEL}</div>` : nothing}
       ${
         live.finalist
           ? html`<div class="muted">
@@ -1557,13 +1529,17 @@ export default class CupViewAdminMusicControl extends LitElement {
     if (!start.has_video) {
       return nothing;
     }
-    return html`<cup-act-video
-      .actId=${start.id}
-      .running=${live.phase === "act"}
-      .startedAt=${start.started_at ?? null}
-      @video-started=${this.onVideoStarted}
-      @video-error=${this.onVideoError}
-    ></cup-act-video>`;
+    // Every run of the act (a rerun, or again after "Zurück") gets a fresh
+    // player, at the video's start.
+    return keyed(
+      `${start.id}|${start.started_at}`,
+      html`<cup-act-video
+        .actId=${start.id}
+        .running=${live.phase === "act"}
+        @video-started=${this.onVideoStarted}
+        @video-error=${this.onVideoError}
+      ></cup-act-video>`,
+    );
   }
 
   private onVideoStarted() {
@@ -1608,69 +1584,13 @@ export default class CupViewAdminMusicControl extends LitElement {
     );
   }
 
-  /** "Wiederholen" for the start that runs or is judged. */
-  private renderRerunCurrent(live: Live) {
-    const slot: TimeplanSlot | undefined = live.finalist
-      ? { Finalist: live.finalist }
-      : live.act && { Act: live.act };
-    if (!slot || (live.phase !== "act" && live.phase !== "judging")) {
-      return nothing;
-    }
-    return html`<button
-      class="btn rerun-current"
-      ?disabled=${this.busy}
-      .rerunSlot=${slot}
-      @click=${this.onRerunCurrent}
-    >
-      <span class="material-icon" aria-hidden="true">replay</span>
-      Wiederholen
-    </button>`;
-  }
-
-  private onRerunCurrent(e: Event) {
-    void this.rerun((e.currentTarget as RerunButton).rerunSlot);
-  }
-
-  private onShowPast(e: Event) {
-    this.showPast = (e.currentTarget as HTMLInputElement).checked;
-  }
-
-  private onRerun(e: CustomEvent<TimeplanSlot>) {
-    void this.rerun(e.detail);
-  }
-
-  /** Lets an interrupted start run again, or takes that back. */
-  private async rerun(slot: TimeplanSlot) {
-    if (!("Act" in slot || "Finalist" in slot)) {
-      return;
-    }
-    const pending =
-      "Act" in slot ? slot.Act.rerun_pending : slot.Finalist.rerun_pending;
-    const body =
-      "Act" in slot
-        ? { Act: { act_id: slot.Act.id } }
-        : { Finalist: { final_slot_id: slot.Finalist.id } };
-    const question = pending
-      ? `Wiederholung zurücknehmen?\n\n${this.slotLabel(slot)}`
-      : `Wiederholen?\n\n${this.slotLabel(slot)} tritt noch einmal an.`;
-    if (!confirm(question)) {
-      return;
-    }
-    await this.runCommand(
-      async () =>
-        await unwrap(
-          pending ? client.cancelRerun({ body }) : client.rerunStart({ body }),
-        ),
-    );
-  }
-
   /**
    * A final's reserved slot without a published act: there is no song; one
    * can be played from the award ceremony view.
    */
   private renderFinalist(live: Live, finalist: TimeplanFinalist) {
     return html`<div class="placeholder">
-        <div class="big">${finalist.label}</div>
+        <div class="big">${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</div>
         <span>${finalist.final_description}</span>
         ${
           live.phase === "judging"
@@ -1696,7 +1616,7 @@ export default class CupViewAdminMusicControl extends LitElement {
           ${formatTime(finalist.predicted_start)}</span
         >
       </header>
-      <div>${finalist.label}</div>
+      <div>${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</div>
     </section>`;
   }
 
@@ -1809,9 +1729,10 @@ export default class CupViewAdminMusicControl extends LitElement {
           item === next.item
             ? block.slots.slice(
                 0,
-                block.slots.findIndex(
-                  (slot) => slotAct(slot)?.id === next.act.id,
-                ),
+                block.slots.findIndex((slot) => {
+                  const act = slotAct(slot);
+                  return !!act && runKey(act) === runKey(next.act);
+                }),
               )
             : block.slots;
         return slots.flatMap((slot) =>
@@ -1839,7 +1760,7 @@ export default class CupViewAdminMusicControl extends LitElement {
               : showCategory
                 ? html`${next.act.category_description} · `
                 : nothing
-          }ca. ${formatTime(next.act.predicted_start)}</span
+          }${next.act.rerun ? `${RERUN_LABEL} · ` : nothing}ca. ${formatTime(next.act.predicted_start)}</span
         >
         ${
           betweenLabels
@@ -2379,7 +2300,9 @@ export default class CupViewAdminMusicControl extends LitElement {
   /** Who performs an act: the group name or the riders' names. */
   private actLabel(timeplanAct: TimeplanAct) {
     const act = this.actsById.get(timeplanAct.id);
-    return (act && actParticipantsLabel(act)) || timeplanAct.name || "Kür";
+    const label =
+      (act && actParticipantsLabel(act)) || timeplanAct.name || "Kür";
+    return timeplanAct.rerun ? `${label} (${RERUN_LABEL})` : label;
   }
 
   /**

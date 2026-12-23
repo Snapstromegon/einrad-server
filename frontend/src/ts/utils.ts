@@ -65,6 +65,7 @@ export const finalistAct = (
   finalist.act
     ? {
         id: finalist.act.id,
+        rerun: finalist.rerun,
         name: finalist.act.name,
         category_id: finalist.act.category_id,
         category: finalist.act.category,
@@ -77,13 +78,34 @@ export const finalistAct = (
         started_at: finalist.started_at,
         ended_at: finalist.ended_at,
         music_started_at: finalist.music_started_at,
-        rerun_pending: finalist.rerun_pending,
         predicted_start: finalist.predicted_start,
         predicted_end: finalist.predicted_end,
         planned_start: finalist.planned_start,
         planned_end: finalist.planned_end,
       }
     : undefined;
+
+/** The label of a rerun (a second run of a start) wherever it is listed. */
+export const RERUN_LABEL = "Wiederholung";
+
+/**
+ * Tells the starts of a timeplan apart: a rerun has its start's id, and an act
+ * in a final's slot the id it has in its heat.
+ */
+export const runKey = (start: TimeplanStart) =>
+  start.rerun
+    ? `rerun:${start.rerun}`
+    : isFinalist(start)
+      ? `finalist:${start.id}`
+      : start.id;
+
+/** `runKey` of a start's slot, a break's own for breaks. */
+export const slotKey = (slot: TimeplanSlot) =>
+  "Act" in slot
+    ? runKey(slot.Act)
+    : "Break" in slot
+      ? `break:${slot.Break.id}`
+      : runKey(slot.Finalist);
 
 /** The act performing in a slot: its act, or a finalist slot's placed act. */
 export const slotAct = (slot: TimeplanSlot): TimeplanAct | undefined =>

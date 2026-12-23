@@ -707,3 +707,32 @@ describe("jury seats: reserves and absences (ADR 0029)", () => {
     assert.ok(!all.includes("a"));
   });
 });
+
+describe("seats in a double jury", () => {
+  const linked = {
+    ...session("s", 2, 0, 0),
+    reserve_technical: 1,
+    double_jury: {
+      id: "link",
+      position: 2,
+      offset_technical: 5,
+      offset_performance: 0,
+      offset_dismounts: 0,
+    },
+  };
+
+  test("continue the numbers, commands and reserves stay local", () => {
+    assert.deepEqual(
+      seatRow(linked, "technical", [], 2).map((s) => [s.number, s.label]),
+      [
+        [1, "T6"],
+        [2, "T7"],
+        [1, "Ersatz T1"],
+      ],
+    );
+    assert.deepEqual(
+      emptySeats(linked, []).map((s) => s.label),
+      ["T6", "T7"],
+    );
+  });
+});

@@ -28,7 +28,7 @@ use crate::{
     timeplan::Audience,
 };
 
-time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
+time::serde::format_description!(pub(crate) iso_date, Date, "[year]-[month]-[day]");
 
 /// Guard for every jury endpoint: they don't exist (404) while the feature
 /// is off. Read per request, so turning it on or off applies immediately.
@@ -467,7 +467,7 @@ pub(crate) async fn list_units_in(
                 .filter(|s| s.unit_id == row.id)
                 .copied()
                 .collect();
-            let sessions = jury_sessions::assemble(
+            let mut sessions = jury_sessions::assemble(
                 row.id,
                 &unit_categories,
                 &position,
@@ -484,6 +484,10 @@ pub(crate) async fn list_units_in(
                     row.reserve_dismounts,
                 ),
             );
+            for session in &mut sessions {
+                session.day = session_position(blocks, row.kind, row.id, session)
+                    .map(|position| blocks[position].planned_start.date());
+            }
             let unit = JuryUnit {
                 sessions,
                 act_type,
@@ -1615,7 +1619,8 @@ pub struct JuryAssignment {
     /// Only the jury lead's plan lists such rows.
     pub absent: bool,
     /// The seat's name: T, P or A (by task), then the number, e.g. "T3";
-    /// "Ersatz T1" for a reserve seat.
+    /// "Ersatz T1" for a reserve seat. In a Double jury a regular seat shows
+    /// `seat` plus the session's offset, e.g. "T6".
     pub seat_label: String,
     /// The heat's or the final's readable name.
     pub unit_name: String,
@@ -1652,13 +1657,21 @@ pub(crate) fn session_block<'a>(
     unit: &JuryUnit,
     session: &jury_sessions::JurySession,
 ) -> Option<&'a predict_timeplan::TimeplanItem> {
-    let position = match unit.kind {
+    session_position(blocks, unit.kind, unit.id, session).map(|position| &blocks[position])
+}
+
+fn session_position(
+    blocks: &[predict_timeplan::TimeplanItem],
+    kind: JuryUnitKind,
+    unit: JuryUnitId,
+    session: &jury_sessions::JurySession,
+) -> Option<usize> {
+    match kind {
         JuryUnitKind::Heat => category_block(blocks, &|category| {
             session.categories.iter().any(|c| c.id == category)
         }),
-        JuryUnitKind::Final => final_block(blocks, unit.id.as_final()),
-    };
-    position.map(|position| &blocks[position])
+        JuryUnitKind::Final => final_block(blocks, unit.as_final()),
+    }
 }
 
 /// The Juryplan: one entry per assignment (so per seat) of all judges or of a
@@ -1734,7 +1747,15 @@ pub async fn plan_assignments(
                     seat: row.seat,
                     reserve: row.reserve,
                     absent: row.absent,
-                    seat_label: jury_sessions::seat_name(row.task, row.seat, row.reserve),
+                    seat_label: jury_sessions::seat_name(
+                        row.task,
+                        row.seat
+                            + session
+                                .and_then(|s| s.double_jury)
+                                .filter(|_| !row.reserve)
+                                .map_or(0, |link| link.offset(row.task)),
+                        row.reserve,
+                    ),
                     unit_name: unit.map(|u| u.name.clone()).unwrap_or_default(),
                     session_label,
                     day: block.map(|item| item.planned_start.date()),
@@ -1779,7 +1800,9 @@ mod tests {
         TimeplanSlot::Act(TimeplanAct {
             status: TimeplanItemStatus::Planned,
             id: ActId::new(),
+            rerun: None,
             name: "Max Müller".into(),
+            start_number: None,
             final_id,
             category_id,
             category: String::new(),
@@ -1791,7 +1814,6 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
-            rerun_pending: false,
             act_format: crate::act_format::ActFormat::Live,
             has_video: false,
             predicted_start: at,

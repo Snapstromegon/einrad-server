@@ -3,7 +3,6 @@ import { describe, test } from "vite-plus/test";
 import {
   actPosition,
   endedActIds,
-  restartedActIds,
   liveState,
   phaseTimer,
   scheduleOffset,
@@ -181,6 +180,12 @@ describe("a break inside a block", () => {
 });
 
 describe("actPosition", () => {
+  test("counts a rerun as a start of its own", () => {
+    const acts = block([actSlot({ status: "Ended" }), actSlot({ rerun: 7 })])
+      .timeplan_entry.Acts;
+    assert.equal(actPosition(acts, acts.slots[1].Act), "Kür 2 von 2");
+  });
+
   test("counts the block's acts, not its breaks", () => {
     const acts = block([
       actSlot({ status: "Ended" }),
@@ -213,6 +218,16 @@ describe("actPosition", () => {
 
 describe("endedActIds", () => {
   const ended = { status: "Ended", ended_at: START };
+
+  test("tells a rerun from the first run of the same act", () => {
+    const runs = (first, rerun) => ({
+      offset: 0,
+      items: [block([actSlot(first), actSlot({ rerun: 7, ...rerun })])],
+    });
+    // The rerun runs after the first run ended: nothing ends now.
+    assert.deepEqual(endedActIds(runs(ended), runs(ended)), []);
+    assert.deepEqual(endedActIds(runs(ended), runs(ended, ended)), ["a"]);
+  });
 
   test("finds the act that was running and has ended", () => {
     assert.deepEqual(endedActIds(timeplan(), timeplan(ended)), ["a"]);
@@ -253,24 +268,6 @@ describe("endedActIds", () => {
       ],
     };
     assert.deepEqual(endedActIds(before, after), ["a"]);
-  });
-});
-
-describe("restartedActIds", () => {
-  test("finds a start that was reset, also if it already runs again", () => {
-    const planned = { status: "Planned", started_at: null };
-    assert.deepEqual(restartedActIds(timeplan(), timeplan(planned)), ["a"]);
-    const again = { started_at: "2027-06-05T09:30:00Z" };
-    assert.deepEqual(restartedActIds(timeplan(), timeplan(again)), ["a"]);
-  });
-
-  test("ignores acts that keep their start or had none", () => {
-    const ended = { status: "Ended", ended_at: START };
-    assert.deepEqual(restartedActIds(timeplan(), timeplan(ended)), []);
-    assert.deepEqual(
-      restartedActIds(timeplan({ started_at: null }), timeplan()),
-      [],
-    );
   });
 });
 

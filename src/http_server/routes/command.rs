@@ -9,7 +9,6 @@ mod add_rider;
 mod add_sponsor;
 mod add_timeplan_entry;
 mod assign_judge;
-mod cancel_rerun;
 mod clear_act_song;
 mod combine_blocks;
 mod create_booking;
@@ -35,6 +34,7 @@ mod delete_timeplan_entry;
 mod delete_video_application_pdf;
 mod delete_video_download;
 mod delete_video_share_root;
+mod dissolve_double_jury;
 mod dissolve_pair;
 mod edit_booking;
 mod edit_category;
@@ -69,6 +69,7 @@ mod register;
 mod reload_db;
 mod remove_break_image;
 mod remove_competition_logo;
+mod remove_rerun;
 mod remove_sponsor;
 mod rename_club;
 mod rename_club_group;
@@ -80,7 +81,6 @@ mod replace_act_rider;
 mod request_pair;
 mod request_pairing_code;
 mod request_password_reset;
-mod rerun_start;
 mod resend_mail_validation;
 mod reset_block_order;
 mod reset_password;
@@ -89,11 +89,13 @@ mod restore_db_backup;
 mod retry_video_download;
 mod revoke_display;
 mod save_act_song;
+mod save_double_jury;
 mod save_federation_representative;
 mod save_federation_representative_group;
 mod save_nextcloud_profile;
 mod save_video_application;
 mod save_video_share_root;
+mod schedule_rerun;
 mod seat_judge;
 mod send_club_mail;
 mod set_act_format;
@@ -122,6 +124,7 @@ mod set_original_song;
 mod set_photo_hidden;
 mod set_single;
 mod set_song_checked;
+mod set_start_numbers_sealed;
 mod set_startlist_published;
 mod set_user_roles;
 mod set_video_downloads;
@@ -142,6 +145,8 @@ pub fn get_command_router() -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(edit_jury_session::edit_jury_session))
         .routes(routes!(edit_jury_unit::edit_jury_unit))
+        .routes(routes!(save_double_jury::save_double_jury))
+        .routes(routes!(dissolve_double_jury::dissolve_double_jury))
         .routes(routes!(move_judge_registrations::move_judge_registrations))
         .routes(routes!(
             resolve_unmapped_registration::resolve_unmapped_registration
@@ -218,11 +223,11 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(set_checked_in::set_checked_in))
         .routes(routes!(timeplan_forward::timeplan_forward))
         .routes(routes!(timeplan_backward::timeplan_backward))
-        .routes(routes!(rerun_start::rerun_start))
-        .routes(routes!(cancel_rerun::cancel_rerun))
         .routes(routes!(move_timeplan_up::move_timeplan_up))
         .routes(routes!(move_timeplan_down::move_timeplan_down))
         .routes(routes!(set_block_order::set_block_order))
+        .routes(routes!(schedule_rerun::schedule_rerun))
+        .routes(routes!(remove_rerun::remove_rerun))
         .routes(routes!(combine_blocks::combine_blocks))
         .routes(routes!(set_block_warmup::set_block_warmup))
         .routes(routes!(reset_block_order::reset_block_order))
@@ -292,6 +297,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(substitute_reserve::substitute_reserve))
         .routes(routes!(set_jury_plan_published::set_jury_plan_published))
         .routes(routes!(set_jury_sessions::set_jury_sessions))
+        .routes(routes!(set_start_numbers_sealed::set_start_numbers_sealed))
         .routes(routes!(set_startlist_published::set_startlist_published))
         .routes(routes!(unassign_judge::unassign_judge))
         .routes(routes!(send_club_mail::send_club_mail))
