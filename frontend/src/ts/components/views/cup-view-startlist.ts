@@ -24,6 +24,8 @@ import {
   isFinalist,
   isGroupActType,
   participantName,
+  RERUN_LABEL,
+  runKey,
 } from "../../utils";
 
 type Category = schemas.Category;
@@ -45,6 +47,8 @@ interface StartlistRow {
   who: string;
   /** Predicted, if the timeplan has it. */
   start?: string;
+  /** A rerun (Wiederholung) of the start of another row, same number. */
+  rerun?: boolean;
 }
 
 /** A category's Vorlauf or a final. */
@@ -100,7 +104,8 @@ const finalSections = (
       sections.set(start.final_id, section);
       const act = start.act && actsById.get(start.act.id);
       section.rows.push({
-        id: start.id,
+        id: runKey(start),
+        rerun: !!start.rerun,
         number: start.start_number,
         name: act ? act.name : "",
         who: act ? performers(act) : start.label,
@@ -137,6 +142,7 @@ export const buildStartlist = (
   // Where each act runs in the timeplan, to sort by: times can disagree
   // with the order (e.g. a block running late).
   const actPositions = new Map<string, number>();
+  const reruns = new Map<string, schemas.TimeplanAct[]>();
   const warmups: Warmup[] = [];
   const warmupByCategory = new Map<string, Warmup>();
   // The categories of the blocks so far: a category warms up with its first
@@ -151,6 +157,10 @@ export const buildStartlist = (
       continue;
     }
     for (const act of blockActs(block)) {
+      if (act.rerun) {
+        reruns.set(act.id, [...(reruns.get(act.id) ?? []), act]);
+        continue;
+      }
       actStarts.set(act.id, act.predicted_start);
       actPositions.set(act.id, actPositions.size);
     }
@@ -178,7 +188,7 @@ export const buildStartlist = (
       return [];
     }
     // In timeplan order; acts not in it keep their order, at the end.
-    const rows = categoryActs
+    const ownRows = categoryActs
       .sort((a, b) => position(a) - position(b))
       .map((act) => ({
         id: act.id,
@@ -187,6 +197,17 @@ export const buildStartlist = (
         who: performers(act),
         start: actStarts.get(act.id),
       }));
+    const rows: StartlistRow[] = [
+      ...ownRows,
+      ...ownRows.flatMap((row) =>
+        (reruns.get(row.id) ?? []).map((rerun) => ({
+          ...row,
+          id: runKey(rerun),
+          start: rerun.predicted_start,
+          rerun: true,
+        })),
+      ),
+    ];
     return [
       {
         id: category.name,
@@ -384,7 +405,7 @@ export default class CupViewStartlist extends LitElement {
             (row) => html`
               <tr>
                 <td class="number">${row.number ?? "⌛"}</td>
-                <td>${row.name}</td>
+                <td>${row.name}${row.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing}</td>
                 <td>${row.who}</td>
                 <td class="time">${formatTime(row.start)}</td>
               </tr>

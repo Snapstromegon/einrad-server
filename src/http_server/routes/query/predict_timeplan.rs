@@ -95,6 +95,8 @@ impl BlockClock {
 pub struct TimeplanAct {
     pub status: TimeplanItemStatus,
     pub id: ActId,
+    /// The rerun's slot id if this is a rerun (Wiederholung) of the act.
+    pub rerun: Option<i64>,
     pub name: String,
     /// Event-wide; `null` only if it isn't planned (ADR 0040).
     pub start_number: Option<i64>,
@@ -156,6 +158,8 @@ pub struct TimeplanBreak {
 pub struct TimeplanFinalist {
     pub status: TimeplanItemStatus,
     pub id: FinalSlotId,
+    /// The rerun's slot id if this is a rerun (Wiederholung) of the slot.
+    pub rerun: Option<i64>,
     /// The slot's own event-wide number, not the placed act's.
     pub start_number: Option<i64>,
     /// "3. Finalist (E EM 1)".
@@ -497,13 +501,15 @@ pub fn predict_from(
                         continue;
                     }
 
-                    let direct_final = slot
+                    // A rerun runs like its start; only its progress is its own.
+                    let (run, rerun) = slot.run();
+                    let direct_final = run
                         .act()
                         .and_then(|act| loaded.direct_acts.get(&act.id).copied());
-                    let jury = match slot {
+                    let jury = match run {
                         Slot::Act(act) => Some(act_jury(&loaded.categories, act, direct_final)),
                         Slot::Finalist(finalist) => Some(JuryKey::Final(finalist.final_id)),
-                        Slot::Break(_) => None,
+                        Slot::Break(_) | Slot::Rerun { .. } => None,
                     };
                     let planned_start = planned.free_for(jury);
                     let predicted_start = slot
@@ -515,7 +521,7 @@ pub fn predict_from(
                         next_offset = Some((predicted_start - planned_start).whole_seconds());
                     }
 
-                    match slot {
+                    match run {
                         Slot::Act(act) => {
                             let category = loaded.categories.get(&act.category_id);
                             let act_duration = time::Duration::seconds(
@@ -530,6 +536,7 @@ pub fn predict_from(
                             slots.push(TimeplanSlot::Act(TimeplanAct {
                                 status: TimeplanItemStatus::of(act.started_at, act.ended_at)?,
                                 id: act.id,
+                                rerun,
                                 name: act.name.clone(),
                                 start_number: loaded
                                     .start_numbers
@@ -592,6 +599,7 @@ pub fn predict_from(
                                     finalist.ended_at,
                                 )?,
                                 id: finalist.id,
+                                rerun,
                                 start_number: loaded
                                     .start_numbers
                                     .get(&Start::Finalist(finalist.heat_id, finalist.number))
@@ -643,6 +651,7 @@ pub fn predict_from(
                             planned.ride(jury, planned_start, act_duration, judge_duration);
                             predicted.ride(jury, predicted_start, act_duration, judge_duration);
                         }
+                        Slot::Rerun { .. } => unreachable!("a rerun runs an act or a finalist"),
                     }
                 }
 

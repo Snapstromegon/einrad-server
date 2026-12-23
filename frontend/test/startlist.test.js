@@ -98,6 +98,32 @@ describe("start list", () => {
     );
   });
 
+  test("lists a rerun apart from the first run, with the same number", () => {
+    const slot = (start, rerun) => ({
+      Act: { id: "1", rerun, predicted_start: start },
+    });
+    const { sections } = buildStartlist([{ name: "EWU13" }], [act], {
+      items: [
+        {
+          timeplan_entry: {
+            Acts: {
+              categories: ["EWU13"],
+              warmup_seconds: 0,
+              slots: [slot("10:00"), slot("11:00", 7)],
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(
+      sections[0].rows.map((r) => [r.number, r.start, !!r.rerun]),
+      [
+        [4, "10:00", false],
+        [4, "11:00", true],
+      ],
+    );
+  });
+
   test("sorts finals into their day, also across a month", () => {
     const at = (title, start) => ({
       id: title,

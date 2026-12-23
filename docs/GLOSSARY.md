@@ -274,6 +274,10 @@ _Avoid_: Hidden entry, private entry
 **Break** (Pause):
 A pause inside a block, with a planned length.
 
+**Rerun** (Wiederholung):
+A second run of an act or finalist slot that has begun, as its own slot in any open block, with the same **Start number** and durations. The first run stays done (ADR 0037).
+_Avoid_: Reset, restart
+
 **Warm-up** (Einfahrzeit):
 Time before a block for its riders to warm up; small consecutive categories share one.
 
