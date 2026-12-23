@@ -262,7 +262,7 @@ pub enum TimeplanEntry {
     Custom {
         label: String,
         duration_seconds: i64,
-        /// Photos next to the clock on the info board.
+        /// The break image next to the clock on the info board.
         show_photos: bool,
         /// Only the organizer team sees it (Interner Zeitplaneintrag).
         internal: bool,
