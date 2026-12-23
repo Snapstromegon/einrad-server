@@ -1,24 +1,18 @@
-import { css, html, LitElement, nothing } from "lit";
+import { css, html, LitElement } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { classMap } from "lit/directives/class-map.js";
-import { repeat } from "lit/directives/repeat.js";
-import { failureText, unwrap } from "../../api";
+import { unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
-import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
-import {
-  actRanges,
-  takenDuring,
-  thumbnailUrl,
-  type TimeRange,
-} from "../../kuerfotos";
+import { kuerfotoStore } from "../../kuerfoto-store";
+import { actRanges, type TimeRange } from "../../kuerfotos";
 import { adminStyles, touchStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import "./cup-photo-grid.js";
 
 type PhotoInfo = schemas.PhotoInfo;
 
 /**
- * Picks photos for an act: the photo source's newest ones, several at once,
- * or a pasted URL. Opens as soon as it is rendered and fires `close-picker`.
+ * Picks photos for an act: from the photo source (`cup-photo-grid`) or a
+ * pasted URL. Opens as soon as it is rendered and fires `close-picker`.
  */
 @customElement("cup-kuerfoto-picker")
 export default class CupKuerfotoPicker extends LitElement {
@@ -82,55 +76,10 @@ export default class CupKuerfotoPicker extends LitElement {
         flex: 1 1 auto;
       }
 
-      .body {
+      cup-photo-grid {
         flex: 1 1 auto;
-        overflow: auto;
-        padding: 0.5rem 0.75rem;
-      }
-
-      ul {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-        gap: 0.375rem;
-        list-style: none;
-      }
-
-      li button {
-        display: grid;
-        gap: 2px;
-        width: 100%;
-        height: 100%;
-        align-content: start;
-        padding: 3px;
-        border: 3px solid transparent;
-        border-radius: 6px;
-        background: var(--color-surface-2);
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-      }
-
-      li.during button {
-        background: var(--color-highlight);
-      }
-
-      li button[aria-pressed="true"] {
-        border-color: var(--color-primary-strong);
-      }
-
-      li button:focus-visible {
-        outline: 2px solid var(--color-focus);
-      }
-
-      li button:disabled {
-        opacity: 0.55;
-        cursor: default;
-      }
-
-      img {
-        width: 100%;
-        aspect-ratio: 4 / 3;
-        object-fit: cover;
+        min-height: 0;
+        padding: 0 0.75rem;
       }
     `,
   ];
@@ -138,30 +87,14 @@ export default class CupKuerfotoPicker extends LitElement {
   @property({ attribute: "act-id" }) actId = "";
   @property({ attribute: "act-label" }) actLabel = "";
 
-  /** `undefined` while loading. */
-  @state() private configured?: boolean;
-  @state() private photos: PhotoInfo[] = [];
   @state() private ranges: TimeRange[] = [];
-  @state() private selected = new Set<string>();
+  @state() private selected: PhotoInfo[] = [];
   @state() private url = "";
-  @state() private failed = false;
-  @state() private error = "";
 
   @query("dialog") private dialog!: HTMLDialogElement;
 
-  constructor() {
-    super();
-    watchKuerfotos(this);
-  }
-
   override firstUpdated() {
     this.dialog.showModal();
-    void this.load();
-  }
-
-  private async load() {
-    this.failed = false;
-    this.error = "";
     // Only for the highlight: the photos show without it.
     unwrap(client.predictTimeplan()).then(
       (timeplan) => {
@@ -169,24 +102,10 @@ export default class CupKuerfotoPicker extends LitElement {
       },
       (error) => console.error(error),
     );
-    try {
-      const [overview, photos] = await Promise.all([
-        unwrap(client.getPhotos()),
-        unwrap(client.listPhotos()),
-      ]);
-      this.photos = photos;
-      this.configured = overview.configured;
-      this.error = overview.error
-        ? `Fotos nicht erreichbar: ${overview.error}`
-        : "";
-    } catch (error) {
-      this.failed = true;
-      this.error = failureText("Fotos nicht geladen", error);
-    }
   }
 
   override render() {
-    const count = this.selected.size;
+    const count = this.selected.length;
     return html`<dialog
       aria-labelledby="title"
       @close=${this.onClose}
@@ -199,14 +118,11 @@ export default class CupKuerfotoPicker extends LitElement {
           Schließen
         </button>
       </header>
-      <div class="body">
-        ${
-          this.error
-            ? html`<div class="error-banner" role="alert">${this.error}</div>`
-            : nothing
-        }
-        ${this.renderPhotos()}
-      </div>
+      <cup-photo-grid
+        act-id=${this.actId}
+        .ranges=${this.ranges}
+        @selection-change=${this.onSelection}
+      ></cup-photo-grid>
       <footer>
         <form @submit=${this.linkUrl}>
           <input
@@ -220,81 +136,15 @@ export default class CupKuerfotoPicker extends LitElement {
           />
           <button class="btn">Verknüpfen</button>
         </form>
-        ${
-          this.photos.length
-            ? html`<button
-                class="btn primary"
-                ?disabled=${!count}
-                @click=${this.linkSelected}
-              >
-                ${count === 1 ? "1 Foto" : `${count} Fotos`} verknüpfen
-              </button>`
-            : nothing
-        }
+        <button
+          class="btn primary"
+          ?disabled=${!count}
+          @click=${this.linkSelected}
+        >
+          ${count === 1 ? "1 Foto" : `${count} Fotos`} verknüpfen
+        </button>
       </footer>
     </dialog>`;
-  }
-
-  private renderPhotos() {
-    if (this.failed) {
-      return html`<button class="btn" @click=${this.load}>
-        Erneut laden
-      </button>`;
-    }
-    if (this.configured === undefined) {
-      return html`<p class="muted">Lädt…</p>`;
-    }
-    if (!this.configured) {
-      return html`<p class="muted">
-        Es ist keine Fotoquelle eingerichtet. Du kannst die Adresse eines Fotos
-        einfügen.
-      </p>`;
-    }
-    if (!this.photos.length) {
-      return html`<p class="muted">Noch keine Fotos.</p>`;
-    }
-    return html`${
-      this.ranges.length
-        ? html`<p class="muted small">
-            Hervorgehoben: während der Kür entstanden, nach der Dateizeit. Geht
-            die Kamerauhr falsch, stimmt das nicht.
-          </p>`
-        : nothing
-    }
-      <ul>
-        ${repeat(
-          this.photos,
-          (photo) => photo.id,
-          (photo) => this.renderPhoto(photo),
-        )}
-      </ul>`;
-  }
-
-  private renderPhoto(photo: PhotoInfo) {
-    const during = takenDuring(photo.modified, this.ranges);
-    const linked = kuerfotoStore.has(this.actId, photo.id);
-    const time = new Date(photo.modified).toLocaleString("de-DE", {
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    return html`<li class=${classMap({ during })}>
-      <button
-        aria-pressed=${this.selected.has(photo.id)}
-        ?disabled=${linked}
-        data-id=${photo.id}
-        @click=${this.toggle}
-      >
-        <img
-          src=${thumbnailUrl(photo.url)}
-          loading="lazy"
-          alt="Foto ${time}"
-        />
-        <span class="small">${time}</span>
-        ${during ? html`<b class="small">während der Kür</b>` : nothing}
-        ${linked ? html`<span class="small">verknüpft ✓</span>` : nothing}
-      </button>
-    </li>`;
   }
 
   private onClose() {
@@ -309,18 +159,13 @@ export default class CupKuerfotoPicker extends LitElement {
     this.url = (e.target as HTMLInputElement).value;
   }
 
-  private toggle(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset.id!;
-    const selected = new Set(this.selected);
-    if (!selected.delete(id)) selected.add(id);
-    this.selected = selected;
+  private onSelection(e: CustomEvent<PhotoInfo[]>) {
+    this.selected = e.detail;
   }
 
   private linkSelected() {
-    for (const photo of this.photos) {
-      if (this.selected.has(photo.id)) {
-        kuerfotoStore.link(this.actId, { photo });
-      }
+    for (const photo of this.selected) {
+      kuerfotoStore.link(this.actId, { photo });
     }
     this.close();
   }

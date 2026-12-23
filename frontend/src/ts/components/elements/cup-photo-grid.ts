@@ -1,0 +1,510 @@
+import { css, html, LitElement, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { classMap } from "lit/directives/class-map.js";
+import { repeat } from "lit/directives/repeat.js";
+import { failureText, PollController, unwrap } from "../../api";
+import { client, type schemas } from "../../apiClient";
+import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
+import {
+  existingFolders,
+  rangeIds,
+  takenDuring,
+  thumbnailUrl,
+  type TimeRange,
+} from "../../kuerfotos";
+import { adminStyles, touchStyles } from "../../styles/admin";
+import { iconStyles, resetStyles } from "../../styles/base";
+import { loadPref, savePref } from "./club/prefs";
+import "./cup-folder-tree.js";
+
+type PhotoInfo = schemas.PhotoInfo;
+
+const FOLDERS_PREF = "photos.folders";
+
+/**
+ * The photo source's photos to link to an act: narrowed by folder, loaded
+ * while scrolling, new ones appearing by themselves, one or a range of them
+ * selected. Scrolls itself, so give it a height. Fires `selection-change` with
+ * the selected photos, oldest first.
+ */
+@customElement("cup-photo-grid")
+export default class CupPhotoGrid extends LitElement {
+  static override styles = [
+    resetStyles,
+    iconStyles,
+    adminStyles,
+    touchStyles,
+    css`
+      :host {
+        display: block;
+        overflow: auto;
+        /* Kept by hand: Safari has no scroll anchoring. */
+        overflow-anchor: none;
+      }
+
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.375rem;
+        padding: 0.375rem 0;
+        background: var(--color-surface);
+      }
+
+      details {
+        flex: 1 1 100%;
+      }
+
+      summary {
+        min-height: 44px;
+        align-content: center;
+        cursor: pointer;
+      }
+
+      cup-folder-tree {
+        display: block;
+        max-height: 40dvh;
+        overflow: auto;
+      }
+
+      .bar button[aria-pressed="true"] {
+        outline: 3px solid var(--color-primary-strong);
+      }
+
+      ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+        gap: 0.375rem;
+        list-style: none;
+      }
+
+      li button {
+        display: grid;
+        gap: 2px;
+        width: 100%;
+        height: 100%;
+        align-content: start;
+        padding: 3px;
+        border: 3px solid transparent;
+        border-radius: 6px;
+        background: var(--color-surface-2);
+        color: inherit;
+        font: inherit;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        /* A long press or Shift+click selects photos, not text. */
+        user-select: none;
+      }
+
+      li.during button {
+        background: var(--color-highlight);
+      }
+
+      li button[aria-pressed="true"] {
+        border-color: var(--color-primary-strong);
+      }
+
+      li button:focus-visible {
+        outline: 2px solid var(--color-focus);
+      }
+
+      li button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      img {
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        object-fit: cover;
+      }
+
+      .more {
+        width: 100%;
+        margin-top: 0.375rem;
+      }
+    `,
+  ];
+
+  @property({ attribute: "act-id" }) actId = "";
+  /** When the act ran. */
+  @property({ attribute: false }) ranges: TimeRange[] = [];
+
+  @state() private configured?: boolean;
+  @state() private sourceError = "";
+  @state() private error = "";
+  @state() private folders: schemas.PhotoFolder[] = [];
+  /** As stored, also with folders that are gone for now. */
+  @state() private stored = loadPref<string[]>(FOLDERS_PREF, []);
+  @state() private photos: PhotoInfo[] = [];
+  @state() private next?: string | null;
+  @state() private loading = false;
+  @state() private selected = new Map<string, PhotoInfo>();
+  @state() private rangeMode = false;
+  /** The photo a range starts at. */
+  @state() private anchor?: string;
+
+  /** What the loaded photos were listed for. */
+  private listed?: string;
+  /** Loads run one after another. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private kept?: { id: string; top: number };
+
+  private poll = new PollController(this, 5000, (signal) => this.check(signal));
+
+  constructor() {
+    super();
+    watchKuerfotos(this);
+    this.addEventListener("scroll", () => this.loadIfAtEnd());
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    void this.poll.runNow();
+  }
+
+  clearSelection() {
+    this.select(new Map());
+    this.anchor = undefined;
+  }
+
+  private get chosen() {
+    return existingFolders(this.stored, this.folders);
+  }
+
+  /** Reloads when the photos changed since the last look. */
+  private async check(signal: AbortSignal) {
+    try {
+      const [overview, tree] = await Promise.all([
+        unwrap(client.getPhotos({ signal })),
+        unwrap(client.listPhotoFolders({ signal })),
+      ]);
+      this.configured = overview.configured;
+      this.sourceError = overview.error
+        ? `Fotos nicht erreichbar: ${overview.error}`
+        : "";
+      this.folders = tree.folders;
+      const current = `${tree.revision} ${JSON.stringify(this.chosen)}`;
+      if (current !== this.listed) {
+        // Set first: a slow load must not be queued again by the next poll.
+        this.listed = current;
+        await this.load(() => this.reload()).catch((error) => {
+          this.listed = undefined;
+          throw error;
+        });
+      }
+      this.error = "";
+    } catch (error) {
+      this.error = failureText("Fotos nicht geladen", error);
+    }
+  }
+
+  private load(run: () => Promise<void>) {
+    const done = this.queue.then(async () => {
+      this.loading = true;
+      try {
+        await run();
+      } finally {
+        this.loading = false;
+      }
+    });
+    this.queue = done.catch(() => {});
+    return done;
+  }
+
+  private fetchPage(after?: string) {
+    return unwrap(client.listPhotos({ query: { folder: this.chosen, after } }));
+  }
+
+  /** Loads from the newest on, as far as was loaded before: new photos can
+   * land anywhere, as uploads keep the camera's time. */
+  private async reload() {
+    const wanted = this.photos.length;
+    let { photos, next } = await this.fetchPage();
+    while (next && photos.length < wanted) {
+      const page = await this.fetchPage(next);
+      photos = [...photos, ...page.photos];
+      next = page.next;
+    }
+    this.photos = photos;
+    this.next = next;
+  }
+
+  private async more() {
+    if (!this.next) return;
+    const page = await this.fetchPage(this.next);
+    const known = new Set(this.photos.map((photo) => photo.id));
+    this.photos = [
+      ...this.photos,
+      ...page.photos.filter((photo) => !known.has(photo.id)),
+    ];
+    this.next = page.next;
+  }
+
+  private async loadMore() {
+    try {
+      await this.load(() => this.more());
+      this.error = "";
+    } catch (error) {
+      this.error = failureText("Fotos nicht geladen", error);
+    }
+  }
+
+  private loadIfAtEnd() {
+    const rest = this.scrollHeight - this.scrollTop - this.clientHeight;
+    // After an error only the button tries again.
+    if (this.next && !this.loading && !this.error && rest < 600) {
+      void this.loadMore();
+    }
+  }
+
+  override willUpdate(changed: Map<PropertyKey, unknown>) {
+    if (changed.has("actId")) this.anchor = undefined;
+    // Remember the first photo in view, to keep it there.
+    this.kept = undefined;
+    if (changed.has("photos") && this.scrollTop > 0) {
+      const top = this.getBoundingClientRect().top;
+      for (const tile of this.tiles()) {
+        const box = tile.getBoundingClientRect();
+        if (box.bottom > top) {
+          this.kept = { id: tile.dataset.id!, top: box.top };
+          break;
+        }
+      }
+    }
+  }
+
+  override updated(changed: Map<PropertyKey, unknown>) {
+    const kept = this.kept;
+    if (kept) {
+      const tile = [...this.tiles()].find((t) => t.dataset.id === kept.id);
+      const moved = tile ? tile.getBoundingClientRect().top - kept.top : 0;
+      // Setting it for nothing would stop a swipe's momentum.
+      if (moved) this.scrollTop += moved;
+    }
+    // A page that doesn't fill the grid can't be scrolled.
+    if (changed.has("photos") && this.clientHeight) {
+      this.loadIfAtEnd();
+    }
+  }
+
+  private tiles() {
+    return this.renderRoot.querySelectorAll<HTMLElement>("li button");
+  }
+
+  override render() {
+    if (this.configured === undefined) {
+      return this.error
+        ? html`<div class="error-banner" role="alert">${this.error}</div>`
+        : html`<p class="muted">Lädt…</p>`;
+    }
+    if (!this.configured) {
+      return html`<p class="muted">Es ist keine Fotoquelle eingerichtet.</p>`;
+    }
+    const error = this.error || this.sourceError;
+    return html`${this.renderBar()}
+      ${
+        error
+          ? html`<div class="error-banner" role="alert">${error}</div>`
+          : nothing
+      }
+      ${
+        this.ranges.length
+          ? html`<p class="muted small">
+              Hervorgehoben: während der Kür entstanden, nach der Dateizeit. Geht
+              die Kamerauhr falsch, stimmt das nicht.
+            </p>`
+          : nothing
+      }
+      <ul aria-label="Fotos">
+        ${repeat(
+          this.photos,
+          (photo) => photo.id,
+          (photo) => this.renderPhoto(photo),
+        )}
+      </ul>
+      ${
+        this.next
+          ? html`<button
+              class="btn more"
+              ?disabled=${this.loading}
+              @click=${this.loadMore}
+            >
+              ${this.loading ? "Lädt…" : "Mehr laden"}
+            </button>`
+          : this.photos.length
+            ? nothing
+            : html`<p class="muted">
+                ${this.loading ? "Lädt…" : "Noch keine Fotos."}
+              </p>`
+      }`;
+  }
+
+  private renderBar() {
+    const chosen = this.chosen;
+    const count = this.selected.size;
+    return html`<div class="bar">
+      <details>
+        <summary>
+          Ordner:
+          ${
+            !chosen.length
+              ? "alle"
+              : chosen.length === 1
+                ? chosen[0]
+                : `${chosen.length} gewählt`
+          }
+        </summary>
+        <cup-folder-tree
+          .folders=${this.folders}
+          .chosen=${chosen}
+          @folders-change=${this.onFolders}
+        ></cup-folder-tree>
+      </details>
+      <button
+        class="btn"
+        aria-pressed=${this.rangeMode}
+        @click=${this.toggleRangeMode}
+      >
+        Bereich
+      </button>
+      ${
+        this.ranges.length
+          ? html`<button
+              class="btn"
+              ?disabled=${this.loading}
+              @click=${this.selectDuring}
+            >
+              Alle während der Kür
+            </button>`
+          : nothing
+      }
+      <button class="btn" ?disabled=${!count} @click=${this.clearSelection}>
+        Auswahl aufheben
+      </button>
+      <span class="small" role="status">
+        ${count} ausgewählt${
+          this.rangeMode
+            ? this.anchor
+              ? " · letztes Foto antippen"
+              : " · erstes Foto antippen"
+            : ""
+        }
+      </span>
+    </div>`;
+  }
+
+  private renderPhoto(photo: PhotoInfo) {
+    const during = takenDuring(photo.modified, this.ranges);
+    const linked = kuerfotoStore.has(this.actId, photo.id);
+    const time = new Date(photo.modified).toLocaleString("de-DE", {
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return html`<li class=${classMap({ during })}>
+      <button
+        aria-pressed=${this.selected.has(photo.id)}
+        ?disabled=${linked}
+        data-id=${photo.id}
+        @click=${this.onPhoto}
+      >
+        <img
+          src=${thumbnailUrl(photo.url)}
+          loading="lazy"
+          alt="Foto ${time}"
+        />
+        <span class="small">${time}</span>
+        ${
+          photo.folder
+            ? html`<span class="small muted">${photo.folder}</span>`
+            : nothing
+        }
+        ${during ? html`<b class="small">während der Kür</b>` : nothing}
+        ${linked ? html`<span class="small">verknüpft ✓</span>` : nothing}
+      </button>
+    </li>`;
+  }
+
+  private select(selected: Map<string, PhotoInfo>) {
+    this.selected = selected;
+    const photos = [...selected.values()].sort(
+      (a, b) => Date.parse(a.modified) - Date.parse(b.modified),
+    );
+    this.dispatchEvent(new CustomEvent("selection-change", { detail: photos }));
+  }
+
+  /** Adds those not yet linked to the act. */
+  private add(photos: PhotoInfo[]) {
+    const selected = new Map(this.selected);
+    for (const photo of photos) {
+      if (!kuerfotoStore.has(this.actId, photo.id)) {
+        selected.set(photo.id, photo);
+      }
+    }
+    this.select(selected);
+  }
+
+  private onPhoto(e: MouseEvent) {
+    const id = (e.currentTarget as HTMLElement).dataset.id!;
+    const photo = this.photos.find((p) => p.id === id)!;
+    if (this.anchor && (this.rangeMode || e.shiftKey)) {
+      const ids = new Set(
+        rangeIds(
+          this.photos.map((p) => p.id),
+          this.anchor,
+          id,
+        ),
+      );
+      this.add(this.photos.filter((p) => ids.has(p.id)));
+      this.anchor = undefined;
+      return;
+    }
+    this.anchor = id;
+    if (this.rangeMode) {
+      this.add([photo]);
+      return;
+    }
+    const selected = new Map(this.selected);
+    if (!selected.delete(id)) selected.set(id, photo);
+    this.select(selected);
+  }
+
+  private toggleRangeMode() {
+    this.rangeMode = !this.rangeMode;
+    this.anchor = undefined;
+  }
+
+  /** Selects the photos taken while the act ran, loading as far back. */
+  private async selectDuring() {
+    const start = Math.min(...this.ranges.map((range) => range.from));
+    try {
+      await this.load(async () => {
+        while (this.next && Date.parse(this.photos.at(-1)!.modified) >= start) {
+          await this.more();
+        }
+        this.add(
+          this.photos.filter((p) => takenDuring(p.modified, this.ranges)),
+        );
+      });
+      this.error = "";
+    } catch (error) {
+      this.error = failureText("Fotos nicht geladen", error);
+    }
+  }
+
+  private onFolders(e: CustomEvent<string[]>) {
+    this.stored = e.detail;
+    savePref(FOLDERS_PREF, e.detail);
+    this.photos = [];
+    this.next = undefined;
+    this.anchor = undefined;
+    this.scrollTop = 0;
+    this.load(() => this.reload()).catch((error) => {
+      this.error = failureText("Fotos nicht geladen", error);
+    });
+  }
+}
