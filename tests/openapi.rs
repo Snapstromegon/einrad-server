@@ -123,6 +123,8 @@ const COMMANDS: &[&str] = &[
     "edit_jury_unit",
     "edit_jury_session",
     "set_jury_sessions",
+    "save_double_jury",
+    "dissolve_double_jury",
     "move_judge_registrations",
     "resolve_unmapped_registration",
     "add_club_judge",

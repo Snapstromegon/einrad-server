@@ -1,0 +1,12 @@
+# Deploy: image from the Dockerfile; secrets and BASE_URL come from .env next to this file.
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    env_file: .env # BASE_URL, SMTP_SERVER/USER/PASSWORD, JWT_SECRET, ADMIN
+    ports:
+      - "3000:3000"
+    volumes:
+      - data:/data
+volumes:
+  data:
