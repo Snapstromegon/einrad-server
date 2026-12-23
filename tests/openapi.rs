@@ -169,6 +169,7 @@ const QUERIES: &[&str] = &[
     "get_photos",
     "get_kuerfoto_image",
     "list_kuerfotos",
+    "list_photo_folders",
     "list_photos",
     "get_playback",
     "get_video_playback",

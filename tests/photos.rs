@@ -4,8 +4,11 @@
 mod common;
 
 use std::{
+    collections::{BTreeMap, BTreeSet, hash_map::DefaultHasher},
     fs::File,
+    hash::{Hash, Hasher},
     path::Path,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -512,47 +515,396 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
+/// The `modified`, `url` and `folder` of all photos `list_photos` pages
+/// through, with the query `filter`.
+async fn all_pages(app: &TestApp, cookie: &str, filter: &str) -> Vec<Value> {
+    let mut photos = vec![];
+    let mut after = String::new();
+    loop {
+        let page = app
+            .get(
+                &format!("/api/query/list_photos?{filter}{after}"),
+                Some(cookie),
+            )
+            .await
+            .body;
+        photos.extend(page["photos"].as_array().unwrap().clone());
+        match page["next"].as_str() {
+            Some(next) => after = format!("&after={next}"),
+            None => return photos,
+        }
+    }
+}
+
+/// Which folders the photos `list_photos` gives with `filter` are in.
+async fn folders_of(app: &TestApp, cookie: &str, filter: &str) -> Vec<String> {
+    let mut folders: Vec<String> = all_pages(app, cookie, filter)
+        .await
+        .iter()
+        .map(|p| p["folder"].as_str().unwrap().to_owned())
+        .collect();
+    folders.sort();
+    folders
+}
+
+/// The folders of `list_photo_folders` as `(path, photos)`.
+async fn folder_counts(app: &TestApp, cookie: &str) -> Vec<(String, u64)> {
+    app.get("/api/query/list_photo_folders", Some(cookie))
+        .await
+        .body["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_owned(),
+                f["photos"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn counts(expected: &[(&str, u64)]) -> Vec<(String, u64)> {
+    expected
+        .iter()
+        .map(|(p, n)| ((*p).to_owned(), *n))
+        .collect()
+}
+
 #[tokio::test]
-async fn the_picker_lists_the_newest_fifty_without_hidden_ones_and_gifs() {
+async fn the_picker_pages_without_gaps_while_photos_arrive() {
     let db = common::in_memory_migrated().await;
     let folder = Folder::new();
-    for minutes in 1..=52 {
-        folder.write(&format!("{minutes}.jpg"), "photo", minutes);
+    // More than a page, many of the same second.
+    let count = einrad_server::photos::PAGE + 20;
+    for n in 0..count {
+        folder.write(&format!("{n}.jpg"), "photo", 10);
+    }
+    let same = SystemTime::now() - Duration::from_secs(600);
+    for n in 0..count {
+        File::options()
+            .write(true)
+            .open(folder.path().join(format!("{n}.jpg")))
+            .unwrap()
+            .set_modified(same)
+            .unwrap();
     }
     folder.write("neu.gif", "gif", 0);
     let app = TestApp::with_photos(db, local(&folder)).await;
     let admin = app.create_admin().await;
     app.sync_photos().await.unwrap();
 
-    let list = app.get("/api/query/list_photos", Some(&admin)).await.body;
-    assert_eq!(list.as_array().unwrap().len(), 50);
-    let times: Vec<_> = list
-        .as_array()
-        .unwrap()
+    let first = app.get("/api/query/list_photos", Some(&admin)).await.body;
+    assert_eq!(
+        first["photos"].as_array().unwrap().len(),
+        einrad_server::photos::PAGE
+    );
+    let revision = app
+        .get("/api/query/list_photo_folders", Some(&admin))
+        .await
+        .body["revision"]
+        .clone();
+    folder.write("spaeter.jpg", "new", 1);
+    app.sync_photos().await.unwrap();
+    assert_ne!(
+        app.get("/api/query/list_photo_folders", Some(&admin))
+            .await
+            .body["revision"],
+        revision
+    );
+    let second = app
+        .get(
+            &format!(
+                "/api/query/list_photos?after={}",
+                first["next"].as_str().unwrap()
+            ),
+            Some(&admin),
+        )
+        .await
+        .body;
+    assert_eq!(second["next"], Value::Null);
+    let mut ids: Vec<_> = [&first, &second]
         .iter()
-        .map(|p| p["modified"].as_str().unwrap().to_owned())
+        .flat_map(|page| page["photos"].as_array().unwrap())
+        .map(|p| p["id"].as_str().unwrap().to_owned())
         .collect();
-    assert!(times.windows(2).all(|pair| pair[0] > pair[1]));
+    assert_eq!(ids.len(), count);
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
 
-    let newest = list[0]["id"].clone();
+    // Hidden ones stay out.
+    let newest = all_pages(&app, &admin, "").await[0]["id"].clone();
     app.post(
         "/api/command/set_photo_hidden",
         json!({ "id": newest, "hidden": true }),
         Some(&admin),
     )
     .await;
-    let list = app.get("/api/query/list_photos", Some(&admin)).await.body;
-    assert_eq!(list.as_array().unwrap().len(), 50);
-    assert_ne!(list[0]["id"], newest);
+    let all = all_pages(&app, &admin, "").await;
+    assert_eq!(all.len(), count);
+    assert!(all.iter().all(|p| p["id"] != newest));
 
-    let (owner, _) = app.create_club_owner("Owner", "RSV").await;
+    let broken = app
+        .get("/api/query/list_photos?after=quatsch", Some(&admin))
+        .await;
+    assert_eq!(broken.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn folders_narrow_the_picker_and_the_board_ignores_deep_ones() {
+    let db = common::in_memory_migrated().await;
+    let folder = Folder::new();
+    folder.write("a.jpg", "root", 30);
+    folder.write("Freitag/b.jpg", "friday", 20);
+    folder.write("Freitag/Kamera 1, links/c.jpg", "deep", 1);
+    folder.write("Frei/d.jpg", "free", 25);
+    std::fs::create_dir(folder.path().join("Leer")).unwrap();
+    // A link back up must not be followed.
+    std::os::unix::fs::symlink(folder.path(), folder.path().join("Freitag/oben")).unwrap();
+    let app = TestApp::with_photos(db, local(&folder)).await;
+    let admin = app.create_admin().await;
+    app.sync_photos().await.unwrap();
+
     assert_eq!(
-        app.get("/api/query/list_photos", Some(&owner)).await.status,
-        StatusCode::FORBIDDEN
+        folder_counts(&app, &admin).await,
+        counts(&[
+            ("", 4),
+            ("Frei", 1),
+            ("Freitag", 2),
+            ("Freitag/Kamera 1, links", 1),
+            ("Leer", 0),
+        ])
+    );
+    assert_eq!(all_pages(&app, &admin, "").await.len(), 4);
+    assert_eq!(
+        folders_of(&app, &admin, "folder=Freitag").await,
+        ["Freitag", "Freitag/Kamera 1, links"]
     );
     assert_eq!(
-        app.get("/api/query/list_photos", None).await.status,
-        StatusCode::UNAUTHORIZED
+        folders_of(
+            &app,
+            &admin,
+            "folder=Freitag%2FKamera+1%2C+links&folder=Frei"
+        )
+        .await,
+        ["Frei", "Freitag/Kamera 1, links"]
+    );
+    assert!(folders_of(&app, &admin, "folder=Samstag").await.is_empty());
+
+    // The deep photo is the newest, but not for the hall.
+    assert_eq!(follow(&app, &admin, "/api/photos/newest").await.0, "friday");
+    assert_eq!(
+        app.get("/api/query/get_photos", Some(&admin)).await.body["recent"],
+        3
+    );
+    for _ in 0..20 {
+        assert_ne!(follow(&app, &admin, "/api/photos/random").await.0, "deep");
+    }
+    // It can still be shown and read.
+    let deep = all_pages(&app, &admin, "").await[0]["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        follow_id(&app, &admin, &deep).await,
+        ("deep".to_owned(), StatusCode::OK)
+    );
+
+    let photographer = app
+        .create_user_with_roles("Fotograf", &["photographer"])
+        .await;
+    let photographer = app.cookie_for(photographer);
+    let (owner, _) = app.create_club_owner("Owner", "RSV").await;
+    for uri in ["/api/query/list_photos", "/api/query/list_photo_folders"] {
+        assert_eq!(
+            app.get(uri, Some(&photographer)).await.status,
+            StatusCode::OK
+        );
+        assert_eq!(
+            app.get(uri, Some(&owner)).await.status,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(app.get(uri, None).await.status, StatusCode::UNAUTHORIZED);
+    }
+    // The source itself is not told.
+    let body = app
+        .get("/api/query/list_photo_folders", Some(&admin))
+        .await
+        .body
+        .to_string();
+    assert!(!body.contains(&*folder.path().to_string_lossy()), "{body}");
+}
+
+/// A Nextcloud whose folders' ETags change with anything below them, as it
+/// does, and that notes which folders were listed.
+#[derive(Default)]
+struct Cloud {
+    /// Path below the folder, e.g. `Freitag/tief/a.jpg`, and minutes past.
+    files: BTreeMap<String, u32>,
+    listed: Vec<String>,
+    /// A folder that fails to list.
+    broken: Option<String>,
+}
+
+impl Cloud {
+    fn etag(&self, folder: &str) -> String {
+        let mut hasher = DefaultHasher::new();
+        for (path, minutes) in &self.files {
+            if path.starts_with(&format!("{folder}/")) {
+                (path, minutes).hash(&mut hasher);
+            }
+        }
+        format!("\"{:x}\"", hasher.finish())
+    }
+
+    /// The `PROPFIND` answer for `folder`: empty or ending in `/`.
+    fn propfind(&mut self, folder: &str) -> Response {
+        self.listed.push(folder.to_owned());
+        if self.broken.as_deref() == Some(folder) {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        let href = |path: &str| format!("{FOLDER}{}", path.replace(' ', "%20"));
+        let mut entries = vec![dav(&href(folder), None, "")];
+        let mut subfolders = BTreeSet::new();
+        for (path, minutes) in &self.files {
+            let Some(rest) = path.strip_prefix(folder) else {
+                continue;
+            };
+            match rest.split_once('/') {
+                Some((name, _)) => {
+                    subfolders.insert(format!("{folder}{name}"));
+                }
+                None => entries.push(dav(&href(path), Some(*minutes), "")),
+            }
+        }
+        for path in subfolders {
+            entries.push(dav(&href(&format!("{path}/")), None, &self.etag(&path)));
+        }
+        format!(
+            r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">{}</d:multistatus>"#,
+            entries.concat()
+        )
+        .into_response()
+    }
+}
+
+fn dav(href: &str, file: Option<u32>, etag: &str) -> String {
+    let prop = match file {
+        Some(minutes) => format!(
+            "<d:getlastmodified>Tue, 13 Oct 2026 10:{minutes:02}:00 GMT</d:getlastmodified>\
+             <d:resourcetype/>"
+        ),
+        None => format!(
+            "<d:getetag>{etag}</d:getetag>\
+             <d:resourcetype><d:collection/></d:resourcetype>"
+        ),
+    };
+    format!(
+        "<d:response><d:href>{href}</d:href><d:propstat><d:prop>{prop}</d:prop>\
+         <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+    )
+}
+
+#[tokio::test]
+async fn a_nextcloud_tree_is_listed_again_only_where_it_changed() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    for (path, minutes) in [
+        ("a.jpg", 1),
+        ("Freitag/b.jpg", 2),
+        ("Freitag/Kamera 1/tief/c.jpg", 3),
+        ("Samstag/d.jpg", 4),
+    ] {
+        cloud.lock().unwrap().files.insert(path.into(), minutes);
+    }
+    let server = cloud.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let app = Router::new().fallback(any(move |request: Request| {
+            let cloud = server.clone();
+            async move {
+                let path = request.uri().path().replace("%20", " ");
+                match path.strip_prefix(FOLDER) {
+                    Some(folder) => cloud.lock().unwrap().propfind(folder),
+                    None => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        }));
+        axum::serve(listener, app).await.unwrap();
+    });
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::with_photos(
+        db,
+        PhotosSettings {
+            source: format!("http://{address}{}", FOLDER.trim_end_matches('/')),
+            user: None,
+            password: None,
+        },
+    )
+    .await;
+    let admin = app.create_admin().await;
+    // A deep folder that fails at first.
+    cloud.lock().unwrap().broken = Some("Freitag/Kamera 1/tief/".into());
+    app.sync_photos().await.unwrap();
+    assert_eq!(all_pages(&app, &admin, "").await.len(), 3);
+
+    // It is tried again, though no ETag changed.
+    let listed = || std::mem::take(&mut cloud.lock().unwrap().listed);
+    cloud.lock().unwrap().broken = None;
+    listed();
+    app.sync_photos().await.unwrap();
+    assert_eq!(listed(), ["", "Freitag/Kamera 1/tief/"]);
+    assert_eq!(
+        folder_counts(&app, &admin).await,
+        counts(&[
+            ("", 4),
+            ("Freitag", 2),
+            ("Freitag/Kamera 1", 1),
+            ("Freitag/Kamera 1/tief", 1),
+            ("Samstag", 1),
+        ])
+    );
+
+    // Unchanged, only the source's folder is asked.
+    app.sync_photos().await.unwrap();
+    app.sync_photos().await.unwrap();
+    assert_eq!(listed(), ["", ""]);
+
+    // A change deep down lists the way there.
+    cloud
+        .lock()
+        .unwrap()
+        .files
+        .insert("Freitag/Kamera 1/tief/e.jpg".into(), 5);
+    app.sync_photos().await.unwrap();
+    assert_eq!(
+        listed(),
+        [
+            "",
+            "Freitag/",
+            "Freitag/Kamera 1/",
+            "Freitag/Kamera 1/tief/"
+        ]
+    );
+    assert_eq!(all_pages(&app, &admin, "").await.len(), 5);
+    assert_eq!(
+        app.photos.newest().unwrap().modified.minute(),
+        4,
+        "the deeper, newer photos are not for the board"
+    );
+
+    // A folder that fails keeps its photos.
+    cloud
+        .lock()
+        .unwrap()
+        .files
+        .insert("Samstag/f.jpg".into(), 6);
+    cloud.lock().unwrap().broken = Some("Samstag/".into());
+    app.sync_photos().await.unwrap();
+    assert_eq!(
+        folders_of(&app, &admin, "folder=Samstag").await,
+        ["Samstag"]
     );
 }
 
@@ -565,7 +917,7 @@ async fn a_thumbnail_is_a_small_copy() {
     let admin = app.create_admin().await;
     app.sync_photos().await.unwrap();
 
-    let url = app.get("/api/query/list_photos", Some(&admin)).await.body[0]["url"]
+    let url = app.get("/api/query/list_photos", Some(&admin)).await.body["photos"][0]["url"]
         .as_str()
         .unwrap()
         .to_owned();
