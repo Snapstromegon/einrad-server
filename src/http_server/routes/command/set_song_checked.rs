@@ -19,9 +19,7 @@ pub struct SongCheckedBody {
     checked: bool,
 }
 
-/// EditClubAct a new user.
-///
-/// This endpoint is used to create a new user.
+/// Mark an act's song as checked, or not.
 #[utoipa::path(
     post,
     tags=["command", "club"],

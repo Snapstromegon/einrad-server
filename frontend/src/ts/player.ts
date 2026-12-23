@@ -23,12 +23,24 @@ export const playerSocketUrl = (
   location: Pick<Location, "protocol" | "host">,
   mode: Mode,
   name?: string,
+  id?: string,
 ) => {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const trimmed = name?.trim();
-  const query = `mode=${mode}${trimmed ? `&name=${encodeURIComponent(trimmed)}` : ""}`;
+  const query = `mode=${mode}${trimmed ? `&name=${encodeURIComponent(trimmed)}` : ""}${id ? `&id=${id}` : ""}`;
   return `${protocol}//${location.host}/api/ws/player?${query}`;
 };
+
+/**
+ * A random UUID. Browsers leave out `crypto.randomUUID` on plain http, as in
+ * a venue's network; there it is 16 random bytes in hex.
+ */
+export const newPlayerId = (): string =>
+  "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : [...(crypto as Crypto).getRandomValues(new Uint8Array(16))]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
 
 /** The first reconnect waits this long, … */
 export const RECONNECT_MIN_MS = 1000;
@@ -339,7 +351,7 @@ export type ConnectionState = "connecting" | "open" | "closed";
 /** The part of `WebSocket` the client uses; replaced in the tests. */
 export interface SocketLike {
   onopen: ((event: unknown) => void) | null;
-  onclose: ((event: unknown) => void) | null;
+  onclose: ((event: { code?: number }) => void) | null;
   onerror: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   send(data: string): void;
@@ -358,11 +370,19 @@ export interface PlayerSocketOptions<In> {
 }
 
 /**
+ * The server closes a player's connection with this when the same player
+ * connects again; reconnecting would take it away from the newer one.
+ */
+export const REPLACED = 4000;
+
+/**
  * A JSON websocket that reconnects on its own: after 1 s, then twice as long
  * each time up to 10 s, starting over at 1 s once a connection worked.
  * `send` drops messages while disconnected and returns `false` then.
  */
 export class PlayerSocket<In, Out> {
+  /** Why it doesn't reconnect by itself, after a close with `REPLACED`. */
+  refused: string | null = null;
   state: ConnectionState = "closed";
   /** Failed attempts since the last open connection. */
   failures = 0;
@@ -382,6 +402,7 @@ export class PlayerSocket<In, Out> {
     }
     this.running = true;
     this.failures = 0;
+    this.refused = null;
     this.connect();
   }
 
@@ -455,11 +476,17 @@ export class PlayerSocket<In, Out> {
     };
     // `error` is always followed by `close`.
     socket.onerror = () => undefined;
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (this.socket !== socket) {
         return;
       }
       this.socket = undefined;
+      // Stays "running", so only `reconnect` tries again.
+      if (event.code === REPLACED) {
+        this.refused = "in einem anderen Tab geöffnet";
+        this.setState("closed");
+        return;
+      }
       this.scheduleRetry();
     };
   }
@@ -500,9 +527,14 @@ export class PlayerSocket<In, Out> {
   }
 }
 
-/** "verbunden", "verbinde …" or "getrennt – neuer Versuch in 4 s". */
+/**
+ * "verbunden", "verbinde …", "getrennt – neuer Versuch in 4 s", or why it
+ * doesn't connect.
+ */
 export const connectionLabel = (
-  socket: Pick<PlayerSocket<unknown, unknown>, "state" | "retryAt">,
+  socket: Pick<PlayerSocket<unknown, unknown>, "state" | "retryAt"> & {
+    refused?: string | null;
+  },
   now = Date.now(),
 ) => {
   switch (socket.state) {
@@ -511,6 +543,9 @@ export const connectionLabel = (
     case "connecting":
       return "verbinde …";
     case "closed":
+      if (socket.refused) {
+        return socket.refused;
+      }
       return socket.retryAt
         ? `getrennt – neuer Versuch in ${Math.max(0, Math.ceil((socket.retryAt - now) / 1000))} s`
         : "getrennt";

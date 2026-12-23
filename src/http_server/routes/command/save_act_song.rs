@@ -1,21 +1,28 @@
 use crate::ids::ActId;
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use axum::{
     Extension, Json,
+    body::Bytes,
     extract::{Multipart, Query},
     http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
-use tokio::fs::DirBuilder;
-use tracing::instrument;
+use tokio::{fs::File, io::AsyncWriteExt};
+use tracing::{error, instrument};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use crate::{
     groups::ensure_act_access,
     http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Auth},
     normalize,
-    reloadable_sqlite::ReloadableSqlite,
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
+    song_files,
     system_status::Capabilities,
 };
 
@@ -95,11 +102,12 @@ fn is_frame_header(header: &[u8]) -> bool {
 
 /// Upload an act's song.
 ///
-/// Replaces an earlier upload, which also resets `song_checked`: the new file
-/// hasn't been checked yet. Only clubs with a rider in the act, the club that
-/// created a group, and admins can upload; clubs only until the music
-/// deadline. Only mp3 files up to 50 MiB are accepted: the file needs an MPEG
-/// audio frame header (an ID3 tag before it is optional), otherwise, e.g. for
+/// Replaces an earlier upload, which also resets `song_checked` (the new file
+/// hasn't been checked yet) and the choice to play the original. A failed
+/// upload leaves the earlier one as it was. Only clubs with a rider in the
+/// act, the club that created a group, and admins can upload; clubs only until
+/// the music deadline. Only mp3 files up to 50 MiB are accepted: the file
+/// needs an MPEG audio frame header (an ID3 tag before it is optional), otherwise, e.g. for
 /// an empty file, the answer is a 400 with a message. A loudness-normalized
 /// copy is made in the background (see `normalize`).
 #[utoipa::path(
@@ -150,9 +158,6 @@ pub async fn save_act_song(
         return Err(HttpError::StatusCode(StatusCode::BAD_REQUEST));
     }
 
-    let save_file_name = format!("{}.mp3", query.act_id);
-
-    let path = crate::song_files::uploaded_dir(&http_options.data_path).join(&save_file_name);
     // A body over the request limit fails here, as 413.
     let data = entry
         .bytes()
@@ -167,27 +172,83 @@ pub async fn save_act_song(
                 .to_string(),
         ));
     }
-    DirBuilder::new()
-        .recursive(true)
-        .create(path.parent().unwrap())
-        .await
-        .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
-    // Unlike `File::write_all`, this only returns once the whole song is
-    // written: the normalization below reads it right away.
-    tokio::fs::write(&path, &data)
-        .await
-        .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
-    if !normalize::queue(
-        &reloadable_db,
-        &http_options.data_path,
+    // Spawned, so a client that gives up can't stop between the file and its row.
+    tokio::spawn(store_song(
+        reloadable_db,
+        http_options.data_path.clone(),
         query.act_id,
-        save_file_name,
-        Some(&file_name),
-    )
-    .await?
-    {
-        return Err(HttpError::NotFound);
-    }
+        file_name,
+        data,
+    ))
+    .await
+    .map_err(|e| {
+        error!("Storing a song panicked: {e}");
+        HttpError::InternalServerError
+    })??;
 
     Ok(Json(SaveActSongResponse {}))
+}
+
+/// Stores `data` as the act's new, unchecked song and queues its normalized
+/// copy. The file is written next to the stored one and only renamed over it
+/// right before the row is committed, so a failure up to then leaves the
+/// previous song as it was.
+async fn store_song(
+    db: ReloadableSqlite,
+    data_path: PathBuf,
+    act_id: ActId,
+    file_name: String,
+    data: Bytes,
+) -> Result<(), HttpError> {
+    let dir = song_files::uploaded_dir(&data_path);
+    let song_file = format!("{act_id}.mp3");
+    let partial = dir.join(format!("{song_file}.{}.part", Uuid::now_v7()));
+    let target = normalize::normalized_file_name(act_id);
+    let io_error = |e: std::io::Error| {
+        error!("Couldn't store the song of act {act_id}: {e}");
+        HttpError::InternalServerError
+    };
+    let stored = async {
+        tokio::fs::create_dir_all(&dir).await.map_err(io_error)?;
+        let mut file = File::create(&partial).await.map_err(io_error)?;
+        file.write_all(&data).await.map_err(io_error)?;
+        file.sync_all().await.map_err(io_error)?;
+
+        let pool = db.get().await.clone();
+        let mut transaction = begin_write(&pool).await?;
+        let previous =
+            sqlx::query_scalar!("SELECT song_file_normalized FROM acts WHERE id = ?", act_id)
+                .fetch_optional(&mut *transaction)
+                .await?
+                .ok_or(HttpError::NotFound)?;
+        sqlx::query!(
+            "UPDATE acts SET song_file = ?, song_file_name = ?, song_checked = FALSE, \
+             use_original_song = FALSE, song_file_normalized = ?, \
+             normalization_status = 'pending', song_duration_ms = NULL WHERE id = ?",
+            song_file,
+            file_name,
+            target,
+            act_id,
+        )
+        .execute(&mut *transaction)
+        .await?;
+        tokio::fs::rename(&partial, dir.join(&song_file))
+            .await
+            .map_err(io_error)?;
+        transaction.commit().await?;
+        Ok::<_, HttpError>(previous)
+    }
+    .await;
+    let previous = match stored {
+        Ok(previous) => previous,
+        Err(e) => {
+            normalize::remove_file(&partial).await;
+            return Err(e);
+        }
+    };
+    if let Some(previous) = previous {
+        normalize::remove_file(&song_files::normalized_dir(&data_path).join(previous)).await;
+    }
+    normalize::start_job(db, data_path, act_id, song_file, target, None);
+    Ok(())
 }

@@ -20,9 +20,7 @@ pub struct CreateClubBody {
     name: String,
 }
 
-/// CreateClub a new user.
-///
-/// This endpoint is used to create a new user.
+/// Create a club. The caller becomes its owner and moves into it.
 #[utoipa::path(
     post,
     tags=["command", "club"],
