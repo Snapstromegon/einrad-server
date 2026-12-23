@@ -14,7 +14,7 @@ use crate::{
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
-    normalize,
+    kuerfotos, normalize,
     photos::Photos,
     player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
@@ -88,6 +88,7 @@ pub async fn build(
     // background, so an unreachable server never delays the start (#291).
     ImageFetcher::shared().refresh_in_background(db.clone(), None);
     photos.start(db.clone());
+    kuerfotos::start_cleaner(db.clone(), settings.data_path.clone());
     let video_downloads = VideoDownloads::new(DownloadSettings::default());
     video_downloads.start(db.clone(), settings.data_path.clone());
 

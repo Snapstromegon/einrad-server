@@ -462,27 +462,48 @@ impl Fetcher {
             HeaderValue::from_static("1"),
         )]);
         tokio::time::timeout(LIST_TIMEOUT, async {
-            let mut response = self.follow(method, plan, headers).await?;
+            let response = self.follow(method, plan, headers).await?;
             match response.status() {
                 StatusCode::MULTI_STATUS => {}
                 StatusCode::UNAUTHORIZED => return Err(FetchError::Unauthorized),
                 status => return Err(FetchError::Status(status.as_u16())),
             }
-            let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
+            // Too long a listing is no video that is too large.
+            let body = read_limited(response, LIST_MAX_BYTES)
                 .await
-                .map_err(|e| FetchError::from(e.without_url()))?
-            {
-                body.extend_from_slice(&chunk);
-                if body.len() > LIST_MAX_BYTES {
-                    return Err(FetchError::Failed);
-                }
-            }
+                .map_err(|e| match e {
+                    FetchError::TooLarge => FetchError::Failed,
+                    e => e,
+                })?;
             let responses = String::from_utf8_lossy(&body)
                 .matches("<d:response>")
                 .count();
             Ok(responses.saturating_sub(1))
+        })
+        .await
+        .unwrap_or(Err(FetchError::Timeout))
+    }
+
+    /// The bytes of a public link, without any credentials, at most
+    /// `max_bytes`: for Kürfotos.
+    pub async fn fetch_bytes(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, FetchError> {
+        let plan = DownloadPlan {
+            url: url.to_owned(),
+            credentials: None,
+            club_password: false,
+            public_share: false,
+        };
+        tokio::time::timeout(timeout, async {
+            let response = self.follow(Method::GET, &plan, HeaderMap::new()).await?;
+            match response.status() {
+                StatusCode::OK => read_limited(response, max_bytes).await,
+                status => Err(FetchError::Status(status.as_u16())),
+            }
         })
         .await
         .unwrap_or(Err(FetchError::Timeout))
@@ -590,11 +611,34 @@ impl Fetcher {
                 .map_err(|_| FetchError::Failed)?;
         }
         file.flush().await.map_err(|_| FetchError::Failed)?;
-        Ok(Fetched {
-            size,
-            content_type,
-        })
+        Ok(Fetched { size, content_type })
     }
+}
+
+/// The body of `response`, which is refused as soon as it is longer than
+/// `max_bytes`.
+pub async fn read_limited(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, FetchError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(FetchError::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| FetchError::from(e.without_url()))?
+    {
+        if body.len() + chunk.len() > max_bytes {
+            return Err(FetchError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// What the worker takes from the deployment. Whether downloads happen at all
@@ -953,6 +997,13 @@ mod tests {
         let allow = |ip: &str| !is_blocked_ip(ip.parse().unwrap(), IpPolicy::AllowLoopback);
         assert!(allow("127.0.0.1") && allow("::1"));
         assert!(!allow("10.0.0.1") && !allow("169.254.169.254") && !allow("fe80::1"));
+    }
+
+    #[tokio::test]
+    async fn a_name_that_resolves_inside_gets_no_address() {
+        let resolve = |policy| GuardedResolver(policy).resolve("localhost".parse().unwrap());
+        assert!(resolve(IpPolicy::Strict).await.is_err());
+        assert!(resolve(IpPolicy::AllowLoopback).await.is_ok());
     }
 
     #[test]
