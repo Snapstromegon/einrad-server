@@ -48,7 +48,7 @@ pub async fn clear_act_song(
         r#"
         UPDATE acts
         SET song_file = NULL, song_file_name = NULL, song_file_normalized = NULL,
-            normalization_status = NULL, song_duration_ms = NULL, song_checked = FALSE
+            normalization_status = NULL, normalization_started_at = NULL, song_duration_ms = NULL, song_checked = FALSE
         WHERE id = ?
         "#,
     )

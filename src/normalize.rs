@@ -13,6 +13,7 @@ use std::{
 
 use crate::{ids::ActId, song_files};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use tokio::{process::Command, sync::Semaphore};
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -98,7 +99,8 @@ pub async fn queue(
     let updated = sqlx::query(
         "UPDATE acts SET song_file = ?1, song_file_name = COALESCE(?2, song_file_name), \
          song_checked = song_checked AND ?2 IS NULL, \
-         song_file_normalized = ?3, normalization_status = 'pending', song_duration_ms = NULL \
+         song_file_normalized = ?3, normalization_status = 'pending', \
+         normalization_started_at = NULL, song_duration_ms = NULL \
          WHERE id = ?4 AND (?2 IS NOT NULL OR song_file = ?1)",
     )
     .bind(&source)
@@ -122,6 +124,20 @@ pub async fn queue(
 fn spawn(db: ReloadableSqlite, data_path: PathBuf, act_id: ActId, source: String, target: String) {
     tokio::spawn(async move {
         let _permit = JOBS.acquire().await.expect("semaphore is never closed");
+        let now = OffsetDateTime::now_utc();
+        let pool = db.get().await.clone();
+        if let Err(e) = sqlx::query!(
+            "UPDATE acts SET normalization_started_at = ? WHERE id = ? AND song_file_normalized = ?",
+            now,
+            act_id,
+            target,
+        )
+        .execute(&pool)
+        .await
+        {
+            error!("Couldn't save that the song of act {act_id} is being normalized: {e}");
+        }
+        drop(pool);
         let normalized_dir = song_files::normalized_dir(&data_path);
         let target_path = normalized_dir.join(&target);
         let started = std::time::Instant::now();
@@ -147,7 +163,8 @@ fn spawn(db: ReloadableSqlite, data_path: PathBuf, act_id: ActId, source: String
         let pool = db.get().await.clone();
         let updated = sqlx::query!(
             r#"
-            UPDATE acts SET normalization_status = ?, song_duration_ms = ?
+            UPDATE acts SET normalization_status = ?, normalization_started_at = NULL,
+                song_duration_ms = ?
             WHERE id = ? AND song_file_normalized = ?
             "#,
             status,

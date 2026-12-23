@@ -13,7 +13,7 @@ type WorkQueue = schemas.WorkQueue;
 const QUEUES: Record<schemas.WorkQueueKind, { label: string; hint: string }> = {
   song_normalization: {
     label: "Musik normalisieren",
-    hint: "Ein Lied nach dem anderen, von oben nach unten. Das oberste läuft meist schon.",
+    hint: "Ein Lied nach dem anderen, von oben nach unten.",
   },
   video_downloads: {
     label: "Videos herunterladen",

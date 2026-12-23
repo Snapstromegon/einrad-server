@@ -30,7 +30,8 @@ pub struct WorkQueue {
     kind: WorkQueueKind,
     /// Switched off by a setting: its jobs wait until it is on again.
     paused: bool,
-    /// What isn't done yet, in the order it is worked off.
+    /// What isn't done yet: what is running, then the rest in the order it
+    /// is worked off.
     jobs: Vec<QueuedJob>,
 }
 
@@ -45,7 +46,7 @@ pub struct QueuedJob {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
     queued_at: Option<OffsetDateTime>,
-    /// Being worked on now, if the queue records that.
+    /// Being worked on now.
     running: bool,
 }
 
@@ -75,6 +76,7 @@ pub async fn list_work_queues(
         SELECT
             id as "id!: ActId",
             name as title,
+            normalization_started_at IS NOT NULL as "running!: bool",
             COALESCE(group_name, (
                 SELECT group_concat(rider.firstname || ' ' || rider.lastname, ' & ')
                 FROM act_participants JOIN rider ON rider.id = act_participants.rider_id
@@ -82,7 +84,8 @@ pub async fn list_work_queues(
             ), '') as "subject!: String"
         FROM acts
         WHERE normalization_status = 'pending' AND song_file IS NOT NULL
-        ORDER BY substr(song_file_normalized, instr(song_file_normalized, '.'))
+        ORDER BY normalization_started_at IS NULL,
+            substr(song_file_normalized, instr(song_file_normalized, '.'))
         "#
     )
     .fetch_all(&db)
@@ -93,7 +96,7 @@ pub async fn list_work_queues(
         subject: row.subject,
         title: row.title,
         queued_at: None,
-        running: false,
+        running: row.running,
     })
     .collect();
     let downloads_on = sqlx::query_scalar!(
@@ -141,10 +144,11 @@ pub async fn list_work_queues(
                 SELECT group_concat(value, ', ') FROM json_each(addresses)
             ), '') as "subject!: String",
             club_mail_messages.subject as title,
+            sending_started_at IS NOT NULL as "running!: bool",
             club_mails.sent_at as "queued_at!: OffsetDateTime"
         FROM club_mail_messages JOIN club_mails ON club_mails.id = club_mail_messages.mail_id
         WHERE status = 'pending'
-        ORDER BY club_mail_messages.id
+        ORDER BY sending_started_at IS NULL, club_mail_messages.id
         "#
     )
     .fetch_all(&db)
@@ -155,7 +159,7 @@ pub async fn list_work_queues(
         subject: row.subject,
         title: row.title,
         queued_at: Some(row.queued_at),
-        running: false,
+        running: row.running,
     })
     .collect();
     Ok(Json(vec![

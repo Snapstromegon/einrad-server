@@ -4,7 +4,9 @@ mod common;
 
 use axum::http::StatusCode;
 use common::TestApp;
+use einrad_server::{club_mails, normalize, reloadable_sqlite::ReloadableSqlite};
 use serde_json::{Value, json};
+use std::time::Duration;
 use uuid::Uuid;
 
 const URI: &str = "/api/query/list_work_queues";
@@ -114,6 +116,21 @@ async fn the_queues_list_only_open_work_in_its_order() {
         .await
         .unwrap();
     }
+    // What is running comes first, whenever it was queued.
+    sqlx::query(
+        "UPDATE acts SET normalization_started_at = '2026-12-01 12:00:00+00:00' WHERE id = ?",
+    )
+    .bind(acts[0])
+    .execute(&app.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE club_mail_messages SET sending_started_at = '2026-12-01 12:00:00+00:00'
+        WHERE club_name IS NULL",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
     let set = async |on: bool| {
         sqlx::query("UPDATE system_settings SET video_downloads = ?")
             .bind(on)
@@ -145,7 +162,7 @@ async fn the_queues_list_only_open_work_in_its_order() {
             json!([
                 "song_normalization",
                 false,
-                [[berta, "Kür", false], [anna, "Kür", false]]
+                [[anna, "Kür", true], [berta, "Kür", false]]
             ]),
             json!([
                 "video_downloads",
@@ -156,8 +173,8 @@ async fn the_queues_list_only_open_work_in_its_order() {
                 "club_mails",
                 false,
                 [
-                    ["RSC Köln", "Infos", false],
-                    ["max@example.org", "Infos", false]
+                    ["max@example.org", "Infos", true],
+                    ["RSC Köln", "Infos", false]
                 ]
             ]),
         ]
@@ -167,4 +184,84 @@ async fn the_queues_list_only_open_work_in_its_order() {
 
     set(false).await;
     assert_eq!(queues(&app, &admin).await[1][1], true, "downloads are off");
+}
+
+/// Logs every time the mark is set: the work itself is too quick to watch.
+async fn log_starts(app: &TestApp, trigger: &'static str) {
+    sqlx::raw_sql("CREATE TABLE starts (id)")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(trigger).execute(&app.db).await.unwrap();
+}
+
+async fn count(app: &TestApp, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
+}
+
+const STARTS: &str = "SELECT COUNT(*) FROM starts";
+
+#[tokio::test]
+async fn a_song_is_running_only_while_it_is_normalized() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let (club, club_id) = app.create_club_owner("Erika", "RV Bonn").await;
+    let act = app.add_single_act(&club, club_id, "Anna").await;
+    log_starts(
+        &app,
+        "CREATE TRIGGER log_starts AFTER UPDATE OF normalization_started_at ON acts
+        WHEN NEW.normalization_started_at IS NOT NULL
+        BEGIN INSERT INTO starts VALUES (NEW.id); END",
+    )
+    .await;
+    let db = ReloadableSqlite::new(app.db.clone(), String::new());
+    normalize::queue(&db, app.data_path(), act, "a.mp3".into(), Some("a.mp3"))
+        .await
+        .unwrap();
+    let pending = "SELECT COUNT(*) FROM acts WHERE normalization_status = 'pending'";
+    let mut tries = 0;
+    while count(&app, pending).await > 0 {
+        tries += 1;
+        assert!(tries < 200, "the song is never done");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(count(&app, STARTS).await, 1);
+    let running = "SELECT COUNT(*) FROM acts WHERE normalization_started_at IS NOT NULL";
+    assert_eq!(count(&app, running).await, 0);
+}
+
+#[tokio::test]
+async fn a_mail_is_running_only_while_it_is_sent() {
+    // The mail server can't be reached: every mail fails.
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    log_starts(
+        &app,
+        "CREATE TRIGGER log_starts AFTER UPDATE OF sending_started_at ON club_mail_messages
+        WHEN NEW.sending_started_at IS NOT NULL
+        BEGIN INSERT INTO starts VALUES (NEW.id); END",
+    )
+    .await;
+    let mail = json!({
+        "subject": "Infos",
+        "body": "Hallo",
+        "extra_recipients": [{ "email": "max@example.org" }, { "email": "erika@example.org" }],
+    });
+    let sent = app
+        .post("/api/command/send_club_mail", mail, Some(&admin))
+        .await;
+    assert_eq!(sent.status, StatusCode::OK, "{:?}", sent.body);
+    assert_eq!(count(&app, STARTS).await, 2);
+    let running = "SELECT COUNT(*) FROM club_mail_messages WHERE sending_started_at IS NOT NULL";
+    assert_eq!(count(&app, running).await, 0);
+
+    // A stop while sending leaves the mark; the next start clears it.
+    sqlx::query(
+        "UPDATE club_mail_messages SET status = 'pending', error = NULL,
+            sending_started_at = '2026-12-01 12:00:00+00:00'",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    club_mails::clear_interrupted(&app.db).await.unwrap();
+    assert_eq!(count(&app, running).await, 0);
 }
