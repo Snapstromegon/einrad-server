@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "56a5ffec6379ae8d85f48651ad76b8b7eab97896a52e3f75c5ef6fd43daf4bf5",
+      "hash": "24e6512fc156ccf9253a9d1b0d1f3664187df4c32e6125ae69b16f269cee2b84",
       "sources": [
         "../openapi.json"
       ]
@@ -606,8 +606,8 @@
       "output": "08652f71ccbfcf025af3e5f2ae2f4704b5cbe1c3d56b432676eca472f28afc22"
     },
     "src/ts/gen/clients/saveActSong.ts": {
-      "source": "f73a287987c76904eb65aab60966bc7fa4386ada4256469c9dd0c2754ceda294",
-      "output": "f5b26892d490b17debe75b1bf9927e73ce068684dc90f2e5e9dc1d673438a77a"
+      "source": "528e0292e2d219c3b932e46f2db1fa8b92a7a66798c38627c6e5fac64563fee1",
+      "output": "83388ae68fa30fa125e44b5e71b2eed83347169c9eec03af6e7580d819d9b53c"
     },
     "src/ts/gen/clients/saveFederationRepresentative.ts": {
       "source": "6258b2ee1b225a4c5f9092094ddb7977512ab280fb1e3b0400fab4d856f37b29",
