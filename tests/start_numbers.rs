@@ -323,8 +323,5 @@ async fn the_migration_numbers_a_published_start_list_in_planned_order() {
     assert_eq!(migrate_again().await, [None; 4]);
 
     common::set_startlist_published(&s.app.db, true).await;
-    assert_eq!(
-        migrate_again().await,
-        [Some(1), Some(2), Some(3), Some(4)]
-    );
+    assert_eq!(migrate_again().await, [Some(1), Some(2), Some(3), Some(4)]);
 }

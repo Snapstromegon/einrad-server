@@ -590,10 +590,7 @@ impl Fetcher {
                 .map_err(|_| FetchError::Failed)?;
         }
         file.flush().await.map_err(|_| FetchError::Failed)?;
-        Ok(Fetched {
-            size,
-            content_type,
-        })
+        Ok(Fetched { size, content_type })
     }
 }
 
