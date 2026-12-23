@@ -98,7 +98,7 @@ fn is_frame_header(header: &[u8]) -> bool {
 /// Replaces an earlier upload, which also resets `song_checked`: the new file
 /// hasn't been checked yet. Only clubs with a rider in the act, the club that
 /// created a group, and admins can upload; clubs only until the music
-/// deadline. Only mp3 files up to 10 MiB are accepted: the file needs an MPEG
+/// deadline. Only mp3 files up to 50 MiB are accepted: the file needs an MPEG
 /// audio frame header (an ID3 tag before it is optional), otherwise, e.g. for
 /// an empty file, the answer is a 400 with a message. A loudness-normalized
 /// copy is made in the background (see `normalize`).
