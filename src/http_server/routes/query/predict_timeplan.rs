@@ -12,7 +12,7 @@ use crate::{
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    timeplan::{self, Audience, EntryKind, Slot, Start},
+    timeplan::{self, Audience, EntryKind, HallVideo, Slot, Start},
 };
 
 /// Who judges an act: each heat has one jury, a final's finalists share the
@@ -121,8 +121,7 @@ pub struct TimeplanAct {
     #[serde(with = "time::serde::iso8601::option")]
     pub music_started_at: Option<time::OffsetDateTime>,
     pub act_format: ActFormat,
-    /// Whether the server has a downloaded copy of its video.
-    pub has_video: bool,
+    pub hall_video: HallVideo,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: time::OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
@@ -212,8 +211,7 @@ pub struct TimeplanFinalistAct {
     pub min_age: Option<f64>,
     pub under_age: Option<f64>,
     pub act_format: ActFormat,
-    /// Whether the server has a downloaded copy of its video.
-    pub has_video: bool,
+    pub hall_video: HallVideo,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -568,7 +566,7 @@ pub fn predict_from(
                                 ended_at: act.ended_at,
                                 music_started_at: act.music_started_at,
                                 act_format: act.act_format,
-                                has_video: act.has_video,
+                                hall_video: act.hall_video,
                                 predicted_start,
                                 predicted_end: act
                                     .ended_at
@@ -648,7 +646,7 @@ pub fn predict_from(
                                         .get(&act.category_id)
                                         .and_then(|c| c.under_age),
                                     act_format: act.act_format,
-                                    has_video: act.has_video,
+                                    hall_video: act.hall_video,
                                 }),
                                 act_duration_seconds: act_duration.whole_seconds(),
                                 judge_duration_seconds: judge_duration.whole_seconds(),
@@ -769,7 +767,7 @@ mod tests {
             ended_at: None,
             music_started_at: None,
             act_format: ActFormat::Live,
-            has_video: false,
+            hall_video: HallVideo::Missing,
             stored: true,
         })
     }

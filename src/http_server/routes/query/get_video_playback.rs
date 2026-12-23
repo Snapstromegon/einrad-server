@@ -4,6 +4,7 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
+    competition::Features,
     http_server::{ClientError, HttpError, extractor::display::InfoBoardViewer},
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
@@ -20,7 +21,7 @@ pub struct VideoPlayback {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct GetVideoPlaybackResponse {
-    /// `null` while no video plays.
+    /// `null` while no video plays, or if the competition plays none.
     playback: Option<VideoPlayback>,
 }
 
@@ -41,6 +42,9 @@ pub async fn get_video_playback(
     _: InfoBoardViewer,
 ) -> Result<Json<GetVideoPlaybackResponse>, HttpError> {
     let db = db.get().await.clone();
+    if !Features::current(&db).await?.hall_video {
+        return Ok(Json(GetVideoPlaybackResponse { playback: None }));
+    }
     let playback = sqlx::query!(
         r#"
         SELECT

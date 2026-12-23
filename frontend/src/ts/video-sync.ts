@@ -22,7 +22,7 @@ export const nextVideoAct = <
   T extends {
     id: string;
     act_format: string;
-    has_video: boolean;
+    hall_video: string;
     status: string;
   },
 >(
@@ -33,6 +33,6 @@ export const nextVideoAct = <
     (act) =>
       act.id !== playing &&
       act.act_format === "video" &&
-      act.has_video &&
+      act.hall_video === "ready" &&
       act.status !== "Ended",
   );

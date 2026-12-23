@@ -1493,7 +1493,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         ${button("live", "Live")} ${button("video", "Video")}
       </div>
       ${
-        start.act_format === "video" && !start.has_video
+        start.act_format === "video" && start.hall_video === "missing"
           ? html`<div class="warn-banner" role="alert">
               <span>Kein Video auf dem Server</span>
               <button
@@ -1511,7 +1511,12 @@ export default class CupViewAdminMusicControl extends LitElement {
   }
 
   private renderVideo(live: Live, start: TimeplanAct) {
-    if (!start.has_video) {
+    if (start.hall_video === "off") {
+      return html`<p class="muted">
+        Videos in der Halle sind für diesen Wettkampf ausgeschaltet.
+      </p>`;
+    }
+    if (start.hall_video === "missing") {
       return nothing;
     }
     // Every run of the act (e.g. a rerun) gets a fresh player, at the video's

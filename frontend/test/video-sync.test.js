@@ -23,7 +23,7 @@ describe("hall video sync", () => {
     const act = (id, changes) => ({
       id,
       act_format: "video",
-      has_video: true,
+      hall_video: "ready",
       status: "Planned",
       ...changes,
     });
@@ -31,7 +31,8 @@ describe("hall video sync", () => {
       act("ended", { status: "Ended" }),
       act("playing", { status: "Started" }),
       act("live", { act_format: "live" }),
-      act("no-copy", { has_video: false }),
+      act("no-copy", { hall_video: "missing" }),
+      act("off", { hall_video: "off" }),
       act("next"),
     ];
     assert.equal(nextVideoAct(acts, "playing").id, "next");
@@ -43,7 +44,7 @@ describe("hall video sync", () => {
     const run = (status) => ({
       id: "a",
       act_format: "video",
-      has_video: true,
+      hall_video: "ready",
       status,
     });
     assert.equal(

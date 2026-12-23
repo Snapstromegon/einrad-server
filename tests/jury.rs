@@ -85,7 +85,7 @@ async fn the_competitions_feature_applies_on_the_next_request() {
     assert_eq!(system_status(&app, None).await["jury_registration"], true);
     assert_eq!(
         system_status(&app, None).await["competition"]["features"],
-        json!({ "jury_registration": true, "moderation_input": Null })
+        json!({ "jury_registration": true, "moderation_input": Null, "hall_video": Null })
     );
     assert_eq!(
         app.get(categories, Some(&admin)).await.status,
