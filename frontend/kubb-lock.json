@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "inputs": {
     "src/ts/gen": {
-      "hash": "24e6512fc156ccf9253a9d1b0d1f3664187df4c32e6125ae69b16f269cee2b84",
+      "hash": "ade039836180f2e62edeb6dc5557a287cf87f5440f4640b31739cc74bdea3fb8",
       "sources": [
         "../openapi.json"
       ]
@@ -90,8 +90,8 @@
       "output": "e24925172afceba316c1290a22709702651488407507909c4d78af9fd9f9c024"
     },
     "src/ts/gen/clients/clearActSong.ts": {
-      "source": "dde1b0084d779a44c422a79a07ca223ccfb1c9ca7cef0888ddc25cd6e3211bba",
-      "output": "dac78a6d5d3240160defc8233851f98ea43aa1b754ef7f3849f7e8ac295a70a6"
+      "source": "654f8663d8841ba68dc773abd80c89b9aa7b73823b70c4b90789848df546c8a5",
+      "output": "07e59c643eeae4fd9fc09d4c3a1523f1a196dfda222ee9cc1ca11a6a5e17d222"
     },
     "src/ts/gen/clients/combineBlocks.ts": {
       "source": "5c9f00159d1e4fe3748149950b3e7b371603e87ebd34dd0c6080f0757b7d6996",
@@ -574,20 +574,20 @@
       "output": "6c670a03f03dd71f571ccf859cb312233a528beb6c48530be24802d023da8672"
     },
     "src/ts/gen/clients/requestPasswordReset.ts": {
-      "source": "d0a2511de37a3f25c8674155377a3609aea99f9da6127f61b7e8f776c056357f",
-      "output": "647cfa6de2cc231ee0c22a117cb97d8c3d9e037477b49e092dcd046f97cd8e38"
+      "source": "806ed544f339d7b82b1f62a318a83c2901ec4fdebadd7e48a93a0c90b54aa747",
+      "output": "0a0fda3de9dcc0560deb37a1efae943157e5e8b9983201ec07838dbd6c3ea3f6"
     },
     "src/ts/gen/clients/resendMailValidation.ts": {
-      "source": "b8b8093d38cb5cc8cbfc7cb3c3d649b09464356c783ff336179e148eba7cc7f8",
-      "output": "b1a1c93a3a972c87948cc398c08da2ec2db0ecd77577e6ae73071b262da02277"
+      "source": "6d2f5de9c51d5f0179bb28729b95c32f65126d3d287e66d011f26348338f0f58",
+      "output": "6251198ac8880fe486b7c46d2b184fe90038277f5a696df276e9b432c80f43aa"
     },
     "src/ts/gen/clients/resetBlockOrder.ts": {
       "source": "52e672162665e3d37710cfa557958a7d43f361c63ecaaab565c6c6ce20cd0cc0",
       "output": "591f496bfa91c8b70f6f195ef18effd44400fccd681588db18a63d1ba54ee630"
     },
     "src/ts/gen/clients/resetPassword.ts": {
-      "source": "f18d6fdea48b8f184a1f81635bee43154ce7aee377b70f1041e8c8def797b229",
-      "output": "330a2f34b3fde91ab4d5adffefcec843c8fdb1cd7a4fb24a9f41e22b65ad915c"
+      "source": "be46c1f73d9adf0f416da1c4addb9a3845d34b1b8a14dfaa920da81cce63e1ac",
+      "output": "1e651b247d2177fcd6a6ce4246e520f0b096f038c9f5b93d8fd469e08955d2ec"
     },
     "src/ts/gen/clients/resolveUnmappedRegistration.ts": {
       "source": "ebd385ed2bdf058f1420feb017353246a8c9b4071db605df5e6496057213cac8",
@@ -606,8 +606,8 @@
       "output": "08652f71ccbfcf025af3e5f2ae2f4704b5cbe1c3d56b432676eca472f28afc22"
     },
     "src/ts/gen/clients/saveActSong.ts": {
-      "source": "528e0292e2d219c3b932e46f2db1fa8b92a7a66798c38627c6e5fac64563fee1",
-      "output": "83388ae68fa30fa125e44b5e71b2eed83347169c9eec03af6e7580d819d9b53c"
+      "source": "e87d12323de4784edb7cad1dfbef48e87cf064bf2f6e11d7596ba61bf5e3f27a",
+      "output": "1519c757039387084919d6041a15b98cf8c83b629d04e1821c14508d8a9e5d9f"
     },
     "src/ts/gen/clients/saveFederationRepresentative.ts": {
       "source": "6258b2ee1b225a4c5f9092094ddb7977512ab280fb1e3b0400fab4d856f37b29",
@@ -798,20 +798,20 @@
       "output": "dbb2a85392550f6b95395a55a45570eb97d87cf3c844450940f8f9c99d4e5966"
     },
     "src/ts/gen/clients/verifyEmail.ts": {
-      "source": "04f6115ecb694112ddb07d52fd4f74dc20358b734e63b25888a4fd662822ec19",
-      "output": "b39f21cd2d27d784abb3eada523bf1eda0d1f1cafbec52f6aa2860d58e39e0a3"
+      "source": "3a7ed5d66e204649cc0f8c577b0f398defc9e71b064ac5769766448bafa2679c",
+      "output": "171fe90e61940927bd7626c31ce9d11ea52b2efed4e82098a3aa8ac67eca93d9"
     },
     "src/ts/gen/clients/whoami.ts": {
       "source": "e8829b673166a59c5231271ef942ffa538734bcf9cc215cc7b110791b395b2e1",
       "output": "50bb90b667d2f31787701122505f21168bb24b25dd760f2cca97ad672456c84f"
     },
     "src/ts/gen/index.ts": {
-      "source": "5f88011eb3b4d29d8fc5dbcc57a49ec7b123dba1608e08970ac7b62a7ed15423",
-      "output": "aa1d0a620a56c5f81cc5b854784ed5c26e4f27e55088f91b3ad517c93442a7e7"
+      "source": "d02f809927352e142bc1c6f013b79d31321365c28951066167f95eca94deca3f",
+      "output": "d6bcc4d4a9408669aac53cedd50554bfa881948a9175206877f0a446e1065ba5"
     },
     "src/ts/gen/types.ts": {
-      "source": "d4e9e27b1bfade5f8f94996d37bea38362c1d6f8051f8353a61f0eeca260297b",
-      "output": "98d1abf7c548330ba23eb5e4125154cfc8197741949196739fb3314f8396259f"
+      "source": "c63f7ceb8a03cd35b129c77cabcf4e99ab1968c4d9bdb35258a378975c6d2a4f",
+      "output": "cf32760e09ec15360f9a8a10dc8459d206e0961300036395921cfd03905d7b8b"
     }
   }
 }
