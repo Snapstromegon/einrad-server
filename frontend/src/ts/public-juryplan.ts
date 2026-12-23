@@ -1,3 +1,5 @@
+import { seatOffset } from "./jury";
+
 export const juryPlanUnavailableText = "Juryplan noch nicht veröffentlicht.";
 
 export interface PublicJuryPlanAssignment {
@@ -48,6 +50,14 @@ export interface PublicJuryPlanSession {
   reserve_technical?: number;
   reserve_performance?: number;
   reserve_dismounts?: number;
+  /** The double jury the session is in (ADR 0027). */
+  double_jury?: {
+    id: string;
+    position: number;
+    offset_technical: number;
+    offset_performance: number;
+    offset_dismounts: number;
+  } | null;
 }
 
 export interface PublicJuryPlanTask {
@@ -63,6 +73,8 @@ export interface PublicJuryPlanSection {
   day: string | null;
   blockTitle: string | null;
   startsAt: string | null;
+  /** In a double jury: the names of the other sessions, in seat order. */
+  doubleJury?: string[];
   tasks: PublicJuryPlanTask[];
 }
 
@@ -154,10 +166,20 @@ export const publicJuryPlanSections = (
         (candidate) =>
           candidate.unit_id === unitId && candidate.session_id === sessionId,
       );
+      const link = session?.double_jury;
+      const doubleJury = link
+        ? sessions
+            .filter(
+              (other) => other !== session && other.double_jury?.id === link.id,
+            )
+            .sort((a, b) => a.double_jury!.position - b.double_jury!.position)
+            .map((other) => other.session_label || other.unit_name)
+        : undefined;
       return {
         key: section.key,
         name: section.name,
         sessionLabel: section.sessionLabel,
+        ...(doubleJury ? { doubleJury } : {}),
         day: section.day,
         blockTitle: section.blockTitle,
         startsAt: section.startsAt,
@@ -173,11 +195,12 @@ export const publicJuryPlanSections = (
           const length = Math.max(needed, highest);
           const letter =
             key === "technical" ? "T" : key === "performance" ? "P" : "A";
+          const offset = session ? seatOffset(session, key) : 0;
           const regular = Array.from({ length }, (_, i) => {
             const seat = i + 1;
             return (
               occupied.get(seat) ?? {
-                label: `${letter}${seat}`,
+                label: `${letter}${seat + offset}`,
                 judgeName: null,
                 seat,
               }
@@ -245,6 +268,7 @@ export interface PublicJuryPlanMatrixBlock {
   sessionLabel: string;
   blockTitle: string | null;
   startsAt: string | null;
+  doubleJury?: string[];
   tasks: PublicJuryPlanMatrixTask[];
 }
 
@@ -292,6 +316,7 @@ export const publicJuryPlanMatrix = (
         key: section.key,
         name: section.name,
         sessionLabel: section.sessionLabel,
+        ...(section.doubleJury ? { doubleJury: section.doubleJury } : {}),
         blockTitle: section.blockTitle,
         startsAt: section.startsAt,
         tasks: section.tasks.map((task) => {
@@ -326,6 +351,7 @@ interface AdminUnit {
     reserve_performance: number;
     reserve_dismounts: number;
     categories: { name: string }[];
+    double_jury?: PublicJuryPlanSession["double_jury"];
   }[];
 }
 interface AdminJudge {
@@ -338,12 +364,14 @@ interface AdminJudge {
 /**
  * The sections of the admin view's Juryplan (units, judges, plan), shaped like
  * the public plan so the print matrix is shared. Absent judges leave their seat
- * free, as in the public plan. Assignments of units not in `units` are left out.
+ * free, as in the public plan. Only the units in `shown` get a section; a double
+ * jury's partners are named from all `units`.
  */
 export const adminJuryPlanSections = (
   units: AdminUnit[],
   judges: AdminJudge[],
   plan: { assignments: (PublicJuryPlanAssignment & { absent?: boolean })[] },
+  shown: AdminUnit[] = units,
 ): PublicJuryPlanSection[] => {
   const byId = new Map(judges.map((judge) => [judge.id, judge]));
   const sessions = units.flatMap((unit) =>
@@ -362,9 +390,10 @@ export const adminJuryPlanSections = (
       reserve_technical: session.reserve_technical,
       reserve_performance: session.reserve_performance,
       reserve_dismounts: session.reserve_dismounts,
+      double_jury: session.double_jury,
     })),
   );
-  const unitIds = new Set(units.map((unit) => unit.id));
+  const unitIds = new Set(shown.map((unit) => unit.id));
   const entries = plan.assignments
     .filter(
       (assignment) => !assignment.absent && unitIds.has(assignment.unit_id),
@@ -377,5 +406,7 @@ export const adminJuryPlanSections = (
         assignment,
       };
     });
-  return publicJuryPlanSections(entries, sessions);
+  return publicJuryPlanSections(entries, sessions).filter((section) =>
+    unitIds.has(section.key.split(":")[0]),
+  );
 };

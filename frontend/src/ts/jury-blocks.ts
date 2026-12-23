@@ -20,6 +20,11 @@ export interface PlanBlock {
   finalIds: string[];
   /** Ids of the `Act` slots of the block. */
   actIds: string[];
+  /**
+   * The acts and finalist slots in start order, each by the category whose
+   * Vorlauf it is, or by the final it starts in.
+   */
+  starts: { id: string; final: boolean }[];
   start: string;
 }
 
@@ -42,6 +47,7 @@ export const planBlocks = (items: TimeplanItem[]): PlanBlock[] => {
         categoryIds: [],
         finalIds: [],
         actIds: [],
+        starts: [],
         start: item.planned_start,
       });
       continue;
@@ -51,34 +57,34 @@ export const planBlocks = (items: TimeplanItem[]): PlanBlock[] => {
     if (!slots.some((slot) => "Act" in slot || "Finalist" in slot)) {
       continue;
     }
+    // Where the starts are, not the block's home: several categories and
+    // finals can interleave in one block. An act that starts directly in a
+    // final counts for that.
+    const starts = slots.flatMap((slot) => {
+      if ("Finalist" in slot) {
+        return [{ id: slot.Finalist.final_id, final: true }];
+      }
+      if ("Act" in slot) {
+        const { final_id, category_id } = slot.Act;
+        return [
+          final_id
+            ? { id: final_id, final: true }
+            : { id: category_id, final: false },
+        ];
+      }
+      return [];
+    });
+    const ids = (final: boolean) => [
+      ...new Set(starts.filter((s) => s.final === final).map((s) => s.id)),
+    ];
     blocks.push({
       position: blocks.length,
       day,
       title: block.description,
       isCustom: false,
-      // Where the starts are, not the block's home: several categories and
-      // finals can interleave in one block. An act that starts directly in a
-      // final counts for that.
-      categoryIds: [
-        ...new Set(
-          slots.flatMap((slot) =>
-            "Act" in slot && !slot.Act.final_id ? [slot.Act.category_id] : [],
-          ),
-        ),
-      ],
-      finalIds: [
-        ...new Set(
-          slots.flatMap((slot) => {
-            const id =
-              "Act" in slot
-                ? slot.Act.final_id
-                : "Finalist" in slot
-                  ? slot.Finalist.final_id
-                  : null;
-            return id ? [id] : [];
-          }),
-        ),
-      ],
+      categoryIds: ids(false),
+      finalIds: ids(true),
+      starts,
       actIds: slots.flatMap((slot) => ("Act" in slot ? [slot.Act.id] : [])),
       start: item.planned_start,
     });
@@ -211,24 +217,32 @@ export const rideIndex = (
   return index;
 };
 
+/** The blocks with an act of a heat's categories, or with a final's starts. */
+const sessionBlocks = (
+  unit: { id: string; kind: "heat" | "final" },
+  session: { categories: { id: string }[] },
+  blocks: PlanBlock[],
+) => {
+  const ids = new Set(session.categories.map((c) => c.id));
+  return blocks.filter((b) =>
+    unit.kind === "final"
+      ? b.finalIds.includes(unit.id)
+      : b.categoryIds.some((id) => ids.has(id)),
+  );
+};
+
 /**
- * The block position of a Durchgang, as a list of none or one: the first
- * block with an act of a heat's categories (like the jury plan), or a final's
- * own block.
+ * The block position of a Durchgang, as a list of none or one: the first of
+ * its blocks, like the jury plan.
  */
 export const sessionPositions = (
   unit: { id: string; kind: "heat" | "final" },
   session: { categories: { id: string }[] },
   blocks: PlanBlock[],
-): number[] => {
-  const ids = new Set(session.categories.map((c) => c.id));
-  const block = blocks.find((b) =>
-    unit.kind === "final"
-      ? b.finalIds.includes(unit.id)
-      : b.categoryIds.some((id) => ids.has(id)),
-  );
-  return block ? [block.position] : [];
-};
+): number[] =>
+  sessionBlocks(unit, session, blocks)
+    .slice(0, 1)
+    .map((b) => b.position);
 
 export interface RideConflict {
   level: RideLevel;
@@ -288,15 +302,25 @@ export const rideConflict = (
   };
 };
 
-/** The conflicts of the linked judges with a Durchgang, by judge id. */
+/**
+ * The conflicts of the linked judges with a Durchgang, by judge id. In a
+ * double jury pass all sessions of the link: its judges sit through all.
+ */
 export const judgeConflicts = (
   judges: { id: string; rider_id?: string | null }[],
-  unit: { id: string; kind: "heat" | "final" },
-  session: { categories: { id: string }[] },
+  sessions: {
+    unit: { id: string; kind: "heat" | "final" };
+    session: { categories: { id: string }[] };
+  }[],
   index: Map<string, RideBlock[]>,
   blocks: PlanBlock[],
 ): Map<string, RideConflict> => {
-  const positions = sessionPositions(unit, session, blocks);
+  // A link's judges sit through all of its blocks, not only the first ones.
+  const positions = sessions.flatMap(({ unit, session }) =>
+    sessions.length > 1
+      ? sessionBlocks(unit, session, blocks).map((b) => b.position)
+      : sessionPositions(unit, session, blocks),
+  );
   const result = new Map<string, RideConflict>();
   for (const judge of judges) {
     const conflict = rideConflict(index, judge.rider_id, positions, blocks);
