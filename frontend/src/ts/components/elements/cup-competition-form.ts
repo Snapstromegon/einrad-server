@@ -645,6 +645,22 @@ export default class CupCompetitionForm extends LitElement {
               <small>Bei der Anmeldung kann zusätzlich ein Text für die Moderation
                 hinterlegt werden.</small></label
             >
+            <label
+              >Videos in der Halle
+              <select
+                class="inline"
+                name="feature_hall_video"
+                .value=${featureValue(c.features.hall_video)}
+              >
+                <option value="">
+                  Standard (${defaults.hall_video ? "an" : "aus"})
+                </option>
+                <option value="on">An</option>
+                <option value="off">Aus</option>
+              </select>
+              <small>Die Musiksteuerung spielt die Videos der Videoküren ab, die
+                Infoboards zeigen sie.</small></label
+            >
           </div>
         </fieldset>
 
@@ -845,6 +861,7 @@ export default class CupCompetitionForm extends LitElement {
       features: {
         jury_registration: featureSetting(text("feature_jury_registration")),
         moderation_input: featureSetting(text("feature_moderation_input")),
+        hall_video: featureSetting(text("feature_hall_video")),
       },
       primary_color: this.colors.primary,
       secondary_color: this.colors.secondary,

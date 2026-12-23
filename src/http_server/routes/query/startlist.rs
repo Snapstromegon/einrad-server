@@ -6,6 +6,7 @@ use crate::{
     act_type::ActType,
     http_server::{ClientError, HttpError, extractor::startlist::StartlistAccess},
     reloadable_sqlite::ReloadableSqlite,
+    timeplan::{self, Start},
 };
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema, Clone)]
@@ -33,6 +34,9 @@ pub struct StartlistAct {
     under_age: Option<f64>,
     act_order: Option<i64>,
     category_order: Option<i64>,
+    /// Event-wide, of its own run (a final has its own, see
+    /// `predict_timeplan`); `null` only if it isn't planned.
+    start_number: Option<i64>,
 }
 
 /// The public startlist: all acts with a category, in start order.
@@ -82,10 +86,14 @@ pub async fn startlist(
                 under_age: db_act.under_age,
                 act_order: db_act.act_order,
                 category_order: db_act.category_order,
+                start_number: None,
             }
         }
     }
     let db = db.get().await.clone();
+    // One read transaction, so acts and numbers fit together.
+    let mut tx = db.begin().await?;
+    let numbers = timeplan::load(&mut tx).await?.start_numbers;
     let acts = sqlx::query_as!(
         DBStartlistAct,
         r#"
@@ -106,7 +114,17 @@ pub async fn startlist(
         ORDER BY categories."order", view_act."order" ASC
         "#
     )
-    .fetch_all(&db)
+    .fetch_all(&mut *tx)
     .await?;
-    Ok(Json(acts.into_iter().map(|a| a.into()).collect()))
+    Ok(Json(
+        acts.into_iter()
+            .map(|db_act| {
+                let start_number = numbers.get(&Start::Act(db_act.id)).copied();
+                StartlistAct {
+                    start_number,
+                    ..db_act.into()
+                }
+            })
+            .collect(),
+    ))
 }

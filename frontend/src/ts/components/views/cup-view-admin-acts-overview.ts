@@ -361,6 +361,7 @@ export default class CupViewAdminActsOverview extends LitElement {
   @state() private photoAct: Act | null = null;
   /** Errors of the admin's own commands. */
   @state() private error: string | null = null;
+  @state() private notice: string | null = null;
   /** Why the last poll failed; cleared by the next successful one. */
   @state() private pollError: string | null = null;
   @state() private search = "";
@@ -786,6 +787,21 @@ export default class CupViewAdminActsOverview extends LitElement {
           </div>`
           : nothing
       }
+      ${
+        this.notice
+          ? html`<div class="ok-banner" role="status">
+            ${this.notice}
+            <button
+              class="icon-btn"
+              title="Schließen"
+              aria-label="Schließen"
+              @click=${this.dismissNotice}
+            >
+              close
+            </button>
+          </div>`
+          : nothing
+      }
       ${this.renderToolbar()}
       </header>
       ${this.renderClubs()}
@@ -1166,7 +1182,7 @@ export default class CupViewAdminActsOverview extends LitElement {
                     </button>
                   </td>
                   <td class="num">
-                    ${act.act_order ?? html`<span class="muted" title="Keine Startnummer">–</span>`}
+                    ${act.act_order ?? html`<span class="muted" title="Noch keine Reihenfolge">–</span>`}
                   </td>
                   ${this.renderActCells(act)}
                 </tr>`;
@@ -1528,6 +1544,10 @@ export default class CupViewAdminActsOverview extends LitElement {
     this.error = null;
   }
 
+  private dismissNotice() {
+    this.notice = null;
+  }
+
   /** Not `@click=${this.load}`: the click event isn't an AbortSignal. */
   private onRetryClick() {
     this.load();
@@ -1609,20 +1629,13 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (!act || act.normalization_status === "pending") {
       return;
     }
-    const previous = {
-      normalization_status: act.normalization_status,
-      song_file_normalized: act.song_file_normalized,
-      song_duration_ms: act.song_duration_ms,
-    };
-    this.updateAct(id, {
-      normalization_status: "pending",
-      song_file_normalized: null,
-      song_duration_ms: null,
-    });
+    this.notice = null;
     try {
       await unwrap(client.renormalizeSong({ body: { act_id: id } }));
+      // The act keeps its copy until the new one is ready, so say it here.
+      this.notice =
+        "Die Lautstärke wird neu angeglichen. Bis dahin wird die bisherige Version gespielt.";
     } catch (error) {
-      this.updateAct(id, previous);
       this.error = `Die Lautstärke des Songs konnte nicht angeglichen werden: ${errorMessage(error)}`;
     } finally {
       this.version++;

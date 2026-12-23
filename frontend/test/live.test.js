@@ -180,6 +180,12 @@ describe("a break inside a block", () => {
 });
 
 describe("actPosition", () => {
+  test("counts a rerun as a start of its own", () => {
+    const acts = block([actSlot({ status: "Ended" }), actSlot({ rerun: 7 })])
+      .timeplan_entry.Acts;
+    assert.equal(actPosition(acts, acts.slots[1].Act), "Kür 2 von 2");
+  });
+
   test("counts the block's acts, not its breaks", () => {
     const acts = block([
       actSlot({ status: "Ended" }),
@@ -212,6 +218,16 @@ describe("actPosition", () => {
 
 describe("endedActIds", () => {
   const ended = { status: "Ended", ended_at: START };
+
+  test("tells a rerun from the first run of the same act", () => {
+    const runs = (first, rerun) => ({
+      offset: 0,
+      items: [block([actSlot(first), actSlot({ rerun: 7, ...rerun })])],
+    });
+    // The rerun runs after the first run ended: nothing ends now.
+    assert.deepEqual(endedActIds(runs(ended), runs(ended)), []);
+    assert.deepEqual(endedActIds(runs(ended), runs(ended, ended)), ["a"]);
+  });
 
   test("finds the act that was running and has ended", () => {
     assert.deepEqual(endedActIds(timeplan(), timeplan(ended)), ["a"]);

@@ -104,6 +104,10 @@ pub async fn timeplan_backward(
         }
     }
 
+    sqlx::query!("DELETE FROM video_playback")
+        .execute(&mut *tx)
+        .await?;
+
     tx.commit().await?;
     // A remote player gets the song of the act now due; it doesn't start.
     if let Err(e) = player_hub.cue_from_timeplan().await {
@@ -123,7 +127,7 @@ async fn reset_entry(db: &mut sqlx::SqliteConnection, id: i64) -> Result<(), sql
     .execute(&mut *db)
     .await?;
     sqlx::query!(
-        "UPDATE timeplan_slots SET started_at = NULL, ended_at = NULL WHERE timeplan_id = ? AND act_id IS NULL",
+        "UPDATE timeplan_slots SET started_at = NULL, ended_at = NULL WHERE timeplan_id = ? AND label IS NOT NULL",
         id
     )
     .execute(&mut *db)

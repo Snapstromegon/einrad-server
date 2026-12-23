@@ -84,10 +84,10 @@ export default class CupFotobox extends LitElement {
   }
 
   override render() {
-    console.log("Fotobox updating");
     return html`<div id="wrapper">
       <img
         id="image-a"
+        alt=""
         src="${this.src || ""}${this.autoReload ? `?${this.aIndex}-a` : ""}"
         class=${classMap({ visible: this.aActive })}
         @error=${this.loadFailed}
@@ -95,6 +95,7 @@ export default class CupFotobox extends LitElement {
       />
       <img
         id="image-b"
+        alt=""
         src="${this.src || ""}${this.autoReload ? `?${this.bIndex}-b` : ""}"
         class=${classMap({ visible: !this.aActive })}
         @error=${this.loadFailed}
@@ -109,9 +110,8 @@ export default class CupFotobox extends LitElement {
     this.loaded = false;
   }
 
-  loadSuccess(event: Event) {
+  loadSuccess() {
     this.loaded = true;
     this.invisible = false;
-    console.log("Image loaded", event);
   }
 }

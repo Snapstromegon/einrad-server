@@ -1,3 +1,12 @@
+//! The server's database pool, swappable while it runs (reload, restore).
+//!
+//! Handlers clone the pool out of [`ReloadableSqlite::get`] and drop the read
+//! guard at once, so the write lock does not wait for running requests. Closing
+//! the old pool waits for the connections in use; a later query on an old clone
+//! fails with `PoolClosed`.
+//!
+//! Commands that read before they write start with [`begin_write`].
+
 use std::{str::FromStr, sync::Arc, time::Duration};
 
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -55,12 +64,14 @@ impl ReloadableSqlite {
         &self.path
     }
 
-    /// The pool's write lock: while held, in-flight requests have finished
-    /// and new ones wait. For swapping the database file.
+    /// The pool's write lock, for swapping the database file: while held, new
+    /// [`Self::get`] calls wait. Running requests keep their clone (see the
+    /// module docs).
     pub async fn write(&self) -> RwLockWriteGuard<'_, SqlitePool> {
         self.db.write().await
     }
 
+    /// Reopens the pool. If opening fails, the closed pool stays in place.
     pub async fn reload(&self) -> Result<(), sqlx::Error> {
         let mut old_db = self.db.write().await;
         old_db.close().await;
