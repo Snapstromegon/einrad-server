@@ -5,13 +5,13 @@ use crate::{
     competition::Competition,
     http_server::{ClientError, HttpError, HttpServerOptions},
     mailer::Mailer,
-    reloadable_sqlite::ReloadableSqlite,
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
     templates::PasswordResetMail,
 };
 use askama::Template;
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
-use tracing::instrument;
+use tracing::{Instrument, error, instrument};
 use url::Url;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -24,9 +24,9 @@ pub struct RequestPasswordResetBody {
     email: String,
 }
 
-/// RequestPasswordReset a new user.
+/// Mail a password reset link to the account with this address, if there is one.
 ///
-/// This endpoint is used to create a new user.
+/// The answer is the same either way, so it doesn't reveal who has an account.
 #[utoipa::path(
     post,
     tags=["command", "user"],
@@ -47,13 +47,15 @@ pub async fn request_password_reset(
     Json(body): Json<RequestPasswordResetBody>,
 ) -> Result<Json<RequestPasswordResetResponse>, HttpError> {
     let db = db.get().await.clone();
+    let event_name = Competition::event_name(&db).await?;
+    let mut tx = begin_write(&db).await?;
     let user = sqlx::query!(
         r#"
         SELECT id as "id!: UserId", name FROM users WHERE email = ?
         "#,
         body.email
     )
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await?;
     if let Some(user) = user {
         // Drop the previous verification tokens
@@ -63,7 +65,7 @@ pub async fn request_password_reset(
             "#,
             user.id
         )
-        .execute(&db)
+        .execute(&mut *tx)
         .await?;
         // Create a token for password reset
         let reset_token = Uuid::new_v4();
@@ -77,29 +79,31 @@ pub async fn request_password_reset(
             user.id,
             now
         )
-        .execute(&db)
+        .execute(&mut *tx)
         .await?;
         let reset_link = Url::parse(&http_options.base_url)
             .expect("Invalid Base URL")
             .join(&format!("/reset_password?token={}", reset_token))
             .expect("Invalid URL")
             .to_string();
-        let event_name = Competition::event_name(&db).await?;
-        mailer
-            .send_text(
-                &body.email,
-                &format!("{event_name} - Passwort zurücksetzen"),
-                &PasswordResetMail {
-                    event_name: &event_name,
-                    name: &user.name,
-                    reset_link: &reset_link,
+        let subject = format!("{event_name} - Passwort zurücksetzen");
+        let text = PasswordResetMail {
+            event_name: &event_name,
+            name: &user.name,
+            reset_link: &reset_link,
+        }
+        .render()?;
+        tx.commit().await?;
+        // Sent in the background: waiting for the mail server, or reporting
+        // its failure, would tell the caller that the account exists.
+        tokio::spawn(
+            async move {
+                if let Err(e) = mailer.send_text(&body.email, &subject, &text).await {
+                    error!("Password reset mail not sent: {e:?}");
                 }
-                .render()?,
-            )
-            .await
-            .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
-        Ok(Json(RequestPasswordResetResponse {}))
-    } else {
-        Err(HttpError::NotFound)
+            }
+            .in_current_span(),
+        );
     }
+    Ok(Json(RequestPasswordResetResponse {}))
 }
