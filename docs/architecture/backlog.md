@@ -4,16 +4,16 @@ Ordered by priority within each tier. Each item is sized for one issue / one PR.
 
 ## P0 · Security
 
-- [ ] **Stop logging secrets in spans.** `login`, `register`, `reset_password`, `verify_email`, `reload_db` record passwords/tokens through `#[instrument(skip(db))]`. Use `skip_all` + explicit `fields`, or redact `Debug`. Add a test that the login span doesn't contain the password. → [02](02-handler-anatomy.md#secrets-in-spans-security)
-- [ ] **Restrict `/songs`.** It serves all of `data_path` without auth. Serve only song files (by act ID) or move everything else out of `data_path`; check `data_path/remap/`. → [07](07-non-cqrs-surfaces.md)
-- [ ] **Stop leaking DB/template errors to clients.** `DBError`/`TemplateError` go out as `Generic("Database error: …")`. Log the cause, answer a plain 500. → [03](03-errors.md)
+- [x] **Stop logging secrets in spans.** `login`, `register`, `reset_password`, `verify_email`, `reload_db` record passwords/tokens through `#[instrument(skip(db))]`. Use `skip_all` + explicit `fields`, or redact `Debug`. Add a test that the login span doesn't contain the password. → [02](02-handler-anatomy.md#secrets-in-spans-security)
+- [x] **Restrict `/songs`.** It serves all of `data_path` without auth. Serve only song files (by act ID) or move everything else out of `data_path`; check `data_path/remap/`. → [07](07-non-cqrs-surfaces.md)
+- [x] **Stop leaking DB/template errors to clients.** `DBError`/`TemplateError` go out as `Generic("Database error: …")`. Log the cause, answer a plain 500. → [03](03-errors.md)
 
 ## P1 · Correctness
 
 - [ ] **Validation errors answer 4xx, not 500.** Replace `HttpError::ErrorMessages` (45 commands) with an `Invalid(String)` variant; send messages with `Display`, then delete `undebug` in `frontend/src/ts/api.ts`. Depends: Q6. → [03](03-errors.md)
-- [ ] **Transactions for multi-write commands.** `register`, `rename_club`, `request_password_reset`, `resend_mail_validation`, `reset_password`, `save_act_song`, `verify_email` write several statements without `begin_write`; wrap each in one transaction. → [02](02-handler-anatomy.md)
+- [ ] **Transactions for multi-write commands.** `create_club`, `register`, `request_password_reset`, `resend_mail_validation`, `reset_password`, `verify_email` write several statements without `begin_write`; wrap each in one transaction. → [02](02-handler-anatomy.md)
 - [ ] **One snapshot per composite query.** `juryplan` (and any query that drops its connection between reads) reads in one transaction. → [02](02-handler-anatomy.md)
-- [ ] **OpenAPI responses match reality.** Every handler with `Auth`/`Granted` declares 401 and 403; `login` declares `ClientError`, not `String`; `reload_db`/`save_act_song` drop the copied `request_body=Upload`. Consider a shared responses helper. → [03](03-errors.md)
+- [ ] **OpenAPI responses match reality.** Every handler with `Auth`/`Granted` declares 401 and 403. Consider a shared responses helper. → [03](03-errors.md)
 
 ## P2 · Consistency (no API change)
 
@@ -45,7 +45,7 @@ Depends: Q2–Q5. Regenerate the client once per batch; not during a running eve
 - [ ] **Tags**: one singular aggregate tag per endpoint. Not breaking for the client; can go first. → [06](06-naming.md)
 - [ ] **Response types own their names**: wrap `PreparedMails`, `SentClubMail`, `SplitResult`, `Preview` in `<Handler>Response`. → [02](02-handler-anatomy.md)
 - [ ] **`whoami` through the generated client** in `cup-context-user.ts` and `cup-view-setup.ts`.
-- [ ] **Songs into a file query**: `get_song` with login and a song-name allowlist. In #433; tick when merged.
+- [x] **Songs into a file query**: `get_song` with login and a song-name allowlist (#433).
 - [ ] **Competition images and CSS into file queries**: `get_competition_logo`, `get_break_image`, `get_sponsor_image`, `get_competition_colors_css`. Keep the ETags and `Cache-Control`; add a frontend URL helper each; update the info board, the admin views and the `<link>` in `index.html`. → [01](01-cqrs-api.md), [07](07-non-cqrs-surfaces.md)
 - [ ] **Photos into file queries**: `get_photo?photo_id=…`, plus newest/random in the shape Q5 picks. Depends: Q5.
 - [ ] **Backup download into a file query**: `export_db_backup?filename=…`, system admin only, as today.
