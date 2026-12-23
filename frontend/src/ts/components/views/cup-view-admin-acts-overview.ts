@@ -4,8 +4,12 @@ import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
+import {
+  type SystemStatus,
+  systemStatusContext,
+} from "../../contexts/systemStatus";
 import { type User, userContext } from "../../contexts/user";
-import { can } from "../../roles";
+import { can, canSeeStartlist } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { actAnchor } from "../../structure";
@@ -325,6 +329,9 @@ export default class CupViewAdminActsOverview extends LitElement {
   @consume({ context: userContext, subscribe: true })
   user: User | null = null;
 
+  @consume({ context: systemStatusContext, subscribe: true })
+  systemStatus: SystemStatus | null = null;
+
   @state() private clubs: ClubOverview[] = [];
   @state() private acts: Act[] = [];
   @state() private categories: Category[] = [];
@@ -472,7 +479,7 @@ export default class CupViewAdminActsOverview extends LitElement {
           unwrap(client.listActs({ signal })),
           unwrap(client.listCategories({ signal })),
           this.loadCheckIns(signal),
-          unwrap(client.listTimeplan({ signal })),
+          this.loadTimeplan(signal),
           unwrap(client.listActVideos({ signal })),
         ]);
       this.clubs = clubs;
@@ -502,7 +509,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       const [acts, checkIns, timeplan, videos] = await Promise.all([
         unwrap(client.listActs({ signal })),
         this.loadCheckIns(signal),
-        unwrap(client.listTimeplan({ signal })),
+        this.loadTimeplan(signal),
         unwrap(client.listActVideos({ signal })),
       ]);
       if (version === this.version) {
@@ -526,6 +533,13 @@ export default class CupViewAdminActsOverview extends LitElement {
   private async loadCheckIns(signal?: AbortSignal) {
     return can(this.user, "check_in")
       ? unwrap(client.listCheckIns({ signal }))
+      : [];
+  }
+
+  /** The timeplan, or none while it isn't published for this user. */
+  private async loadTimeplan(signal?: AbortSignal) {
+    return canSeeStartlist(this.user, this.systemStatus)
+      ? unwrap(client.listTimeplan({ signal }))
       : [];
   }
 

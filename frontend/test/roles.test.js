@@ -3,6 +3,7 @@ import { describe, test } from "vite-plus/test";
 import {
   adminPages,
   canOpen,
+  canSeeStartlist,
   offeredRoles,
   roleLock,
   withRole,
@@ -184,5 +185,23 @@ describe("the system page", () => {
     assert.equal(canOpen("/admin-system", ["manage_backups"]), false);
     assert.ok(adminPages(["manage_system"]).includes("/admin-system"));
     assert.ok(!adminPages(["manage_users"]).includes("/admin-system"));
+  });
+});
+
+describe("canSeeStartlist", () => {
+  const musicCheck = { permissions: ["check_songs"] };
+  const staff = { permissions: ["view_unpublished_startlist"] };
+
+  test("before publishing only the organizer team", () => {
+    const status = { startlist_published: false };
+    assert.ok(!canSeeStartlist(musicCheck, status));
+    assert.ok(!canSeeStartlist(musicCheck, null));
+    assert.ok(canSeeStartlist(staff, status));
+  });
+
+  test("everyone once it is published", () => {
+    const status = { startlist_published: true };
+    assert.ok(canSeeStartlist(musicCheck, status));
+    assert.ok(canSeeStartlist(null, status));
   });
 });
