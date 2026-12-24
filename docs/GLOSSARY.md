@@ -306,7 +306,7 @@ The event-wide number of a start: an **Act** in its own run (its **Preliminary r
 The public screen in the hall showing what's running now and next.
 
 **Info board state** (Zustand des Info-Boards):
-What the info board shows during a **Custom entry** or a **Break**: a named set of blocks (clock, countdown, next item, random photos, ceremony, break image), shown together or one after the other. The organizer team defines the states and picks one per entry and break; the entry's label always shows. While the music control shows a step of the **Award ceremony**, the ceremony screen takes the whole area (ADR 0042).
+What the info board shows during a **Custom entry** or a **Break**: a named set of blocks (clock, countdown, next item, random photos, ceremony, break image), shown together or one after the other. The organizer team defines the states and picks one per entry and break; the entry's label always shows. While the music control shows a step of the **Award ceremony**, the ceremony screen takes the whole area (ADR 0043).
 _Avoid_: Layout, scene, template
 
 **Moderation screen** (Moderation):

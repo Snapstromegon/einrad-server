@@ -484,6 +484,9 @@ async fn controller_sees_players_come_and_go() {
             "screen": null,
             "next": null,
             "ceremony": false,
+            // Not loaded from the database: no server start.
+            "show_photos": false,
+            "show_details": false,
         })
     );
 

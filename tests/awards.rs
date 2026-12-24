@@ -1,4 +1,4 @@
-//! The award ceremony (ADR 0042): groups, places, and what the info board's
+//! The award ceremony (ADR 0043): groups, places, and what the info board's
 //! ceremony screen shows.
 
 mod common;

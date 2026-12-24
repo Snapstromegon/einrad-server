@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { nextFreeSong, stepText } from "../src/ts/awards.ts";
+import { nextFreeSong, stepText, textScale } from "../src/ts/awards.ts";
 
 const awards = {
   groups: [{ id: "g", name: "U15" }],
@@ -26,4 +26,10 @@ describe("nextFreeSong", () => {
   test("skips the groups' acts and played songs", () => {
     expect(nextFreeSong(awards.queue)?.id).toBe("c");
   });
+});
+
+test("only long texts beside the photos shrink", () => {
+  expect(textScale(["U15", "Max Müller", "RSV Beispiel"])).toBe(1);
+  expect(textScale(["x".repeat(200)])).toBeLessThan(0.75);
+  expect(textScale(["x".repeat(2000)])).toBe(0.5);
 });

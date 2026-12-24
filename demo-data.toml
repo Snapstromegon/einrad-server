@@ -1658,8 +1658,6 @@ final = "GG15+"
 [[timeplan]]
 label = "Siegerehrung"
 duration_minutes = 45
-# The info board shows only the label and the clock.
-info_board_state = "Nur Uhr"
 
 # The demo judges register for the Vorlauf of the heats ("heat: <name>") and
 # for the finals ("final: <name>"); see competition.example.toml for the jury

@@ -1,12 +1,13 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { schemas } from "../../apiClient";
+import { textScale } from "../../awards";
 import { breakImage } from "../../utils";
 import "./cup-fotobox.js";
 import "./cup-kuerfoto-slideshow.js";
 
 /**
- * The info board's ceremony screen (ADR 0042): a group's title, or a placed
+ * The info board's ceremony screen (ADR 0043): a group's title, or a placed
  * act with its photos beside its place and names. It gets only what is shown
  * now. Sizes are in `cqh`, as in `cup-board-state`.
  */
@@ -81,28 +82,28 @@ export default class CupAwardScreen extends LitElement {
       gap: 2cqh;
 
       & .group {
-        font-size: 4cqh;
+        font-size: calc(4cqh * var(--scale));
       }
 
       & .place {
-        font-size: 11cqh;
+        font-size: calc(11cqh * var(--scale));
         font-weight: 800;
         line-height: 1.1;
       }
 
       & .names {
-        font-size: 6cqh;
+        font-size: calc(6cqh * var(--scale));
         line-height: 1.15;
         list-style: none;
       }
 
       & .act-name {
-        font-size: 4cqh;
+        font-size: calc(4cqh * var(--scale));
         font-style: italic;
       }
 
       & .clubs {
-        font-size: 3cqh;
+        font-size: calc(3cqh * var(--scale));
       }
 
       /* One after the other, all there within a second. */
@@ -152,6 +153,12 @@ export default class CupAwardScreen extends LitElement {
     // `null`: the event shows no photos; empty: the act has none.
     const photos = entry.photos;
     const names = entry.names.map((name) => html`<li>${name}</li>`);
+    const scale = textScale([
+      screen.group,
+      ...entry.names,
+      entry.act_name ?? "",
+      ...entry.clubs,
+    ]);
     return html`<div class="act">
       ${
         photos
@@ -168,7 +175,7 @@ export default class CupAwardScreen extends LitElement {
       }
       ${
         entry.names.length
-          ? html`<div class="details">
+          ? html`<div class="details" style="--scale: ${scale}">
               <h3 class="group" style="--i: 0">${screen.group}</h3>
               ${
                 entry.place

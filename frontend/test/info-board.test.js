@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { TimeplanStatus } from "../src/ts/utils.ts";
+import { timeplanStatus } from "../src/ts/utils.ts";
 import {
   boardKey,
   mountedBlocks,
@@ -115,26 +115,32 @@ describe("the running entry", () => {
 });
 
 describe("boardKey", () => {
-  const running = (label) => ({ items: [custom(7, "Started", label)] });
   const screen = (entry, names) => ({
     group_id: "g",
     group: "U15",
     entry: entry && { id: entry, place: 1, names },
   });
-  const key = (timeplan, award) =>
-    boardKey(timeplan, TimeplanStatus.Break, award) +
-    boardKey(timeplan, undefined, award);
-
-  test("changes with every ceremony step", () => {
-    const keys = [null, screen(null), screen("a"), screen("b")].map((award) =>
-      key(running("Siegerehrung"), award),
-    );
-    expect(new Set(keys).size).toBe(4);
+  const act = { Act: { name: "Max Müller", status: "Planned" } };
+  const inAwardEntry = (label) => ({ items: [custom(7, "Started", label)] });
+  const inBlockBreak = (label) => ({
+    items: [block(1, "Started", [pause(label, "Started"), act])],
   });
+  const key = (timeplan, award) =>
+    boardKey(timeplan, timeplanStatus(timeplan), award);
+
+  test.each([inAwardEntry, inBlockBreak])(
+    "changes with every ceremony step",
+    (running) => {
+      const keys = [null, screen(null), screen("a"), screen("b")].map((award) =>
+        key(running("Siegerehrung"), award),
+      );
+      expect(new Set(keys).size).toBe(4);
+    },
+  );
 
   test("ignores a corrected name or label", () => {
-    expect(key(running("Siegerehrung"), screen("a", ["Max"]))).toBe(
-      key(running("Ehrung"), screen("a", ["Max Müller"])),
+    expect(key(inAwardEntry("Siegerehrung"), screen("a", ["Max"]))).toBe(
+      key(inAwardEntry("Ehrung"), screen("a", ["Max Müller"])),
     );
   });
 });

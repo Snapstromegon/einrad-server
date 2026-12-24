@@ -11,6 +11,7 @@ use crate::{
     config::{Branding, CompetitionConfig, is_valid_iban},
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     photos::{Photos, PhotosSettings},
+    player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
 };
@@ -51,11 +52,12 @@ fn filled(text: Option<String>) -> Option<String> {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, photos, body))]
+#[instrument(skip(db, photos, player_hub, body))]
 #[axum::debug_handler]
 pub async fn edit_competition(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
+    Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::ManageCompetition>,
     Json(body): Json<EditCompetitionBody>,
 ) -> Result<Json<EditCompetitionResponse>, HttpError> {
@@ -102,6 +104,8 @@ pub async fn edit_competition(
     transaction.commit().await?;
     info!("Edited competition {}", competition.id);
     photos.configure(competition.photos.as_ref());
+    // The awards page says what of the ceremony the hall sees.
+    player_hub.load_queue().await?;
 
     if let Some(iban) = &competition.payment_iban
         && !is_valid_iban(iban)

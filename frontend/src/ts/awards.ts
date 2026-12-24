@@ -1,4 +1,4 @@
-// Pure helpers of the award ceremony (ADR 0042), so the unit tests can import
+// Pure helpers of the award ceremony (ADR 0043), so the unit tests can import
 // them without a DOM.
 import type { schemas } from "./apiClient";
 
@@ -20,3 +20,10 @@ export const stepText = (
 /** The song "Nächster" plays: the first open one outside the groups. */
 export const nextFreeSong = (queue: readonly schemas.QueueEntry[]) =>
   queue.find((entry) => !entry.group_id && entry.state === "queued");
+
+/**
+ * How much the ceremony screen shrinks the texts beside the photos, so that
+ * long pair names and act names still fit: by their area, for long ones only.
+ */
+export const textScale = (texts: readonly string[]) =>
+  Math.max(0.5, Math.min(1, Math.sqrt(100 / texts.join("").length)));

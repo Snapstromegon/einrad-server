@@ -1,4 +1,4 @@
--- Award groups (ADR 0042): the ceremony's groups, the places of their acts and
+-- Award groups (ADR 0043): the ceremony's groups, the places of their acts and
 -- what the info board's ceremony screen shows.
 CREATE TABLE "award_groups" (
   "id" BLOB PRIMARY KEY NOT NULL,

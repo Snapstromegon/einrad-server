@@ -1,4 +1,4 @@
-//! The award ceremony (ADR 0042): the groups, their entries in the song queue
+//! The award ceremony (ADR 0043): the groups, their entries in the song queue
 //! with the places entered by hand, and what the info board's ceremony screen
 //! shows. The screen is one step: a group's title, or one of its placed acts.
 
@@ -61,6 +61,9 @@ pub struct Awards {
     pub next: Option<AwardStep>,
     /// Whether the info board shows the ceremony now, so steps can be shown.
     pub ceremony: bool,
+    /// The event settings: what of a shown act the hall sees.
+    pub show_photos: bool,
+    pub show_details: bool,
 }
 
 /// The name of an act in the queue: its name and who performs it.
@@ -210,6 +213,11 @@ pub async fn load(db: &mut SqliteConnection) -> Result<Awards, sqlx::Error> {
     })
     .collect();
     let ceremony = running_ceremony(&mut *db).await?.is_some();
+    let (show_photos, show_details) =
+        sqlx::query_as("SELECT award_show_photos, award_show_details FROM competition LIMIT 1")
+            .fetch_optional(&mut *db)
+            .await?
+            .unwrap_or_default();
     let screen = screen(db).await?;
     let next = next_step(&groups, &queue, screen);
     Ok(Awards {
@@ -218,6 +226,8 @@ pub async fn load(db: &mut SqliteConnection) -> Result<Awards, sqlx::Error> {
         screen,
         next,
         ceremony,
+        show_photos,
+        show_details,
     })
 }
 

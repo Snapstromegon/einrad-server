@@ -40,7 +40,7 @@ type Act = schemas.Act;
 type Category = schemas.Category;
 
 /**
- * The award ceremony (ADR 0042): the groups with their places, the info
+ * The award ceremony (ADR 0043): the groups with their places, the info
  * board's ceremony screen and the music, played on demand on the active
  * player (chosen in the music control) or else in this browser. All of it is
  * the server's, so every open view and a reload see the same. The jury lead
@@ -53,10 +53,6 @@ export default class CupViewAdminAwards extends LitElement {
     iconStyles,
     adminStyles,
     css`
-      :host {
-        height: 100%;
-      }
-
       #wrapper {
         display: grid;
         grid-template-columns: minmax(16rem, 2fr) minmax(0, 3fr);
@@ -256,6 +252,19 @@ export default class CupViewAdminAwards extends LitElement {
         li .btn {
           min-width: 2.75rem;
           min-height: 2.75rem;
+        }
+
+        /* Place and name on one line, what can be done with it below. */
+        ol li .label {
+          flex-basis: calc(100% - 6rem);
+        }
+
+        .group h3 {
+          flex-basis: 100%;
+        }
+
+        .photos img {
+          display: none;
         }
       }
     `,
@@ -465,6 +474,17 @@ export default class CupViewAdminAwards extends LitElement {
           >${ceremony ? stepText(awards, screen) : "keine Siegerehrung"}</strong
         >
       </div>
+      ${
+        screen?.entry_id && !awards.show_details
+          ? html`<span class="muted small"
+              >${
+                awards.show_photos
+                  ? "Die Halle sieht nur Fotos, ohne Platz und Namen."
+                  : "Die Halle sieht nur den Gruppentitel."
+              }</span
+            >`
+          : nothing
+      }
       ${
         this.error
           ? html`<div class="error-banner" role="alert">${this.error}</div>`

@@ -130,7 +130,7 @@ export default class CupBoardState extends LitElement {
   @property() subtitle?: string;
   @property({ attribute: false }) countdownEnd?: Date;
   @property({ attribute: false }) nextItem?: string;
-  /** The ceremony step on screen, if one is (ADR 0042). */
+  /** The ceremony step on screen, if one is (ADR 0043). */
   @property({ attribute: false }) award?: schemas.AwardScreen | null;
   @state() private noRandomPhotos = false;
   /** The block a rotation shows. */
