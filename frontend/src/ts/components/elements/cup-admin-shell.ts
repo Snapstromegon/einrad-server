@@ -18,6 +18,7 @@ import {
   isMusicUploadOpen,
   isRegistrationOpen,
 } from "../../utils";
+import "./cup-rack-notice.js";
 
 interface NavLink {
   href: string;
@@ -340,7 +341,7 @@ export default class CupAdminShell extends LitElement {
     const allowed = this.allowed;
     const shown = allowed || (this.keep && this.opened);
     if (this.bare && allowed) {
-      return this.view?.();
+      return html`<cup-rack-notice></cup-rack-notice>${this.view?.()}`;
     }
     const name = competitionName(this.systemStatus?.competition);
     return html`<header>
@@ -359,6 +360,7 @@ export default class CupAdminShell extends LitElement {
           logout
         </button>
       </header>
+      <cup-rack-notice></cup-rack-notice>
       ${
         shown
           ? html`<main>${this.view?.()}</main>`

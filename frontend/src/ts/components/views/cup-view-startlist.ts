@@ -351,6 +351,14 @@ export default class CupViewStartlist extends LitElement {
         color: var(--color-error-strong);
       }
 
+      .stand {
+        padding: 0.5rem;
+        border-left: 4px solid var(--color-warning);
+        background: var(--color-warning-soft);
+        color: var(--color-warning-strong);
+        font-weight: bold;
+      }
+
       nav a {
         padding: 0.5rem;
         display: inline-block;
@@ -360,6 +368,10 @@ export default class CupViewStartlist extends LitElement {
 
   /** Stays on screen while a reload runs or fails. */
   private last?: Startlist;
+  /** The plan of the rack in the hall, if the server shows one. */
+  private rackPlan?: schemas.ShownPlanStatus | null;
+  /** The latest reload failed, so what is shown may be old. */
+  private unreachable = false;
 
   poll = new LivePoll(
     this,
@@ -379,8 +391,9 @@ export default class CupViewStartlist extends LitElement {
   startlist = new Task(this, {
     args: () => [],
     task: async (): Promise<Startlist> => {
-      const [categories, acts, timeplan] = await Promise.all([
-        unwrap(client.listCategories()),
+      const [rack, categories, acts, timeplan] = await Promise.all([
+        unwrap(client.getRackStatus()),
+        unwrap(client.listCategories({ query: { public: true } })),
         unwrap(client.startlist()),
         // Public: never the internal entries, whoever is logged in.
         client.predictTimeplan({
@@ -390,6 +403,8 @@ export default class CupViewStartlist extends LitElement {
       ]);
       // Without the timeplan the list still works, just without times.
       this.last = buildStartlist(categories, acts, timeplan.data);
+      this.rackPlan = rack.plan;
+      this.unreachable = false;
       return this.last;
     },
     // Unpublished again: the old list must not come back.
@@ -397,6 +412,7 @@ export default class CupViewStartlist extends LitElement {
       if (unpublished(error)) {
         this.last = undefined;
       }
+      this.unreachable = !unpublished(error);
     },
   });
 
@@ -444,6 +460,16 @@ export default class CupViewStartlist extends LitElement {
         </table>
       </section>
     `;
+  }
+
+  /** How old the rack's plan is, if it may be out of date (ADR 0044). */
+  renderStand() {
+    const plan = this.rackPlan;
+    return plan && (plan.outdated || this.unreachable)
+      ? html`<p class="stand" role="status">
+          Stand: ${formatTime(plan.made_at)} Uhr
+        </p>`
+      : nothing;
   }
 
   renderStartlist({ sections }: Startlist) {
@@ -511,6 +537,7 @@ export default class CupViewStartlist extends LitElement {
             ? html`<i>Auch die Startnummern sind noch vorläufig.</i>`
             : nothing
         }
+        ${this.renderStand()}
         ${this.startlist.render({
           pending: () =>
             this.last

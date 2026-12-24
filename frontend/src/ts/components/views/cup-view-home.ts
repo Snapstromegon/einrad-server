@@ -21,6 +21,7 @@ import {
 } from "../../utils";
 import { keyed } from "lit/directives/keyed.js";
 import "../elements/club/cup-club-portal.js";
+import "../elements/cup-rack-notice.js";
 
 /** The club an admin is looking at, from `?club=` in the URL. */
 const clubFromUrl = () => new URLSearchParams(location.search).get("club");
@@ -266,7 +267,8 @@ export default class CupViewHome extends LitElement {
   }
 
   override render() {
-    return html`${this.renderTopbar()}${this.renderContent()}`;
+    return html`${this.renderTopbar()}<cup-rack-notice></cup-rack-notice
+      >${this.renderContent()}`;
   }
 
   renderTopbar() {
