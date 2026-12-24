@@ -15,17 +15,26 @@ import {
   type Discipline,
   disciplineNames,
   disciplineOf,
+  inspected,
   levelNames,
   type Level,
   type Part,
   levelOf,
   levelZoom,
 } from "../../timeline";
-import { entryOf, type Intent, plan, type Step } from "../../timeline-edit";
+import { splitHeats } from "../../heats";
+import {
+  entryOf,
+  type Intent,
+  movable,
+  plan,
+  type Step,
+} from "../../timeline-edit";
 import {
   actClubNames,
   actParticipantsLabel,
   dayKey,
+  formatDateTime,
   formatDay,
   formatDuration,
   formatTime,
@@ -446,6 +455,31 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     this.data.run();
   }
 
+  /** Today's warning: the Vorlaufklassen whose categories run on two days. */
+  private renderSplitHeats(data: Data) {
+    const split = splitHeats(
+      data.categories,
+      movable(data.entries, data.flow.blocks).map((e) => ({
+        category: e.category,
+        start:
+          data.flow.blocks.find((b) => b.id === e.id)?.planned_start ??
+          e.earliest_start_time,
+      })),
+    );
+    if (!split.length) {
+      return nothing;
+    }
+    const days = split
+      .map((h) => `${h.name}: ${h.days.map((d) => formatDay(d)).join(", ")}`)
+      .join("\n");
+    return html`<span
+      class="chip warn"
+      title="Die Kategorien einer Vorlaufklasse sollten am selben Tag laufen, damit ihre Küren zusammen gewertet werden:\n${days}"
+      >${split.length} ${split.length === 1 ? "Vorlaufklasse" : "Vorlaufklassen"} an
+      mehreren Tagen</span
+    >`;
+  }
+
   private renderToolbar(data: Data, list: Clip[], on: Axis) {
     const running = list.some((clip) => clip.status === "running");
     const whole = on.days.length > 1;
@@ -466,6 +500,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           : nothing
       }
       <span class="chip">${formatTime(new Date(this.now))} Uhr</span>
+      ${this.renderSplitHeats(data)}
       ${
         whole
           ? html`<span class="seg" role="group" aria-label="Tag">
@@ -522,19 +557,15 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     </div>`;
   }
 
-  private renderTimeline(data: Data) {
-    const list = this.clips;
+  private renderTimeline(data: Data, list: Clip[]) {
     if (!list.length) {
       return html`<p class="empty">Der Zeitplan ist noch leer.</p>
         <cup-timeline-inspector @close=${this.onClose}>
-          ${this.renderForm(data, list)}
+          ${this.renderProblem()} ${this.renderForm(data, list)}
         </cup-timeline-inspector>`;
     }
     const on = this.axisOf(list);
-    const found = list.find((c) => c.key === this.selected?.clip);
-    const piece = found?.parts.find((p) => p.item.id === this.selected?.part);
-    // A part that is gone closes the panel: it must not turn into its block.
-    const clip = this.selected?.part && !piece ? undefined : found;
+    const panel = inspected(list, this.selected, !!this.adding);
     return html`${this.renderToolbar(data, list, on)}
       <div class="main">
         <cup-timeline
@@ -552,15 +583,15 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           @timeline-select=${this.onSelect}
         ></cup-timeline>
         ${
-          clip || this.adding
+          panel
             ? html`<cup-timeline-inspector
-                .clip=${clip}
-                .piece=${piece}
+                .clip=${panel.clip}
+                .piece=${panel.piece}
                 .performers=${data.performers}
                 @close=${this.onClose}
               >
                 ${this.renderProblem()}
-                ${this.renderForm(data, list, clip, piece)}
+                ${this.renderForm(data, list, panel.clip, panel.piece)}
               </cup-timeline-inspector>`
             : nothing
         }
@@ -577,14 +608,18 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   }
 
   private renderForm(data: Data, list: Clip[], clip?: Clip, piece?: Part) {
-    const merged = new Set(
-      data.flow.blocks.filter((b) => b.merged_into != null).map((b) => b.id),
-    );
-    const order = data.entries.map((e) => e.id).filter((id) => !merged.has(id));
+    const order = movable(data.entries, data.flow.blocks).map((e) => e.id);
     const id = clip ? entryOf(clip) : 0;
-    const titles = new Map(list.map((c) => [entryOf(c), c.title]));
+    // With day and time: several entries may have the same title.
+    const titles = new Map(
+      list.map((c) => [
+        entryOf(c),
+        `${c.title} (${formatDateTime(new Date(c.start))})`,
+      ]),
+    );
     const after = this.adding?.after;
     return html`<cup-timeline-form
+      ?busy=${this.busy}
       .clip=${clip}
       .piece=${piece}
       .entry=${data.entries.find((e) => e.id === id)}
@@ -603,6 +638,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
 
   override render() {
     const data = this.current;
+    const list = this.clips;
     const failed = this.data.status === TaskStatus.ERROR;
     return html`<div class="page" @keydown=${this.onKeyDown}>
       ${
@@ -617,8 +653,12 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           : nothing
       }
       ${this.busy ? html`<p class="muted" role="status">Speichert …</p>` : nothing}
-      ${this.selected || this.adding ? nothing : this.renderProblem()}
-      ${data ? this.renderTimeline(data) : failed ? nothing : html`<p class="empty">Lade Zeitplan …</p>`}
+      ${
+        data && inspected(list, this.selected, !!this.adding)
+          ? nothing
+          : this.renderProblem()
+      }
+      ${data ? this.renderTimeline(data, list) : failed ? nothing : html`<p class="empty">Lade Zeitplan …</p>`}
     </div>`;
   }
 }

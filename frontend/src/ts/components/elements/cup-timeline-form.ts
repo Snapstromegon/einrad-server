@@ -32,6 +32,13 @@ export default class CupTimelineForm extends LitElement {
         margin-bottom: 0.75rem;
       }
 
+      fieldset {
+        border: 0;
+        margin: 0;
+        padding: 0;
+        min-width: 0;
+      }
+
       form p {
         flex-basis: 100%;
       }
@@ -72,6 +79,8 @@ export default class CupTimelineForm extends LitElement {
 
   /** The selection; without one the form adds an entry. */
   @property({ attribute: false }) clip?: Clip;
+  /** An edit is being saved: nothing else can be sent. */
+  @property({ type: Boolean }) busy = false;
   @property({ attribute: false }) piece?: Part;
   @property({ attribute: false }) entry?: schemas.TimeplanListEntry;
   /** The entries' ids in the order they move in. */
@@ -496,7 +505,7 @@ export default class CupTimelineForm extends LitElement {
     </form>`;
   }
 
-  override render() {
+  private renderContent() {
     const { clip, piece, entry } = this;
     if (!clip) {
       return keyed(this.behind, this.renderNew());
@@ -509,5 +518,11 @@ export default class CupTimelineForm extends LitElement {
           ? this.renderEntry(clip, entry)
           : nothing,
     );
+  }
+
+  override render() {
+    return html`<fieldset ?disabled=${this.busy}>
+      ${this.renderContent()}
+    </fieldset>`;
   }
 }

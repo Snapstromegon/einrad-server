@@ -344,3 +344,19 @@ export const cluster = <T extends { start: number }>(
     }
     return groups;
   }, []);
+
+/**
+ * What the inspector shows of the selection, the new entry's form or an empty
+ * timeplan; `undefined` if it isn't there.
+ */
+export const inspected = (
+  clips: Clip[],
+  selected: { clip: string; part?: string } | undefined,
+  adding: boolean,
+) => {
+  const found = clips.find((c) => c.key === selected?.clip);
+  const piece = found?.parts.find((p) => p.item.id === selected?.part);
+  // A part that is gone closes the panel: it must not turn into its block.
+  const clip = selected?.part && !piece ? undefined : found;
+  return clip || adding || !clips.length ? { clip, piece } : undefined;
+};

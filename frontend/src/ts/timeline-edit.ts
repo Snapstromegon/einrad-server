@@ -111,9 +111,24 @@ const itemOf = (data: Loaded, id: number) =>
   data.items.find((item) => item.id === id);
 
 /** The entries as they move: blocks combined into another one go with it. */
-export const movable = (data: Loaded) =>
-  data.entries.filter(
-    (e) => typeof blockOf(itemOf(data, e.id))?.merged_into !== "number",
+export const movable = (
+  entries: Entry[],
+  blocks: { id: number; merged_into?: number | null }[],
+) => {
+  const merged = new Set(
+    blocks.filter((b) => typeof b.merged_into === "number").map((b) => b.id),
+  );
+  return entries.filter((e) => !merged.has(e.id));
+};
+
+/** The block an entry is combined into. */
+const mergedInto = (data: Loaded, entry: Entry | undefined) =>
+  entry && blockOf(itemOf(data, entry.id))?.merged_into;
+
+const movableOf = (data: Loaded) =>
+  movable(
+    data.entries,
+    data.entries.map((e) => ({ id: e.id, merged_into: mergedInto(data, e) })),
   );
 
 const fixed = (data: Loaded, entry: Entry) =>
@@ -135,25 +150,6 @@ const opensDay = (entries: Entry[], index: number) => {
   );
 };
 
-/**
- * The entry at `index` leaves its place: if its day began with it, the next
- * one takes its earliest start over. Returns whether it did.
- */
-const handOn = (entries: Entry[], index: number): Step[] => {
-  const next = entries[index + 1];
-  return opensDay(entries, index) && next && !next.earliest_start_time
-    ? [
-        {
-          command: "editTimeplanEntry",
-          body: {
-            ...entryBody(next),
-            earliest_start_time: entries[index].earliest_start_time ?? null,
-          },
-        },
-      ]
-    : [];
-};
-
 /** The earliest start that holds for what follows `entries`. */
 const startAfter = (entries: Entry[]) =>
   entries.findLast((e) => e.earliest_start_time)?.earliest_start_time ?? null;
@@ -172,11 +168,13 @@ const movedStart = (
   if (opens && behind?.earliest_start_time) {
     return behind.earliest_start_time;
   }
-  const day = startAfter(ahead);
   if (!ahead.length) {
-    // The first entry needs a start, or nothing has a time.
-    return own ?? behind?.earliest_start_time ?? null;
+    // The first entry needs a start, or nothing has a time; a later one than
+    // the first had would shift the whole event.
+    const starts = [own, behind?.earliest_start_time].filter((s) => s != null);
+    return starts.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
   }
+  const day = startAfter(ahead);
   return own && day && dayKey(new Date(own)) === dayKey(new Date(day))
     ? own
     : null;
@@ -186,7 +184,7 @@ const move = (
   data: Loaded,
   { id, before, opens }: Intent & { type: "move" },
 ): Planned => {
-  const entries = movable(data);
+  const entries = movableOf(data);
   const from = entries.findIndex((e) => e.id === id);
   let to =
     before === null
@@ -213,8 +211,14 @@ const move = (
     .filter((e) => e !== entry)
     .map((e) => (e.id === handed?.id ? handed : e));
   const behind = rest[to];
+  const newDay =
+    !!opens &&
+    opensDay(
+      entries,
+      entries.findIndex((e) => e.id === behind?.id),
+    );
   // Staying in place, a day's first entry only leaves it when asked to.
-  if (from === to && !opens && opensDay(entries, from)) {
+  if (from === to && !newDay && opensDay(entries, from)) {
     return { steps: [] };
   }
   const own = entry.earliest_start_time ?? null;
@@ -223,11 +227,7 @@ const move = (
     handed ? { ...entry, earliest_start_time: null } : entry,
     rest.slice(0, to),
     behind,
-    !!opens &&
-      opensDay(
-        entries,
-        entries.findIndex((e) => e.id === behind?.id),
-      ),
+    newDay,
   );
   if (from === to && start === own) {
     return { steps: [] };
@@ -413,6 +413,40 @@ const add = (intent: Intent & { type: "add" }): Planned => ({
   ],
 });
 
+const remove = (data: Loaded, entry: Entry): Planned => {
+  // Blocks combined into it show again once it is gone.
+  const staying = data.entries.filter((e) => {
+    const into = mergedInto(data, e);
+    return typeof into !== "number" || into === entry.id;
+  });
+  const index = staying.indexOf(entry);
+  let first = index;
+  while (first > 0 && mergedInto(data, staying[first - 1]) === entry.id) {
+    first--;
+  }
+  // If its day began with it, the first of its partners in front of it takes
+  // the start over, else whatever follows.
+  const heir = staying[first < index ? first : index + 1];
+  const handOn: Step[] =
+    opensDay(staying, index) && heir && !heir.earliest_start_time
+      ? [
+          {
+            command: "editTimeplanEntry",
+            body: {
+              ...entryBody(heir),
+              earliest_start_time: entry.earliest_start_time ?? null,
+            },
+          },
+        ]
+      : [];
+  return {
+    steps: [
+      ...handOn,
+      { command: "deleteTimeplanEntry", body: { id: entry.id } },
+    ],
+  };
+};
+
 export const plan = (intent: Intent, data: Loaded): Planned => {
   switch (intent.type) {
     case "move":
@@ -430,7 +464,7 @@ export const plan = (intent: Intent, data: Loaded): Planned => {
       if (intent.after === null) {
         return add(intent);
       }
-      const entries = movable(data);
+      const entries = movableOf(data);
       const index = entries.findIndex((e) => e.id === intent.after);
       if (index < 0) {
         return { refusal: GONE };
@@ -467,14 +501,10 @@ export const plan = (intent: Intent, data: Loaded): Planned => {
           ],
         };
       }
-      const entries = movable(data);
-      const index = entries.findIndex((e) => e.id === entry.id);
-      return {
-        steps: [
-          ...(index < 0 ? [] : handOn(entries, index)),
-          { command: "deleteTimeplanEntry", body: { id: entry.id } },
-        ],
-      };
+      if (fixed(data, entry)) {
+        return { refusal: FIXED };
+      }
+      return remove(data, entry);
     }
   }
 };

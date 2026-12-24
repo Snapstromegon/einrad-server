@@ -6,6 +6,7 @@ import {
   clips,
   cluster,
   disciplineOf,
+  inspected,
   lateness,
   levelOf,
   minuteOf,
@@ -256,5 +257,23 @@ describe("empty blocks", () => {
       [40],
       [45],
     ]);
+  });
+});
+
+describe("the inspector", () => {
+  const list = [{ key: "entry:1", parts: [] }];
+
+  test("is not there when what was selected is gone", () => {
+    assert.equal(inspected(list, { clip: "entry:2" }, false), undefined);
+    assert.equal(
+      inspected(list, { clip: "entry:1", part: "x" }, false),
+      undefined,
+    );
+  });
+
+  test("shows the selection, the new entry's form or an empty timeplan's", () => {
+    assert.equal(inspected(list, { clip: "entry:1" }, false).clip, list[0]);
+    assert.ok(inspected(list, undefined, true));
+    assert.ok(inspected([], { clip: "entry:1" }, false));
   });
 });

@@ -158,6 +158,49 @@ describe("moving entries", () => {
     ]);
   });
 
+  test("asked to open its own day, a day's first entry stays", () => {
+    const planned = plan(
+      { type: "move", id: 4, before: 5, opens: true },
+      data(twoDays()),
+    );
+    assert.deepEqual(planned.steps, []);
+  });
+
+  test("a day's only entry takes the start of the day it opens", () => {
+    const DAY3 = new Date(2027, 1, 14, 9).toISOString();
+    const planned = plan(
+      { type: "move", id: 3, before: 4, opens: true },
+      data([
+        entry(1, { earliest_start_time: DAY1 }),
+        entry(2),
+        entry(3, { earliest_start_time: DAY2 }),
+        entry(4, { earliest_start_time: DAY3 }),
+      ]),
+    );
+    assert.deepEqual(starts(planned), [[3, DAY3]]);
+  });
+
+  test("a new first entry from a later day takes the first day's start", () => {
+    const planned = plan(
+      { type: "move", id: 4, before: 1 },
+      data([
+        entry(1, { earliest_start_time: DAY1 }),
+        entry(2),
+        entry(3, { earliest_start_time: DAY2 }),
+        entry(4, {
+          earliest_start_time: new Date(2027, 1, 13, 17).toISOString(),
+        }),
+      ]),
+    );
+    assert.deepEqual(starts(planned), [[4, DAY1]]);
+    assert.deepEqual(commands(planned), [
+      ["edit", 4],
+      ["moveUp", 4],
+      ["moveUp", 4],
+      ["moveUp", 4],
+    ]);
+  });
+
   test("what has begun stays, and nothing passes it", () => {
     const begun = data(three(), { 1: { status: "Started" } });
     for (const id of [1, 3]) {
@@ -202,6 +245,34 @@ describe("editing entries", () => {
     assert.equal(step.body.show_photos, false);
     assert.equal(step.body.earliest_start_time, DAY1);
     assert.equal(step.body.duration_seconds, 600);
+  });
+
+  test("what has begun meanwhile is not deleted", () => {
+    const begun = data(three(), { 2: { status: "Started" } });
+    assert.ok(plan({ type: "delete", id: 2 }, begun).refusal);
+  });
+
+  test("a combined block that is first hands its start to its partner", () => {
+    // The partner shows again once the head is gone, wherever it is stored.
+    for (const order of [
+      [1, 2, 3],
+      [2, 1, 3],
+    ]) {
+      const byId = {
+        1: entry(1, { earliest_start_time: DAY1 }),
+        2: entry(2),
+        3: entry(3),
+      };
+      const merged = data(
+        order.map((id) => byId[id]),
+        { 2: { slots: [], merged_into: 1 } },
+      );
+      const planned = plan({ type: "delete", id: 1 }, merged);
+      assert.deepEqual(commands(planned), [
+        ["edit", 2],
+        ["delete", 1],
+      ]);
+    }
   });
 
   test("deleting the first entry hands its start on", () => {
