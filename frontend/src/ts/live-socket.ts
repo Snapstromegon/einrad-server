@@ -16,6 +16,8 @@ export const SPREAD_MS = 2000;
 export const SLOW_POLL_MS = 60_000;
 /** A refetch for an event that didn't work is tried again after this. */
 export const RETRY_MS = 5000;
+/** A socket this quiet is dead: the server sends a heartbeat every 10 s. */
+export const SILENCE_MS = 30_000;
 
 export interface LiveListener {
   /** Refetch what `topics` stand for, after `delayMs`. */
@@ -44,12 +46,17 @@ export class LiveHub {
   private connected = false;
   /** The connection was lost, so events may be missing. */
   private missed = false;
+  /** Drops a socket that went silent; JS can't see the pings. */
+  private watchdog?: ReturnType<typeof setTimeout>;
 
   constructor(createSocket?: (url: string) => SocketLike) {
     this.socket = new PlayerSocket({
       url: liveUrl,
       createSocket,
-      onOpen: () => this.subscribe(),
+      onOpen: () => {
+        this.expectMessage();
+        this.subscribe();
+      },
       onMessage: (message) => this.receive(message),
       onChange: () => {
         if (this.socket.state === "closed") {
@@ -105,7 +112,13 @@ export class LiveHub {
     }
   }
 
+  private expectMessage() {
+    clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => this.socket.reconnect(), SILENCE_MS);
+  }
+
   private lost() {
+    clearTimeout(this.watchdog);
     this.sent = "";
     this.subscribed.clear();
     this.missed = true;
@@ -122,6 +135,7 @@ export class LiveHub {
   }
 
   private receive(message: schemas.LiveMessage) {
+    this.expectMessage();
     switch (message.type) {
       case "subscribed": {
         // Changes from before the subscription weren't sent: fetch them.
@@ -176,6 +190,7 @@ export class LivePoll extends PollController implements LiveListener {
   private mounted = false;
   private readonly baseMs: number;
   private readonly slowMs: number;
+  private readonly jitterMs: number;
   private readonly topics: () => readonly string[];
   private readonly hub: LiveHub;
 
@@ -186,8 +201,9 @@ export class LivePoll extends PollController implements LiveListener {
     intervalMs: number,
     {
       slowMs = Math.max(intervalMs, SLOW_POLL_MS),
+      jitterMs = 0,
       hub = liveHub,
-    }: { slowMs?: number; hub?: LiveHub } = {},
+    }: { slowMs?: number; jitterMs?: number; hub?: LiveHub } = {},
   ) {
     super(host, intervalMs, async (signal) => {
       const changed = this.changedTopics;
@@ -208,6 +224,7 @@ export class LivePoll extends PollController implements LiveListener {
     });
     this.baseMs = intervalMs;
     this.slowMs = slowMs;
+    this.jitterMs = jitterMs;
     this.topics = topics;
     this.hub = hub;
   }
@@ -241,7 +258,8 @@ export class LivePoll extends PollController implements LiveListener {
     for (const topic of topics) {
       this.changedTopics.add(topic);
     }
-    const due = Date.now() + delayMs;
+    const delay = delayMs + Math.random() * this.jitterMs;
+    const due = Date.now() + delay;
     // A waiting refetch covers this one, unless this one is due sooner.
     if (this.pending !== undefined && this.due <= due) {
       return;
@@ -257,7 +275,7 @@ export class LivePoll extends PollController implements LiveListener {
       ) {
         this.request();
       }
-    }, delayMs);
+    }, delay);
   }
 
   connection(connected: boolean) {

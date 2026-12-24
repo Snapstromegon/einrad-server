@@ -6,6 +6,7 @@ import {
   LiveHub,
   LivePoll,
   RETRY_MS,
+  SILENCE_MS,
   SPREAD_MS,
 } from "../src/ts/live-socket.ts";
 
@@ -62,7 +63,7 @@ const setup = () => {
 const mount = (
   hub,
   topics,
-  { interval = 1000, callback = () => undefined, slowMs } = {},
+  { interval = 1000, callback = () => undefined, slowMs, jitterMs } = {},
 ) => {
   const host = { addController: () => undefined };
   const runs = [];
@@ -74,7 +75,7 @@ const mount = (
       return callback(signal, changed);
     },
     interval,
-    { hub, slowMs },
+    { hub, slowMs, jitterMs },
   );
   poll.hostConnected();
   return { poll, runs };
@@ -263,7 +264,11 @@ describe("live events", () => {
     server.accept();
     await advance(BURST_MS);
     const connected = runs.length;
-    await advance(59_000);
+    // Heartbeats keep the quiet socket alive.
+    for (const ms of [20_000, 20_000, 19_000]) {
+      await advance(ms);
+      server.send({ type: "heartbeat" });
+    }
     assert.equal(runs.length, connected);
     await advance(1000);
     assert.equal(runs.length, connected + 1);
@@ -329,6 +334,37 @@ describe("live events", () => {
     await flush();
     assert.deepEqual(runs.at(-1), ["timeplan"]);
     assert.equal(runs.length, 2);
+  });
+
+  test("replaces a socket that went silent", async () => {
+    const { hub, sockets, server } = setup();
+    mount(hub, ["timeplan"]);
+    server.accept();
+
+    await advance(SILENCE_MS - 1);
+    server.send({ type: "heartbeat" });
+    await advance(SILENCE_MS - 1);
+    assert.equal(sockets.length, 1);
+
+    await advance(1);
+    assert.equal(sockets.length, 2);
+    assert.equal(sockets[0].closed, true);
+  });
+
+  test("delays the refetch after an event by the jitter", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const { hub, server } = setup();
+    const { runs } = mount(hub, ["timeplan"], { jitterMs: 1000 });
+    server.accept();
+    await advance(BURST_MS + 500);
+    runs.length = 0;
+
+    server.changed("timeplan");
+    await advance(BURST_MS + 499);
+    assert.equal(runs.length, 0);
+    await advance(1);
+    assert.equal(runs.length, 1);
+    vi.restoreAllMocks();
   });
 
   test("reconnects for a new login", async () => {
