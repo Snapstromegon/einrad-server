@@ -4,13 +4,14 @@ import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
 import { pairingUrl } from "../../displays";
+import { nextItemName, plannedEnd, runningBoardState } from "../../info-board";
 import { client, type schemas } from "../../apiClient";
 import { displayColors, lightColors } from "../../styles/theme";
 import "../elements/cup-timeplan.js";
 import "../elements/cup-clock.js";
 import "../elements/cup-countdown.js";
 import "../elements/cup-fotobox.js";
-import "../elements/cup-kuerfoto-slideshow.js";
+import "../elements/cup-board-state.js";
 import "../elements/cup-qr.js";
 import "../elements/cup-hall-video.js";
 import { type HallPlayback, nextVideoAct } from "../../video-sync";
@@ -21,10 +22,8 @@ import {
 import {
   actClubNames,
   actParticipantsLabel,
-  awardPicture,
   blockOf,
   blockPlayedActs,
-  breakEnd,
   customOf,
   breakImage,
   competitionLogo,
@@ -246,14 +245,8 @@ export default class CupViewInfoBoard extends LitElement {
         position: relative;
         width: 100%;
         height: 100%;
-        .break cup-kuerfoto-slideshow {
-          width: 100%;
-          min-height: 0;
-          flex: 1;
-        }
         .break,
         .warmup,
-        .block-break,
         .act {
           display: flex;
           flex-direction: column;
@@ -426,7 +419,7 @@ export default class CupViewInfoBoard extends LitElement {
   /** The footer's sponsors, loaded now and then (#291). */
   @state() sponsors: schemas.Sponsor[] = [];
   private sponsorsLoadedAt = 0;
-  /** The Kürfotos the music control shows during an award ceremony. */
+  /** The Kürfotos the music control shows. */
   @state() kuerfotos: string[] = [];
 
   /**
@@ -534,7 +527,7 @@ export default class CupViewInfoBoard extends LitElement {
     }
     await this.refreshSponsors(signal);
     const status = timeplanStatus(timeplan);
-    await this.refreshKuerfotos(status, signal);
+    await this.refreshKuerfotos(timeplan, signal);
     const raw = JSON.stringify(timeplan);
     if (raw !== this.lastRawTimeplan) {
       this.predictedTimeplan = timeplan;
@@ -545,10 +538,13 @@ export default class CupViewInfoBoard extends LitElement {
     }
   }
 
-  /** Only an award entry shows Kürfotos; the old ones stay if it fails. */
-  private async refreshKuerfotos(status: TimeplanStatus, signal?: AbortSignal) {
+  /** Only a state with the ceremony shows Kürfotos; the old ones stay if it fails. */
+  private async refreshKuerfotos(
+    timeplan: schemas.Timeplan,
+    signal?: AbortSignal,
+  ) {
     let kuerfotos: string[] = [];
-    if (status === TimeplanStatus.Award) {
+    if (runningBoardState(timeplan)?.blocks.includes("award")) {
       try {
         kuerfotos = await unwrap(client.getShownKuerfotos({ signal }));
       } catch (error) {
@@ -656,19 +652,6 @@ export default class CupViewInfoBoard extends LitElement {
             )}
           ></cup-countdown>
         </div>`;
-      case TimeplanStatus.BlockBreak: {
-        // It runs until "Weiter"; the countdown stays at 0 after its time.
-        const pause = currentTimeplanBreak(timeplan);
-        return html`<div class="block-break">
-          <h1>${pause?.label}</h1>
-          <h2>${currentBlock?.description}</h2>
-          ${
-            pause
-              ? html`<cup-countdown .time=${breakEnd(pause)}></cup-countdown>`
-              : nothing
-          }
-        </div>`;
-      }
       case TimeplanStatus.Act:
         return html`<div class="act">
           ${
@@ -693,29 +676,23 @@ export default class CupViewInfoBoard extends LitElement {
             <cup-clock></cup-clock>
           </section>
         </div>`;
+      case TimeplanStatus.BlockBreak:
       case TimeplanStatus.Award: {
-        // A custom entry: its name and the clock, with the shown Kürfotos
-        // or else the break image, unless it asks for the clock alone.
-        const custom = customOf(currentEntry);
-        const picture = awardPicture(custom);
-        return html`<div class="break">
-          ${
-            picture || this.kuerfotos.length
-              ? html`<cup-kuerfoto-slideshow .photos=${this.kuerfotos}>
-                  ${
-                    picture
-                      ? html`<cup-fotobox
-                          src=${picture}
-                          auto-reload
-                        ></cup-fotobox>`
-                      : nothing
-                  }
-                </cup-kuerfoto-slideshow>`
-              : nothing
-          }
-          <h1>${custom?.label ?? "Siegerehrung"}</h1>
-          <cup-clock></cup-clock>
-        </div>`;
+        // A break of a block or a custom entry: what its state says.
+        const pause = currentTimeplanBreak(timeplan);
+        const custom = pause ? undefined : customOf(currentEntry);
+        const running = pause ?? custom;
+        return html`<cup-board-state
+          .state=${running?.info_board}
+          .label=${running?.label ?? ""}
+          .subtitle=${pause ? currentBlock?.description : undefined}
+          .countdownEnd=${plannedEnd(
+            pause ? pause.started_at : currentEntry?.started_at,
+            running?.duration_seconds ?? 0,
+          )}
+          .nextItem=${nextItemName(timeplan)}
+          .kuerfotos=${this.kuerfotos}
+        ></cup-board-state>`;
       }
     }
     return nothing;

@@ -7,17 +7,6 @@ import {
   vi,
 } from "vite-plus/test";
 import { boardAction, SLIDE_MS, Slideshow } from "../src/ts/kuerfotos.ts";
-import { awardPicture, breakImage } from "../src/ts/utils.ts";
-
-describe("awardPicture", () => {
-  test("is the break image instead of random photos", () => {
-    expect(awardPicture({ show_photos: true })).toBe(breakImage());
-  });
-
-  test("is nothing for an entry with the clock alone", () => {
-    expect(awardPicture({ show_photos: false })).toBeUndefined();
-  });
-});
 
 describe("boardAction", () => {
   test("offers to show the photos of an act that has some", () => {

@@ -39,7 +39,7 @@ export const takenDuring = (modified: string, ranges: TimeRange[]) => {
 
 /**
  * What an award queue entry offers for its act's Kürfotos on the info board;
- * `blocked`: only while the timeplan is at an award entry.
+ * `blocked`: only while the info board shows the ceremony.
  */
 export const boardAction = (
   actId: string,
