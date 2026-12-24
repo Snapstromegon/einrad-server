@@ -263,6 +263,10 @@ _Avoid_: Finalist (it fills no slot)
 The order of everything on the competition days, from which the expected times are predicted.
 _Avoid_: Schedule, Ablaufplan
 
+**Stream**:
+One row of the **Timeplan**: things that follow each other in one place, listed flat in the order they start in: **Warm-ups**, acts, finalist slots, **Breaks** and **Custom entries**. Today there is one.
+_Avoid_: Track, lane
+
 **Block** (Startblock):
 A timeplan entry that is the home of one **Category** or one **Final**, whose starts run there by default. It can hold any acts and finalist slots, of several categories and finals, and they may interleave (ADR 0036). An emptied block whose starts all run in one other block shows as part of it, under both names.
 _Avoid_: Heat, Vorlauf, Vorlaufklasse, Session

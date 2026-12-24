@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 const COMPETITION: &str = include_str!("fixtures/competition.toml");
 
 /// The endpoints with start list or timeplan content.
-const HIDDEN_WHILE_UNPUBLISHED: [&str; 4] = [
+const HIDDEN_WHILE_UNPUBLISHED: [&str; 5] = [
     "/api/query/startlist",
     "/api/query/get_startlist_csv",
     "/api/query/predict_timeplan",
+    "/api/query/timeplan_flow",
     "/api/query/list_timeplan",
 ];
 
