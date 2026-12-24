@@ -241,6 +241,9 @@ impl QueueState {
     }
 }
 
+/// The running custom entry (`timeplan` id) or break (also its slot's id).
+type BoardEntry = (i64, Option<i64>);
+
 /// A song in the award ceremony queue.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct QueueEntry {
@@ -329,7 +332,8 @@ pub enum ControllerMessage {
     },
     QueueClear,
     /// Shows this act's Kürfotos on the info board instead of any others;
-    /// `None` hides them. Showing needs a running custom timeplan entry.
+    /// `None` hides them. Showing needs a running entry or break whose info
+    /// board state has the ceremony block.
     ShowKuerfotos {
         act_id: Option<ActId>,
     },
@@ -420,7 +424,7 @@ struct Inner {
     /// it (see [`PlayerHub::refresh_queue`]).
     queue: Vec<QueueEntry>,
     /// The custom timeplan entry and the act whose Kürfotos were chosen in it.
-    shown_kuerfotos: Option<(i64, ActId)>,
+    shown_kuerfotos: Option<(BoardEntry, ActId)>,
     next_serial: u64,
     timing: Timing,
 }
@@ -1164,10 +1168,12 @@ impl PlayerHub {
                     None => None,
                     Some(act_id) => {
                         let entry = self
-                            .running_custom_entry()
+                            .running_kuerfoto_entry()
                             .await
                             .map_err(|e| e.to_string())?
-                            .ok_or("Fotos lassen sich nur während der Siegerehrung zeigen.")?;
+                            .ok_or(
+                                "Fotos lassen sich nur zeigen, während das Info-Board die Siegerehrung vorsieht.",
+                            )?;
                         Some((entry, act_id))
                     }
                 };
@@ -1321,11 +1327,20 @@ impl PlayerHub {
         Ok(())
     }
 
-    async fn running_custom_entry(&self) -> Result<Option<i64>, sqlx::Error> {
+    /// The running custom entry or break, if its info board state has the
+    /// ceremony block.
+    async fn running_kuerfoto_entry(&self) -> Result<Option<BoardEntry>, sqlx::Error> {
         let db = self.db.get().await.clone();
-        sqlx::query_scalar(
-            "SELECT id FROM timeplan
-            WHERE kind = 'custom' AND started_at IS NOT NULL AND ended_at IS NULL",
+        sqlx::query_as(
+            "SELECT t.id, s.id FROM timeplan t
+            LEFT JOIN timeplan_slots s ON s.timeplan_id = t.id AND s.label IS NOT NULL
+                AND s.started_at IS NOT NULL AND s.ended_at IS NULL
+            WHERE t.started_at IS NOT NULL AND t.ended_at IS NULL
+                AND EXISTS (
+                    SELECT 1 FROM info_board_state_blocks b
+                    WHERE b.state_id = COALESCE(t.info_board_state_id, s.info_board_state_id)
+                        AND b.block = 'award'
+                )",
         )
         .fetch_optional(&db)
         .await
@@ -1337,13 +1352,14 @@ impl PlayerHub {
         let Some((entry, act_id)) = self.lock().shown_kuerfotos else {
             return Ok(None);
         };
-        Ok((self.running_custom_entry().await? == Some(entry)).then_some(act_id))
+        Ok((self.running_kuerfoto_entry().await? == Some(entry)).then_some(act_id))
     }
 
-    /// Forgets the choice once the timeplan left its entry, so stepping back
-    /// doesn't bring the photos back, and tells the controllers.
-    async fn drop_stale_kuerfotos(&self) -> Result<(), sqlx::Error> {
-        let running = self.running_custom_entry().await?;
+    /// Forgets the choice once the timeplan left its entry, or the entry no
+    /// longer shows Kürfotos, so they don't come back later, and tells the
+    /// controllers.
+    pub async fn drop_stale_kuerfotos(&self) -> Result<(), sqlx::Error> {
+        let running = self.running_kuerfoto_entry().await?;
         let mut inner = self.lock();
         if inner
             .shown_kuerfotos

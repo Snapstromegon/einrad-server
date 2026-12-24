@@ -53,7 +53,7 @@ async fn an_export_imports_into_a_fresh_database_and_exports_the_same() {
     // own Einfahrzeit, an internal entry.
     for body in [
         json!({ "kind": "acts", "label": "Nachstarter", "einfahrzeit_seconds": 300 }),
-        json!({ "label": "Jurybesprechung", "duration_seconds": 900, "internal": true, "show_photos": false }),
+        json!({ "label": "Jurybesprechung", "duration_seconds": 900, "internal": true }),
     ] {
         let response = app
             .post("/api/command/add_timeplan_entry", body, Some(&admin))

@@ -21,10 +21,11 @@ use crate::{
     competition::Competition,
     config::{
         Branding, CategoryConfig, CompetitionConfig, CompetitionFile, FinalConfig, HeatConfig,
-        SponsorConfig, TimeplanEntryConfig,
+        InfoBoardStateConfig, SponsorConfig, TimeplanEntryConfig,
     },
     finals,
     images::{self, Image, ImageUrl},
+    info_board::{BoardBlock, BoardMode, DEFAULT_ENTRY_STATE},
     jury::{JuryUnitKind, UnitSettings},
     jury_sessions,
     logo::{Format, SvgLogo},
@@ -260,6 +261,38 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
         });
     }
 
+    let mut info_board_states: Vec<InfoBoardStateConfig> = Vec::new();
+    for row in sqlx::query!(
+        r#"
+        SELECT
+            s.name,
+            s.mode as "mode!: BoardMode",
+            s.rotation_seconds,
+            b.block as "block!: BoardBlock"
+        FROM info_board_states s
+        JOIN info_board_state_blocks b ON b.state_id = s.id
+        ORDER BY s.name, b.position
+        "#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        if info_board_states
+            .last()
+            .is_none_or(|state| state.name != row.name)
+        {
+            info_board_states.push(InfoBoardStateConfig {
+                name: row.name,
+                mode: row.mode,
+                rotation_seconds: row.rotation_seconds,
+                blocks: Vec::new(),
+            });
+        }
+        if let Some(state) = info_board_states.last_mut() {
+            state.blocks.push(row.block);
+        }
+    }
+
     let timeplan = sqlx::query!(
         r#"
         SELECT
@@ -267,7 +300,9 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             (SELECT name FROM categories WHERE categories.id = timeplan.category_id) as category,
             (SELECT code FROM finals WHERE finals.id = timeplan.final_id) as final_name,
             label, duration_seconds,
-            einfahrzeit_seconds, show_photos, internal,
+            einfahrzeit_seconds, internal,
+            (SELECT name FROM info_board_states
+                WHERE info_board_states.id = timeplan.info_board_state_id) as "state: String",
             earliest_start_time as "earliest_start_time: OffsetDateTime"
         FROM timeplan ORDER BY position, id
         "#
@@ -283,7 +318,8 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
         label: row.label,
         duration_minutes: row.duration_seconds.map(minutes),
         einfahrzeit_minutes: row.einfahrzeit_seconds.map(minutes),
-        show_photos: row.show_photos,
+        info_board_state: row.state.filter(|name| name != DEFAULT_ENTRY_STATE),
+        show_photos: None,
         internal: row.internal,
         earliest_start: row.earliest_start_time,
     })
@@ -302,6 +338,7 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             categories,
             heats,
             finals: final_configs,
+            info_board_states,
             timeplan,
         },
         left_out,

@@ -23,6 +23,7 @@ pub mod http_server;
 pub mod ids;
 pub mod image_fetch;
 pub mod images;
+pub mod info_board;
 pub mod jury;
 pub mod jury_sessions;
 pub mod jwt;

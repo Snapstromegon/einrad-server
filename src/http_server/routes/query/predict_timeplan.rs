@@ -10,6 +10,7 @@ use crate::{
         ClientError, HttpError,
         extractor::{auth::Granted, startlist::StartlistAccess},
     },
+    info_board::BoardState,
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
     timeplan::{self, Audience, EntryKind, HallVideo, Slot, Start},
@@ -140,6 +141,8 @@ pub struct TimeplanBreak {
     pub id: i64,
     pub label: String,
     pub duration_seconds: i64,
+    /// What the info board shows while it runs.
+    pub info_board: BoardState,
     #[serde(with = "time::serde::iso8601::option")]
     pub started_at: Option<time::OffsetDateTime>,
     #[serde(with = "time::serde::iso8601::option")]
@@ -262,8 +265,8 @@ pub enum TimeplanEntry {
     Custom {
         label: String,
         duration_seconds: i64,
-        /// The break image next to the clock on the info board.
-        show_photos: bool,
+        /// What the info board shows while it runs.
+        info_board: BoardState,
         /// Only the organizer team sees it (Interner Zeitplaneintrag).
         internal: bool,
     },
@@ -497,6 +500,7 @@ pub fn predict_from(
                             slots.push(TimeplanSlot::Break(TimeplanBreak {
                                 status: TimeplanItemStatus::of(pause.started_at, pause.ended_at)?,
                                 id: pause.id,
+                                info_board: pause.info_board.clone(),
                                 label: pause.label.clone(),
                                 duration_seconds: pause.duration_seconds,
                                 started_at: pause.started_at,
@@ -583,6 +587,7 @@ pub fn predict_from(
                             slots.push(TimeplanSlot::Break(TimeplanBreak {
                                 status: TimeplanItemStatus::of(pause.started_at, pause.ended_at)?,
                                 id: pause.id,
+                                info_board: pause.info_board.clone(),
                                 label: pause.label.clone(),
                                 duration_seconds: pause.duration_seconds,
                                 started_at: pause.started_at,
@@ -689,14 +694,14 @@ pub fn predict_from(
                     slots,
                 }
             }
-            EntryKind::Custom => match (entry.duration_seconds, entry.label) {
-                (Some(duration), Some(label)) => {
+            EntryKind::Custom => match (entry.duration_seconds, entry.label, entry.info_board) {
+                (Some(duration), Some(label), Some(info_board)) => {
                     next_predicted_start_time += time::Duration::seconds(duration);
                     next_planned_start_time += time::Duration::seconds(duration);
                     TimeplanEntry::Custom {
                         label,
                         duration_seconds: duration,
-                        show_photos: entry.show_photos,
+                        info_board,
                         internal: entry.internal,
                     }
                 }
@@ -734,6 +739,8 @@ pub fn predict_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::InfoBoardStateId;
+    use crate::info_board::{BoardBlock, BoardMode};
     use crate::timeplan::{ActSlot, BreakSlot, CategoryInfo, Entry, FinalistSlot, planned_starts};
     use time::macros::datetime;
     use time::{Duration, OffsetDateTime};
@@ -800,6 +807,12 @@ mod tests {
     fn pause(minutes: i64) -> Slot {
         Slot::Break(BreakSlot {
             id: 1,
+            info_board: BoardState {
+                id: InfoBoardStateId::new(),
+                mode: BoardMode::Together,
+                rotation_seconds: None,
+                blocks: vec![BoardBlock::Countdown],
+            },
             label: "Pause".into(),
             duration_seconds: minutes * 60,
             started_at: None,
@@ -838,7 +851,7 @@ mod tests {
             final_id: None,
             final_name: None,
             einfahrzeit_override: None,
-            show_photos: true,
+            info_board: None,
             internal: false,
             started_at: None,
             ended_at: None,

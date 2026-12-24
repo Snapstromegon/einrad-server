@@ -6,7 +6,7 @@
 //! purpose with `--replace-competition` or the admin UI's import. See
 //! [`apply`] and [`preview`].
 
-use crate::ids::{CategoryId, FinalId, HeatId, JudgeId, JuryUnitId};
+use crate::ids::{CategoryId, FinalId, HeatId, InfoBoardStateId, JudgeId, JuryUnitId};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
@@ -21,11 +21,12 @@ use crate::{
     competition::{Competition, upsert_competition},
     config::{
         Branding, CategoryConfig, CompetitionConfig, CompetitionFile, FinalConfig, HeatConfig,
-        JurySessionConfig, Settings, SponsorConfig, TimeplanEntryConfig,
+        InfoBoardStateConfig, JurySessionConfig, Settings, SponsorConfig, TimeplanEntryConfig,
     },
     finals::{self, SlotGroup},
     heats::{self, Discipline},
     images::{self, Image, ImageUrl, Slot},
+    info_board::{DEFAULT_ENTRY_STATE, check_state, is_default_state},
     jury::{JudgeTask, JuryUnitKind, UnitSettings},
     jury_sessions,
     logo::{Logo, SvgLogo},
@@ -659,6 +660,11 @@ pub fn validate_timeplan(
                 "Timeplan entry {position}: only custom entries can be internal."
             ));
         }
+        if kind == EntryKind::Acts && entry.info_board_state.is_some() {
+            return Err(format!(
+                "Timeplan entry {position}: only custom entries have an info_board_state."
+            ));
+        }
         if kind == EntryKind::Custom && entry.einfahrzeit_minutes.is_some() {
             return Err(format!(
                 "Timeplan entry {position}: only start blocks have einfahrzeit_minutes."
@@ -807,6 +813,7 @@ pub enum Part {
     Heats,
     Finals,
     JurySessions,
+    InfoBoardStates,
     Timeplan,
 }
 
@@ -821,6 +828,7 @@ impl Part {
             Part::Heats => "the heats",
             Part::Finals => "the finals",
             Part::JurySessions => "the jury sessions",
+            Part::InfoBoardStates => "the info board states",
             Part::Timeplan => "the timeplan",
         }
     }
@@ -1130,6 +1138,7 @@ struct Snapshot {
     heats: Vec<String>,
     finals: Vec<String>,
     jury_sessions: Vec<String>,
+    info_board_states: Vec<String>,
     timeplan: Vec<String>,
 }
 
@@ -1195,11 +1204,20 @@ impl Snapshot {
             )
             .await?,
             jury_sessions: Vec::new(),
+            info_board_states: rows(
+                r#"SELECT json_array(name, mode, rotation_seconds,
+                    (SELECT json_group_array(block) FROM (SELECT block FROM info_board_state_blocks
+                        WHERE state_id = info_board_states.id ORDER BY position)))
+                FROM info_board_states ORDER BY name"#,
+            )
+            .await?,
             timeplan: rows(
                 r#"SELECT json_array(earliest_start_time, duration_seconds, label,
                     (SELECT name FROM categories WHERE categories.id = timeplan.category_id),
                     (SELECT code FROM finals WHERE finals.id = timeplan.final_id),
-                    kind, show_photos, internal, einfahrzeit_seconds)
+                    kind, (SELECT name FROM info_board_states
+                        WHERE info_board_states.id = timeplan.info_board_state_id),
+                    internal, einfahrzeit_seconds)
                 FROM timeplan ORDER BY position, id"#,
             )
             .await?,
@@ -1220,6 +1238,10 @@ impl Snapshot {
             (
                 self.jury_sessions != other.jury_sessions,
                 Part::JurySessions,
+            ),
+            (
+                self.info_board_states != other.info_board_states,
+                Part::InfoBoardStates,
             ),
             (self.timeplan != other.timeplan, Part::Timeplan),
         ]
@@ -1251,6 +1273,73 @@ fn dropped_warning(dropped: &Dropped) -> Option<String> {
 /// that depends on them is dropped, club data is kept. Judge registrations
 /// follow their heat or final by name; the others go on the unmapped list
 /// (`judge_registration_unmapped`) in the same transaction.
+/// Makes the file's states the database's; the default states stay, also if
+/// the file leaves them out. A file without states changes nothing. Call it
+/// while no timeplan entry uses a state.
+async fn write_info_board_states(
+    conn: &mut sqlx::SqliteConnection,
+    states: &[InfoBoardStateConfig],
+) -> Result<(), String> {
+    if states.is_empty() {
+        return Ok(());
+    }
+    let mut names = HashSet::new();
+    for state in states {
+        let name = state.name.trim();
+        check_state(name, state.mode, state.rotation_seconds, &state.blocks)
+            .map_err(|e| format!("Info board state {name}: {e}"))?;
+        if !names.insert(name) {
+            return Err(format!("Info board state {name} is defined twice."));
+        }
+    }
+    let old = sqlx::query_scalar!("SELECT name FROM info_board_states")
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db_error)?;
+    for name in old {
+        if !names.contains(name.as_str()) && !is_default_state(&name) {
+            sqlx::query!("DELETE FROM info_board_states WHERE name = ?", name)
+                .execute(&mut *conn)
+                .await
+                .map_err(db_error)?;
+        }
+    }
+    for state in states {
+        let name = state.name.trim();
+        let new_id = InfoBoardStateId::new();
+        let id = sqlx::query_scalar!(
+            r#"INSERT INTO info_board_states (id, name, mode, rotation_seconds)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (name) DO UPDATE SET
+                mode = excluded.mode, rotation_seconds = excluded.rotation_seconds
+            RETURNING id as "id!: InfoBoardStateId""#,
+            new_id,
+            name,
+            state.mode,
+            state.rotation_seconds
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        sqlx::query!("DELETE FROM info_board_state_blocks WHERE state_id = ?", id)
+            .execute(&mut *conn)
+            .await
+            .map_err(db_error)?;
+        for (position, block) in (0_i64..).zip(&state.blocks) {
+            sqlx::query!(
+                "INSERT INTO info_board_state_blocks (state_id, position, block) VALUES (?, ?, ?)",
+                id,
+                position,
+                block
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(db_error)?;
+        }
+    }
+    Ok(())
+}
+
 async fn write(
     conn: &mut sqlx::SqliteConnection,
     file: &CompetitionFile,
@@ -1548,6 +1637,8 @@ async fn write(
         info!("Seeded {} finals from the competition file", resolved.len());
     }
 
+    write_info_board_states(conn, &file.info_board_states).await?;
+
     if !timeplan.is_empty() {
         let category_names: Vec<String> =
             sqlx::query_scalar!(r#"SELECT name as "name!" FROM categories"#)
@@ -1582,11 +1673,35 @@ async fn write(
                 ),
                 None => None,
             };
+            let state = match kind {
+                EntryKind::Acts => None,
+                EntryKind::Custom => {
+                    let name = entry
+                        .info_board_state
+                        .as_deref()
+                        .unwrap_or(DEFAULT_ENTRY_STATE);
+                    Some(
+                        sqlx::query_scalar!(
+                            r#"SELECT id as "id!: InfoBoardStateId" FROM info_board_states
+                            WHERE name = ?"#,
+                            name
+                        )
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .map_err(db_error)?
+                        .ok_or_else(|| {
+                            format!(
+                                "Timeplan entry {position}: info board state {name} doesn't exist."
+                            )
+                        })?,
+                    )
+                }
+            };
             sqlx::query!(
                 r#"
                 INSERT INTO timeplan (
                     earliest_start_time, duration_seconds, label, category_id, final_id, kind,
-                    show_photos, internal, position, einfahrzeit_seconds
+                    info_board_state_id, internal, position, einfahrzeit_seconds
                 )
                 VALUES (?, ?, ?, (SELECT id FROM categories WHERE name = ?), ?, ?, ?, ?, ?, ?)
                 "#,
@@ -1596,7 +1711,7 @@ async fn write(
                 entry.category,
                 final_id,
                 kind,
-                entry.show_photos,
+                state,
                 entry.internal,
                 position,
                 einfahrzeit_seconds,
