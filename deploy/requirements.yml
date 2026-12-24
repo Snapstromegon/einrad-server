@@ -2,6 +2,6 @@
 #
 #   ansible-galaxy collection install -r deploy/requirements.yml
 collections:
-  # mailpit.yml: docker_container.
+  # mailpit.yml, and preview.yml with nats_enabled: docker_container.
   - name: community.docker
     version: ">=5.0.0,<6.0.0"
