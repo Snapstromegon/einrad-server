@@ -13,6 +13,7 @@ mod get_kuerfoto_image;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
+mod get_shown_kuerfotos;
 pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
@@ -67,6 +68,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(get_kuerfoto_image::get_kuerfoto_image))
         .routes(routes!(list_kuerfotos::list_kuerfotos))
         .routes(routes!(list_photo_folders::list_photo_folders))
+        .routes(routes!(get_shown_kuerfotos::get_shown_kuerfotos))
         .routes(routes!(list_photos::list_photos))
         .routes(routes!(get_act::get_act))
         .routes(routes!(get_song::get_song))

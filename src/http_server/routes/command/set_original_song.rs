@@ -1,13 +1,16 @@
+use std::sync::Arc;
+
 use crate::ids::ActId;
-use axum::{Extension, Json};
+use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 use utoipa::ToSchema;
 
 use crate::{
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{ClientError, HttpError, extractor::auth::Auth},
+    player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
-    roles::permit,
+    roles::Permission,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -20,6 +23,7 @@ pub struct SetOriginalSongBody {
 }
 
 /// Choose whether an act should play its uploaded song or normalized copy.
+/// Its cued song is loaded in the new version, after it ends if it plays.
 #[utoipa::path(
     post,
     tags=["command", "admin"],
@@ -33,12 +37,16 @@ pub struct SetOriginalSongBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, player_hub, auth))]
 pub async fn set_original_song(
     Extension(db): Extension<ReloadableSqlite>,
-    auth: Granted<permit::CheckSongs>,
+    Extension(player_hub): Extension<Arc<PlayerHub>>,
+    auth: Auth,
     Json(body): Json<SetOriginalSongBody>,
 ) -> Result<Json<SetOriginalSongResponse>, HttpError> {
+    if !auth.can(Permission::CheckSongs) && !auth.can(Permission::ControlMusic) {
+        return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
+    }
     let db = db.get().await.clone();
     let updated = sqlx::query!(
         "UPDATE acts SET use_original_song = ? WHERE id = ?",
@@ -60,5 +68,8 @@ pub async fn set_original_song(
             "normalized"
         }
     );
+    if let Err(e) = player_hub.original_choice_changed(body.act_id).await {
+        warn!("Couldn't load the chosen song version: {e}");
+    }
     Ok(Json(SetOriginalSongResponse {}))
 }
