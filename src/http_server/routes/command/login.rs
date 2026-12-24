@@ -9,7 +9,11 @@ use serde::{Deserialize, Serialize};
 use tracing::instrument;
 use utoipa::ToSchema;
 
-use crate::{http_server::HttpError, jwt::JWTConfig, reloadable_sqlite::ReloadableSqlite};
+use crate::{
+    http_server::{ClientError, HttpError},
+    jwt::JWTConfig,
+    reloadable_sqlite::ReloadableSqlite,
+};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LoginResponse {
@@ -31,9 +35,9 @@ impl std::fmt::Debug for LoginBody {
     }
 }
 
-/// Login a new user.
+/// Log in with email and password.
 ///
-/// This endpoint is used to create a new user.
+/// Sets the `jwt` cookie. An unknown email and a wrong password both answer 401.
 #[utoipa::path(
     post,
     tags=["command", "user"],
@@ -41,7 +45,8 @@ impl std::fmt::Debug for LoginBody {
     request_body=LoginBody,
     responses(
         (status=200, content_type="application/json", body=LoginResponse),
-        (status=401, content_type="application/json", body=String),
+        (status=401, content_type="application/json", body=ClientError),
+        (status=500, content_type="application/json", body=ClientError),
     ),
 )]
 #[instrument(skip(db))]
@@ -67,7 +72,16 @@ pub async fn login(
         HttpError::InvalidCredentials
     })?;
 
-    if verify_password(body.password, &user.password).is_ok() {
+    // Verifying is slow on purpose, so not on an async worker.
+    let password_matches =
+        tokio::task::spawn_blocking(move || verify_password(body.password, &user.password).is_ok())
+            .await
+            .map_err(|e| {
+                tracing::error!("Password check failed to run: {:?}", e);
+                HttpError::InternalServerError
+            })?;
+
+    if password_matches {
         Ok((
             jwt_config.add_jwt_cookie(cookies, user.id).map_err(|e| {
                 tracing::error!("Failed to add JWT cookie: {:?}", e);

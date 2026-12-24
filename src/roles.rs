@@ -165,7 +165,8 @@ permissions! {
     CheckIn,
     /// The medals and trophies to prepare.
     ViewMedals,
-    /// Playback, the live timeplan and award ceremonies.
+    /// Playback, the live timeplan and award ceremonies, and whether an act
+    /// plays its original or its normalized song.
     ControlMusic,
     /// The moderation screen.
     ViewModeration,
@@ -266,7 +267,8 @@ impl Role {
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
             ],
-            Role::MusicCheck => &[P::CheckSongs],
+            // Checks the music before the start list is published.
+            Role::MusicCheck => &[P::ViewUnpublishedStartlist, P::CheckSongs],
             // Photographs the acts; no write access besides their photos.
             Role::Photographer => &[
                 P::ViewModeration,
@@ -393,7 +395,10 @@ mod tests {
                     P::ViewUnpublishedStartlist,
                 ],
             ),
-            (Role::MusicCheck, vec![P::CheckSongs]),
+            (
+                Role::MusicCheck,
+                vec![P::ViewUnpublishedStartlist, P::CheckSongs],
+            ),
             (
                 Role::Photographer,
                 vec![

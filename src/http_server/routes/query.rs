@@ -9,9 +9,11 @@ mod get_club_mail_options;
 mod get_competition_images;
 mod get_competition_settings;
 mod get_federation_representatives;
+mod get_kuerfoto_image;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
+mod get_shown_kuerfotos;
 pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
@@ -20,6 +22,7 @@ mod get_system_status;
 mod get_video_application;
 mod get_video_application_media;
 mod get_video_application_pdf;
+mod get_video_playback;
 pub mod get_video_qualification_settings;
 mod get_video_url_hint;
 mod juryplan;
@@ -45,19 +48,26 @@ mod list_heats;
 mod list_judges;
 mod list_jury_plan;
 mod list_jury_units;
+mod list_kuerfotos;
 mod list_missing_songs;
 mod list_pair_requests;
+mod list_photos;
 mod list_riders;
 mod list_sponsors;
 mod list_timeplan;
 mod list_users;
 mod list_video_applications;
+mod list_work_queues;
 pub(crate) mod predict_timeplan;
 mod startlist;
 mod whoami;
 
 pub fn get_query_router() -> OpenApiRouter {
     OpenApiRouter::new()
+        .routes(routes!(get_kuerfoto_image::get_kuerfoto_image))
+        .routes(routes!(list_kuerfotos::list_kuerfotos))
+        .routes(routes!(get_shown_kuerfotos::get_shown_kuerfotos))
+        .routes(routes!(list_photos::list_photos))
         .routes(routes!(get_act::get_act))
         .routes(routes!(get_song::get_song))
         .routes(routes!(get_act_song_download::get_act_song_download))
@@ -85,6 +95,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(export_competition::export_competition))
         .routes(routes!(get_photos::get_photos))
         .routes(routes!(get_playback::get_playback))
+        .routes(routes!(get_video_playback::get_video_playback))
         .routes(routes!(get_rider_delete_impact::get_rider_delete_impact))
         .routes(routes!(list_club_riders::list_club_riders))
         .routes(routes!(list_club_pair_requests::list_club_pair_requests))
@@ -96,6 +107,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(whoami::whoami))
         .routes(routes!(get_system_status::get_system_status))
         .routes(routes!(get_system_settings::get_system_settings))
+        .routes(routes!(list_work_queues::list_work_queues))
         .routes(routes!(list_riders::list_riders))
         .routes(routes!(list_pair_requests::list_pair_requests))
         .routes(routes!(list_club_acts::list_club_acts))

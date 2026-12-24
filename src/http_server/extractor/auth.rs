@@ -1,3 +1,12 @@
+//! Who is asking: [`Auth`] and [`Granted`].
+//!
+//! The user and their roles are read from the database on every request, so role
+//! changes and deleted users apply at once.
+//!
+//! Only a request without the `jwt` cookie is anonymous. An invalid cookie, or one
+//! of a deleted user, is rejected with 401 even where the extractor is optional.
+//! These 401 answers are plain text, not `ClientError`.
+
 use crate::ids::{ClubId, UserId};
 use std::{marker::PhantomData, ops::Deref, sync::Arc};
 

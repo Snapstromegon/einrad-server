@@ -1,3 +1,10 @@
+//! The `jwt` session cookie.
+//!
+//! Sessions are stateless: the token holds only the user id and is valid for about
+//! six months, and the server keeps no list of them. Logging out only drops the
+//! browser's cookie, and a new password ends no session. What a user may do is not
+//! in the token but read per request (`http_server::extractor::auth`).
+
 use crate::ids::UserId;
 use std::fmt::Debug;
 

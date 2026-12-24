@@ -57,6 +57,7 @@ endif
 
 test: migrate-db
 	cargo test --features player-client
+	python3 -B -m unittest discover -s tests -p 'test_*.py'
 	cd frontend && npm test
 
 # After the frontend build: the type check needs the generated API client.

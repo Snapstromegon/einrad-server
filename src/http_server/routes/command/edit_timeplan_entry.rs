@@ -37,7 +37,7 @@ pub struct EditTimeplanEntryBody {
     /// Einfahrzeit.
     #[serde(default)]
     einfahrzeit_seconds: Option<i64>,
-    /// Custom entries only: photos next to the clock on the info board.
+    /// Custom entries only: the break image next to the clock on the info board.
     #[serde(default = "crate::utils::default_true")]
     show_photos: bool,
     /// Custom entries only: an internal timeplan entry, only for the

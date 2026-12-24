@@ -111,7 +111,9 @@ The system is designed to follow the German concept for joint competitions.
   plays). Uploads that are empty or don't start like an mp3 are refused
   right away. The music check can re-normalize a single song, and the system
   admin all songs, from the admin UI (e.g. after changing the target loudness);
-  an act can be set to play its original instead of the normalized copy.
+  an act can be set to play its original instead of the normalized copy. One
+  song is normalized at a time; the system admin can allow more in the System
+  view.
 
 ## Configuration
 
@@ -167,7 +169,7 @@ still contains competition sections is rejected.
 - `[[categories]]`, `[[finals]]` and `[[timeplan]]`. A final reserves slots for
   the best riders of the heats ("1. Finalist (U11–U15)") before the results are
   known; a `[[timeplan]]` entry with `final = "…"` plans it. Custom entries
-  can leave out the photos on the info board (`show_photos = false`) or be
+  can leave out the picture on the info board (`show_photos = false`) or be
   internal (`internal = true`, see [Info board](#info-board-moderation-screen-and-photos)).
 - `[competition.jury]`: the clubs' jury obligation (minimum age of judges,
   Einsätze per two Küren, fee per missing Einsatz, optional judge deadline).
@@ -241,6 +243,9 @@ a restart.
   about judges.
 - `moderation_input` (unset: off): clubs can add an extra text for moderation
   when they register acts.
+- `hall_video` (unset: on): the music control plays the videos of video acts and
+  the info boards show them. Off, video acts stay in the plan and on the boards,
+  only without their video; their time runs from the start of the act.
 
 The database migrations only create the schema and don't insert any data.
 
@@ -271,9 +276,9 @@ never open another club's registration: that stays with the club contact.
 | Juryleitung | Jury units, judges, the jury plan, finals placements, the medals, the moderation screen |
 | Kasse | Payments, with the clubs, their contacts and riders |
 | Check-in | The check-in desk with birthdates and club balances, the medals |
-| Musiksteuerung | The music control, players, award ceremonies, the moderation screen and checking riders in at the start |
+| Musiksteuerung | The music control, players, award ceremonies, choosing whether an act plays its original song, the moderation screen and checking riders in at the start |
 | Moderation | The moderation screen |
-| Musikprüfung | Marking songs as checked in the acts overview |
+| Musikprüfung | Marking songs as checked in the acts overview; sees the start list and the timeplan before they are published |
 
 Give player logins (web player, `cup-player`) only the Musiksteuerung role.
 
@@ -289,6 +294,14 @@ System view (both in GiB). The copies live
 in `data_path/video_downloads` and are served only to the Musiksteuerung and
 admins. The server fetches only public internet addresses (loopback, private,
 link-local and metadata addresses are refused). See ADR 0035.
+
+## Kürfotos
+
+Photos linked to acts are kept on the server, the originals in
+`data_path/photos/original` (`photos/resized` is rebuilt from them). Database
+backups hold only the rows: **back up `photos/original` yourself.** After a
+restore, a Kürfoto whose file is gone shows as "nicht erreichbar" and can be
+fetched again.
 
 ## Metrics
 
@@ -360,8 +373,10 @@ Event day setup:
 - **Info board** (`/info-board`, public): the big screen in the hall. After an
   act it shows the newest photo, in breaks random recent ones, and a QR code
   to the photos if `[competition] photos_url` is set. During a custom
-  timeplan entry it shows the entry's name and the clock, with photos unless
-  the entry turns them off ("Fotos" in the admin timeplan).
+  timeplan entry it shows the entry's name and the clock, with the break image
+  unless the entry turns it off ("Fotos" in the admin timeplan). There the
+  music control can show an act's Kürfotos by hand ("Fotos zeigen" on the
+  Siegerehrung page), each for 5 s in a loop.
 - **Internal timeplan entries** ("intern" in the admin timeplan): custom
   entries only the organizer team sees, e.g. a jury meeting. Veranstalter, Systemadmin,
   Juryleitung, Moderation and Musiksteuerung see them, marked "intern";

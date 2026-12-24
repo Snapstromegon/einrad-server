@@ -22,9 +22,9 @@ Handlers reach for six different ways to say "no":
 
 1. **Validation errors answer 500.** `ErrorMessages` is the variant for "your input is wrong" (`normalize_name(...).map_err(HttpError::ErrorMessages)`, `check_password`, …), but `ClientError::Generic` maps to `INTERNAL_SERVER_ERROR`. Monitoring counts every typo as a server fault, and the client can't tell a bug from a rejected input.
 2. **Messages are `Debug`-formatted.** `ClientError::Generic(format!("{e:?}"))` wraps the message in quotes and escapes; `frontend/src/ts/api.ts` has an `undebug` helper to undo it.
-3. **Internals leak.** `DBError` and `TemplateError` become `Generic("Database error: …")` with the full `sqlx::Error` `Debug`, which names tables, columns and constraints.
+3. **Internals leak.** `request_password_reset`, `resend_mail_validation` and `save_act_song` send raw mail or IO errors to the client through `ErrorMessages(e.to_string())`. (`DBError` and `TemplateError` are only logged and answer a plain 500.)
 4. **Two parallel vocabularies.** `NotFound` vs `StatusCode(NOT_FOUND)` vs `NotFoundMessage`; `StatusCode(FORBIDDEN)` vs `ForbiddenMessage`. Which one a handler uses depends on who wrote it.
-5. **OpenAPI drifts from reality.** `status=401` is declared in 22 queries but only 10 commands, although every `Granted`/`Auth` handler can answer 401. `login` declares `401 body=String`.
+5. **OpenAPI drifts from reality.** `status=401` is declared in 22 queries but only 10 commands, although every `Granted`/`Auth` handler can answer 401.
 6. **Domain modules return `HttpError`.** `groups.rs`, `jury.rs`, `jury_sessions.rs`, `rider_registration.rs`, `heats.rs`, `people.rs`, `setup.rs` construct HTTP errors, so their logic can't be reused outside a request (seed, CLI, a future `Db` trait) without dragging axum in.
 
 ## Target

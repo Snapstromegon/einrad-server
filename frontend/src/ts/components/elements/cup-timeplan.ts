@@ -10,6 +10,7 @@ import { displayColors } from "../../styles/theme";
 import {
   type ActsEntry,
   actClubNames,
+  actParticipantsLabel,
   blockPlayedActs,
   blockStarts,
   startCountLabel,
@@ -23,6 +24,8 @@ import {
   participantName,
   slotAct,
   slotItem,
+  slotKey,
+  RERUN_LABEL,
   type TimeplanFinalist,
   INTERNAL_ENTRY_TITLE,
   isSongChecked,
@@ -36,20 +39,11 @@ type TimeplanItem = schemas.TimeplanItem;
 type TimeplanItemStatus = schemas.TimeplanItemStatus;
 type TimeplanAct = schemas.TimeplanAct;
 type TimeplanBreak = schemas.TimeplanBreak;
-type TimeplanSlot = schemas.TimeplanSlot;
 type TimeplanEntry = schemas.TimeplanEntry;
 type CustomEntry = Extract<TimeplanEntry, { Custom: unknown }>["Custom"];
 
 /** Upcoming acts with riders missing at check-in get red this early. */
 const CALL_IN_SECONDS = 30 * 60;
-
-/** Acts by id; breaks and finalists by theirs, prefixed so they can't clash. */
-const slotKey = (slot: TimeplanSlot) =>
-  "Act" in slot
-    ? slot.Act.id
-    : "Break" in slot
-      ? `break:${slot.Break.id}`
-      : `finalist:${slot.Finalist.id}`;
 
 /**
  * The (upcoming) timeplan: start blocks with their acts and breaks, and
@@ -310,6 +304,20 @@ export default class CupTimeplan extends LitElement {
         font-weight: 600;
       }
 
+      .dense .format {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        /* The smallest target that can still be tapped. */
+        min-width: 24px;
+        min-height: 24px;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+      }
+
       .dense > .act.finalist .who {
         font-style: italic;
       }
@@ -391,11 +399,17 @@ export default class CupTimeplan extends LitElement {
   includeOriginalTime = false;
   @property({ attribute: "is-admin", type: Boolean }) isAdmin = false;
   @property({ type: Boolean }) description = false;
+  /**
+   * Dense admin list: the music icon of a start that hasn't ended switches
+   * its format. It only fires `format` with `{ id, format }`.
+   */
+  @property({ attribute: "format-actions", type: Boolean })
+  formatActions = false;
   /** Compact light list for admin pages: one line per act. */
   @property({ type: Boolean }) dense = false;
   /**
    * Slots left out, e.g. the ones a screen already shows in big: act ids,
-   * finalist slots as `finalist:<id>` (see `slotKey`).
+   * finalist slots and reruns by their `slotKey` (see utils).
    */
   @property({ attribute: false }) hiddenSlots: string[] = [];
 
@@ -491,11 +505,16 @@ export default class CupTimeplan extends LitElement {
     if (!blockStarts(block).length || !shown.length) {
       return nothing;
     }
-    // With the acts placed in a final's slots.
-    const shownActs = shown.flatMap((slot) => {
-      const act = slotAct(slot);
-      return act ? [act] : [];
-    });
+    // With the acts placed in a final's slots; each once, though a rerun
+    // performs again.
+    const shownActs = [
+      ...new Map(
+        shown.flatMap((slot) => {
+          const act = slotAct(slot);
+          return act ? [[act.id, act] as const] : [];
+        }),
+      ).values(),
+    ];
     const mixed = block.categories.length > 1;
     const slots = repeat(shown, slotKey, (slot) =>
       "Act" in slot
@@ -560,12 +579,12 @@ export default class CupTimeplan extends LitElement {
       return html`<div class=${classMap(classes)}>
         ${this.renderDenseTime(finalist.predicted_start, finalist.planned_start)}
         <span class="who" title=${finalist.final_description}
-          >${finalist.label}</span
+          >${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</span
         >
       </div>`;
     }
     return html`<section class=${classMap(classes)}>
-      <h4>${finalist.label}</h4>
+      <h4>${finalist.label}${finalist.rerun ? ` · ${RERUN_LABEL}` : nothing}</h4>
       <p class="time">
         ${niceTime(finalist.predicted_start)}${
           this.includeOriginalTime
@@ -595,7 +614,7 @@ export default class CupTimeplan extends LitElement {
             finalist
               ? [finalist.label, timeplanAct.name].filter(Boolean).join(" · ")
               : timeplanAct.name
-          }
+          }${timeplanAct.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing}
         </h4>
         ${
           mixed
@@ -785,11 +804,13 @@ export default class CupTimeplan extends LitElement {
             : nothing
       }
       <span class="who" title=${this.tooltip(timeplanAct, act)}
-        >${act ? this.renderDenseNames(act) : timeplanAct.name}</span
+        >${act ? this.renderDenseNames(act) : timeplanAct.name}${
+          timeplanAct.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing
+        }</span
       >
       ${
         this.isAdmin && act
-          ? html`${this.renderActCheckIns(act)}${this.renderSong(act)}`
+          ? html`${this.renderActCheckIns(act)}${this.renderFormatSwitch(timeplanAct, act)}`
           : nothing
       }
     </div>`;
@@ -929,12 +950,41 @@ export default class CupTimeplan extends LitElement {
     >`;
   }
 
-  private renderSong(act: Act) {
+  private renderFormatSwitch(start: TimeplanAct, act: Act) {
+    if (!this.formatActions || start.status === "Ended") {
+      return this.renderSong(start, act);
+    }
+    const format = start.act_format === "video" ? "live" : "video";
+    const action = `auf ${format === "video" ? "Video" : "Live"} umstellen`;
+    const [, , state] = this.songState(start, act);
+    const label = `${state} – ${action}`;
+    return html`<button
+      class="format"
+      title=${label}
+      aria-label="${label}: ${actParticipantsLabel(act)}"
+      data-id=${start.id}
+      data-format=${format}
+      @click=${this.onFormat}
+    >
+      ${this.renderSong(start, act, true)}
+    </button>`;
+  }
+
+  private onFormat(e: Event) {
+    const { id, format } = (e.currentTarget as HTMLElement).dataset;
+    this.dispatchEvent(new CustomEvent("format", { detail: { id, format } }));
+  }
+
+  /** Tone, icon and label of an act's music or video. */
+  private songState(start: TimeplanAct, act: Act) {
     const problem = songProblem(act);
-    const [tone, icon, label] = needsSong(act)
-      ? ["bad", "music_off", "Keine Musik hochgeladen"]
-      : !act.song_file
-        ? ["muted", "videocam", "Video-Kür"]
+    const video = start.act_format === "video";
+    const [tone, icon, label] = video
+      ? start.hall_video === "missing"
+        ? ["bad", "videocam_off", "Video-Kür: kein Video auf dem Server"]
+        : ["muted", "videocam", "Video-Kür"]
+      : needsSong(act)
+        ? ["bad", "music_off", "Keine Musik hochgeladen"]
         : problem
           ? [
               problem.tone,
@@ -944,11 +994,18 @@ export default class CupTimeplan extends LitElement {
           : act.song_checked
             ? ["ok", "music_note", "Musik geprüft"]
             : ["warn", "music_note", "Musik nicht geprüft"];
+    return [tone, icon, label];
+  }
+
+  /** `decorative` inside a button, which names it itself. */
+  private renderSong(start: TimeplanAct, act: Act, decorative = false) {
+    const [tone, icon, label] = this.songState(start, act);
     return html`<span
       class="material-icon song ${tone}"
-      role="img"
-      title=${label}
-      aria-label=${label}
+      role=${decorative ? nothing : "img"}
+      title=${decorative ? nothing : label}
+      aria-label=${decorative ? nothing : label}
+      aria-hidden=${decorative ? "true" : nothing}
       >${icon}</span
     >`;
   }

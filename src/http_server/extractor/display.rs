@@ -85,8 +85,9 @@ impl<S: Send + Sync> FromRequestParts<S> for PairedDisplay {
     }
 }
 
-/// Whoever may see the info board: a logged-in user with their own rights, or
-/// a paired display. Anyone else is rejected with 401.
+/// Whoever may see the info board: a paired display, or a logged-in user with
+/// their own rights. Anyone else is rejected with 401. The display goes first,
+/// so a board with an old login cookie still counts as paired.
 #[derive(Debug)]
 pub enum InfoBoardViewer {
     User(Auth),
@@ -97,13 +98,14 @@ impl<S: Send + Sync> FromRequestParts<S> for InfoBoardViewer {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        if let Some(auth) =
-            <Auth as OptionalFromRequestParts<S>>::from_request_parts(parts, state).await?
+        if let Some(display) =
+            <PairedDisplay as OptionalFromRequestParts<S>>::from_request_parts(parts, state).await?
         {
-            return Ok(Self::User(auth));
+            return Ok(Self::Display(display));
         }
-        <PairedDisplay as FromRequestParts<S>>::from_request_parts(parts, state)
-            .await
-            .map(Self::Display)
+        <Auth as OptionalFromRequestParts<S>>::from_request_parts(parts, state)
+            .await?
+            .map(Self::User)
+            .ok_or(Error::NotPaired)
     }
 }

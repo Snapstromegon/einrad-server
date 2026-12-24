@@ -15,13 +15,17 @@ import {
   actParticipantsLabel,
   blockActs,
   blockOf,
+  blockStarts,
   competitionLogo,
   competitionName,
   formatDateRange,
   formatTime,
   groupByDay,
+  isFinalist,
   isGroupActType,
   participantName,
+  RERUN_LABEL,
+  runKey,
 } from "../../utils";
 
 type Category = schemas.Category;
@@ -36,18 +40,30 @@ interface Warmup {
   categories: Category[];
 }
 
+interface StartlistRow {
+  id: string;
+  number?: number | null;
+  name: string;
+  who: string;
+  /** Predicted, if the timeplan has it. */
+  start?: string;
+  /** A rerun (Wiederholung) of the start of another row, same number. */
+  rerun?: boolean;
+}
+
+/** A category's Vorlauf or a final. */
 interface StartlistSection {
-  category: Category;
-  /**
-   * The acts with their predicted start, if the timeplan has them; in
-   * timeplan order, as acts can be moved to other blocks.
-   */
-  acts: { act: StartlistAct; start?: string }[];
+  id: string;
+  title: string;
+  /** In timeplan order, as starts can be moved to other blocks. */
+  rows: StartlistRow[];
   warmup?: Warmup;
+  /** The category, to name the others it warms up with. */
+  category?: string;
 }
 
 interface Startlist {
-  /** Only categories with acts. */
+  /** Only categories and finals with starts. */
   sections: StartlistSection[];
   warmups: Warmup[];
 }
@@ -67,12 +83,46 @@ const performers = (act: StartlistAct) =>
         .join(" & ");
 
 /**
+ * The finals with their reserved places, placed acts named once published.
+ */
+const finalSections = (
+  acts: StartlistAct[],
+  timeplan: Timeplan | undefined,
+): StartlistSection[] => {
+  const actsById = new Map(acts.map((act) => [act.id, act]));
+  const sections = new Map<string, StartlistSection>();
+  for (const item of timeplan?.items ?? []) {
+    for (const start of blockStarts(item)) {
+      if (!isFinalist(start)) {
+        continue;
+      }
+      const section = sections.get(start.final_id) ?? {
+        id: start.final_id,
+        title: start.final_description,
+        rows: [],
+      };
+      sections.set(start.final_id, section);
+      const act = start.act && actsById.get(start.act.id);
+      section.rows.push({
+        id: runKey(start),
+        rerun: !!start.rerun,
+        number: start.start_number,
+        name: act ? act.name : "",
+        who: act ? performers(act) : start.label,
+        start: start.predicted_start,
+      });
+    }
+  }
+  return [...sections.values()];
+};
+
+/**
  * Groups the acts by category and takes the predicted times from the
  * timeplan, wherever the acts run. A block with warm-up time starts a
  * warm-up; the blocks right after it without warm-up time share that one.
  * A category warms up with the first block it has acts in.
  */
-const buildStartlist = (
+export const buildStartlist = (
   categories: Category[],
   acts: StartlistAct[],
   timeplan: Timeplan | undefined,
@@ -89,9 +139,10 @@ const buildStartlist = (
   }
 
   const actStarts = new Map<string, string>();
-  // Where each act runs in the timeplan, to sort by: times can disagree
+  // Where each run is in the timeplan, to sort by: times can disagree
   // with the order (e.g. a block running late).
-  const actPositions = new Map<string, number>();
+  const positions = new Map<string, number>();
+  const reruns = new Map<string, schemas.TimeplanAct[]>();
   const warmups: Warmup[] = [];
   const warmupByCategory = new Map<string, Warmup>();
   // The categories of the blocks so far: a category warms up with its first
@@ -106,8 +157,12 @@ const buildStartlist = (
       continue;
     }
     for (const act of blockActs(block)) {
+      positions.set(runKey(act), positions.size);
+      if (act.rerun) {
+        reruns.set(act.id, [...(reruns.get(act.id) ?? []), act]);
+        continue;
+      }
       actStarts.set(act.id, act.predicted_start);
-      actPositions.set(act.id, actPositions.size);
     }
     // The effective warm-up: empty blocks have none, and their warm-up moves
     // to the next block sharing it.
@@ -125,27 +180,46 @@ const buildStartlist = (
     }
   }
 
-  const position = (act: StartlistAct) =>
-    actPositions.get(act.id) ?? Number.MAX_SAFE_INTEGER;
+  const position = (row: StartlistRow) =>
+    positions.get(row.id) ?? Number.MAX_SAFE_INTEGER;
+  const sections = categories.flatMap((category): StartlistSection[] => {
+    const categoryActs = actsByCategory.get(category.name);
+    if (!categoryActs) {
+      return [];
+    }
+    // In timeplan order; acts not in it keep their order, at the end.
+    const rows = categoryActs
+      .flatMap((act): StartlistRow[] => {
+        const row = {
+          id: act.id,
+          number: act.start_number,
+          name: act.name,
+          who: performers(act),
+          start: actStarts.get(act.id),
+        };
+        return [
+          row,
+          ...(reruns.get(act.id) ?? []).map((rerun) => ({
+            ...row,
+            id: runKey(rerun),
+            start: rerun.predicted_start,
+            rerun: true,
+          })),
+        ];
+      })
+      .sort((a, b) => position(a) - position(b));
+    return [
+      {
+        id: category.name,
+        title: categoryLabel(category),
+        category: category.name,
+        rows,
+        warmup: warmupByCategory.get(category.name),
+      },
+    ];
+  });
   return {
-    sections: categories.flatMap((category) => {
-      const categoryActs = actsByCategory.get(category.name);
-      if (!categoryActs) {
-        return [];
-      }
-      const withStarts = categoryActs.map((act) => ({
-        act,
-        start: actStarts.get(act.id),
-      }));
-      return [
-        {
-          category,
-          // In timeplan order; acts not in it keep their order, at the end.
-          acts: withStarts.sort((a, b) => position(a.act) - position(b.act)),
-          warmup: warmupByCategory.get(category.name),
-        },
-      ];
-    }),
+    sections: [...sections, ...finalSections(acts, timeplan)],
     warmups: warmups.filter((w) => w.categories.length > 0),
   };
 };
@@ -239,6 +313,16 @@ export default class CupViewStartlist extends LitElement {
         width: 50%;
       }
 
+      th {
+        text-align: left;
+      }
+
+      td.number {
+        font-weight: bold;
+        font-variant-numeric: tabular-nums;
+      }
+
+      th.time,
       td.time {
         white-space: nowrap;
         text-align: right;
@@ -287,13 +371,13 @@ export default class CupViewStartlist extends LitElement {
     },
   });
 
-  renderSection({ category, acts, warmup }: StartlistSection) {
+  renderSection({ title, category, rows, warmup }: StartlistSection) {
     const others = (warmup?.categories ?? []).filter(
-      (c) => c.name !== category.name,
+      (c) => c.name !== category,
     );
     return html`
       <section class="category">
-        <h3>${categoryLabel(category)}</h3>
+        <h3>${title}</h3>
         ${
           warmup
             ? html`<p class="warmup">
@@ -306,18 +390,28 @@ export default class CupViewStartlist extends LitElement {
             : nothing
         }
         <table>
+          <thead>
+            <tr>
+              <th title="Startnummer">Nr.</th>
+              <th>Kür</th>
+              <th>Wer</th>
+              <th class="time">Start</th>
+            </tr>
+          </thead>
+          <tbody>
           ${repeat(
-            acts,
-            ({ act }) => act.id,
-            ({ act, start }) => html`
+            rows,
+            (row) => row.id,
+            (row) => html`
               <tr>
-                <td>${act.act_order || "⌛"}</td>
-                <td>${act.name}</td>
-                <td>${performers(act)}</td>
-                <td class="time">${formatTime(start)}</td>
+                <td class="number">${row.number ?? "⌛"}</td>
+                <td>${row.name}${row.rerun ? html` <em>${RERUN_LABEL}</em>` : nothing}</td>
+                <td>${row.who}</td>
+                <td class="time">${formatTime(row.start)}</td>
               </tr>
             `,
           )}
+          </tbody>
         </table>
       </section>
     `;
@@ -328,9 +422,15 @@ export default class CupViewStartlist extends LitElement {
       return html`<p>Die Startliste ist noch leer.</p>`;
     }
     // Events over several days get a heading per day, if the times are known.
-    const first = (section: StartlistSection) => section.acts[0]?.start;
+    const first = (section: StartlistSection) => section.rows[0]?.start;
+    const day = (section: StartlistSection) =>
+      new Date(first(section) as string).setHours(0, 0, 0, 0);
+    // Finals come after the categories, so sort them into their days.
     const days = sections.every(first)
-      ? groupByDay(sections, (section) => first(section) as string)
+      ? groupByDay(
+          sections.toSorted((a, b) => day(a) - day(b)),
+          (section) => first(section) as string,
+        )
       : [{ day: "", label: "", items: sections }];
     return html`
       ${repeat(
@@ -341,7 +441,7 @@ export default class CupViewStartlist extends LitElement {
             day.day ? html`<h2 class="day">${day.label}</h2>` : nothing
           }${repeat(
             day.items,
-            (section) => section.category.name,
+            (section) => section.id,
             (section) => this.renderSection(section),
           )}`,
       )}
@@ -350,7 +450,7 @@ export default class CupViewStartlist extends LitElement {
 
   override render() {
     return html`<header>
-        <img src=${competitionLogo()} />
+        <img src=${competitionLogo()} alt="" />
         <h1>Startliste ${competitionName(this.systemStatus?.competition)}</h1>
         <span class="date"
           >${
@@ -377,6 +477,11 @@ export default class CupViewStartlist extends LitElement {
           >Alle Zeitangaben sind vorläufig und können sich am Wettkampftag nach
           vorne UND hinten verschieben.</i
         >
+        ${
+          this.systemStatus && !this.systemStatus.start_numbers_sealed
+            ? html`<i>Auch die Startnummern sind noch vorläufig.</i>`
+            : nothing
+        }
         ${this.startlist.render({
           pending: () => html`<p>Startliste wird geladen …</p>`,
           error: (error) =>

@@ -185,6 +185,9 @@ _Avoid_: Routine, performance, Start
 How an act is performed: `live` (rides on the floor to its uploaded song, the default) or `video` (a video is played back instead; no song is missing). Not the act type (single, pair, group). A confirmed **Video qualification application** sets the format to `video` and moves the act behind the other acts of its category; a rejection sets it back to `live` and keeps the position. Organizers can switch it by hand. Shuffling keeps video acts behind the live acts. (#590)
 _Avoid_: Act type (for this meaning)
 
+**Hall video** (Saalvideo):
+The video of the running video act as the music control plays it, always muted; the info boards mirror it. Its playback (playing or paused, and where) is in the database until the act ends. Only the downloaded copy is played. A competition can switch it off (`hall_video`). (#413)
+
 **Music length** (Musiklänge):
 How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.
 
@@ -274,6 +277,10 @@ _Avoid_: Hidden entry, private entry
 **Break** (Pause):
 A pause inside a block, with a planned length.
 
+**Rerun** (Wiederholung):
+A second run of an act or finalist slot that has begun, as its own slot in any open block, with the same **Start number** and durations. The first run stays done (ADR 0037).
+_Avoid_: Reset, restart
+
 **Warm-up** (Einfahrzeit):
 Time before a block for its riders to warm up; small consecutive categories share one.
 
@@ -292,6 +299,9 @@ A rider confirming their presence at the event desk; advisory, it doesn't remove
 **Startlist** (Startliste):
 The order of acts with their expected start times. Until an Organizer approves it (once per competition), only the organizer team sees it and the complete **Timeplan**; the Organizer can revoke the approval at any time. Meanwhile the list of all acts is for logged-in users only (clubs keep registering), without the start order.
 
+**Start number** (Startnummer):
+The event-wide number of a start: an **Act** in its own run (its **Preliminary round**, or as a **Direct act**), or a **Finalist slot**, so an act has another number in the final. Until the numbers are **sealed** (festgeschrieben) they count the planned starts in timeplan order and follow every change. Once sealed they never change: a withdrawn or deleted start leaves a gap, a later start gets the next number. Independent of publishing the **Startlist**. Not the act's order within its category (ADR 0040).
+
 **Info board** (Info-Board):
 The public screen in the hall showing what's running now and next.
 
@@ -302,7 +312,7 @@ The screen for the announcer with the current and next act and the delay.
 A screen in the hall that shows the event and isn't operated: the info board and the moderation screen. The info board is only for a **Paired display** or a logged-in browser.
 
 **Paired display** (gekoppelte Anzeige):
-A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. A logged-in browser showing the board is not a paired display.
+A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. It may also load every downloaded video. A logged-in browser showing the board is not a paired display.
 
 **Pairing code** (Kopplungscode):
 What an unpaired board shows, as a 6-digit PIN and a QR code, until a user confirms it. It is one-time, and ends after 24 hours; a board then asks for a new one by itself. The board proves it is the one that asked with a pairing secret it keeps to itself.
