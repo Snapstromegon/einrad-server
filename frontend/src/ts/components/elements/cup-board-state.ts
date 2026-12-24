@@ -12,7 +12,7 @@ import {
 import { breakImage } from "../../utils";
 import "./cup-clock.js";
 import "./cup-countdown.js";
-import type { CupFotobox } from "./cup-fotobox.js";
+import type CupFotobox from "./cup-fotobox.js";
 import "./cup-fotobox.js";
 import "./cup-kuerfoto-slideshow.js";
 
