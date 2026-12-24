@@ -9,6 +9,7 @@ import {
 import { buildEpcPayload, paymentReference } from "../../../epc";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
 import {
   actTypeLabels,
   type Competition,
@@ -183,7 +184,7 @@ export default class CupClubStepPayment extends LitElement {
 
       ${
         open <= -0.01
-          ? html`<p class="banner info">
+          ? html`<cup-banner tone="info">
               <i class="material-icon">info</i>
               <span class="grow"
                 >Ihr habt ${formatMoney(-open)} zu viel überwiesen.${
@@ -193,21 +194,21 @@ export default class CupClubStepPayment extends LitElement {
                     : nothing
                 }</span
               >
-            </p>`
+            </cup-banner>`
           : nothing
       }
       ${this.renderWaived()}
       ${open >= 0.01 ? this.renderTransfer(open) : nothing}
       ${this.renderPayments()}
 
-      <p class="banner info">
+      <cup-banner tone="info">
         <i class="material-icon">schedule</i>
         <span class="grow"
           >Zahlungen werden von uns manuell bestätigt, daher kann die
           „Bezahlt“-Angabe teils mehrere Tage Verzug haben. Schon überwiesen?
           Dann bitte nicht doppelt überweisen.</span
         >
-      </p>
+      </cup-banner>
 
       ${this.renderBreakdown(startFees)}`;
   }
@@ -217,13 +218,13 @@ export default class CupClubStepPayment extends LitElement {
     return html`<div class="step-intro">
         <h2>${this.number}. Startgeld</h2>
       </div>
-      <p class="banner ok">
+      <cup-banner tone="ok">
         <i class="material-icon">volunteer_activism</i>
         <span class="grow"
           >Für euren Verein wurden alle Gebühren erlassen – Startgeld und
           Jurygebühr.</span
         >
-      </p>
+      </cup-banner>
       ${this.renderPayments()}`;
   }
 

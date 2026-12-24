@@ -13,7 +13,8 @@ import { css } from "lit";
  * - `.chip` small labels with `.ok`, `.warn`, `.yellow`, `.orange`, `.error` (or `.bad`),
  *   `.muted` variants,
  *   `.toggle-chip` filter buttons (`aria-pressed`).
- * - `.banner` messages with `.error`, `.warn`, `.info`, `.ok`.
+ * - Messages are `<cup-banner tone="…">`; `.banner` is left for
+ *   cup-club-video-application only.
  * - `.empty` an empty-state panel, `.muted` and `.hint` texts.
  */
 export const clubPortalStyles = css`
@@ -315,6 +316,10 @@ export const clubPortalStyles = css`
   .toolbar input[type="search"] {
     flex: 1 1 12rem;
     max-width: 20rem;
+  }
+
+  cup-banner {
+    margin-bottom: 1rem;
   }
 
   .banner {

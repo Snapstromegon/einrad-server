@@ -19,6 +19,7 @@ import {
 } from "../../../club-data";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
 import {
   type ActType,
   actTypeLabels,
@@ -596,10 +597,10 @@ export default class CupClubStepActs extends LitElement {
         }
         ${
           this.onlyOpen && total > 0 && openCount === 0
-            ? html`<p class="banner ok">
+            ? html`<cup-banner tone="ok">
               <i class="material-icon">task_alt</i> Bei allen Küren ist alles
               erledigt.
-            </p>`
+            </cup-banner>`
             : nothing
         }
       </section>
@@ -672,7 +673,7 @@ export default class CupClubStepActs extends LitElement {
           >${riderName(s)}</span
         >`,
     );
-    return html`<p class="banner warn">
+    return html`<cup-banner tone="warn">
       <i class="material-icon">person_off</i>
       <span class="grow"
         >${
@@ -681,7 +682,7 @@ export default class CupClubStepActs extends LitElement {
         noch in keiner Kür. Legt eine Kür für sie an oder fügt sie einer Kür
         hinzu. <span class="unassigned">${chips}</span></span
       >
-    </p>`;
+    </cup-banner>`;
   }
 
   renderBanners() {
@@ -691,7 +692,7 @@ export default class CupClubStepActs extends LitElement {
     return html`${
       this.canRegister
         ? nothing
-        : html`<p class="banner info">
+        : html`<cup-banner tone="info">
           <i class="material-icon">lock</i>
           <span class="grow"
             >Der Meldeschluss ist vorbei – Küren können nicht mehr angelegt oder
@@ -700,12 +701,12 @@ export default class CupClubStepActs extends LitElement {
               this.canUpload ? " Titel und Musik könnt ihr noch ändern." : ""
             }</span
           >
-        </p>`
+        </cup-banner>`
     }
     ${
       this.canUpload
         ? nothing
-        : html`<p class="banner warn">
+        : html`<cup-banner tone="warn">
           <i class="material-icon">music_off</i>
           <span class="grow"
             >Der Musik-Einsendeschluss${musicEnd ? ` am ${musicEnd}` : ""} ist
@@ -720,11 +721,11 @@ export default class CupClubStepActs extends LitElement {
                 : nothing
             }</span
           >
-        </p>`
+        </cup-banner>`
     }
     ${
       this.error
-        ? html`<p class="banner error" role="alert">
+        ? html`<cup-banner tone="error">
           <i class="material-icon">error</i>
           <span class="grow">${this.error}</span>
           <button
@@ -735,12 +736,12 @@ export default class CupClubStepActs extends LitElement {
           >
             close
           </button>
-        </p>`
+        </cup-banner>`
         : nothing
     }
     ${
       this.notice
-        ? html`<p class="banner ok" role="status">
+        ? html`<cup-banner tone="ok">
           <i class="material-icon">check_circle</i>
           <span class="grow">${this.notice}</span>
           <button
@@ -751,7 +752,7 @@ export default class CupClubStepActs extends LitElement {
           >
             close
           </button>
-        </p>`
+        </cup-banner>`
         : nothing
     }`;
   }
@@ -911,13 +912,13 @@ export default class CupClubStepActs extends LitElement {
   renderNewForm(kind: NewKind) {
     if (this.data.riders.length === 0) {
       return html`<div class="new-form">
-        <p class="banner info">
+        <cup-banner tone="info">
           <i class="material-icon">info</i>
           <span class="grow">Legt zuerst FahrerInnen an.</span>
           <button class="btn small" @click=${this.goToRiders}>
             Zu den FahrerInnen
           </button>
-        </p>
+        </cup-banner>
       </div>`;
     }
     switch (kind) {
@@ -982,7 +983,7 @@ export default class CupClubStepActs extends LitElement {
   /** Instead of a form: no rider is free for the act. */
   renderNoRiders(text: string) {
     return html`<div class="new-form">
-      <p class="banner info">
+      <cup-banner tone="info">
         <i class="material-icon">info</i>
         <span class="grow"
           >${text} Legt eine neue FahrerIn an oder ändert die Küren unten.</span
@@ -990,7 +991,7 @@ export default class CupClubStepActs extends LitElement {
         <button class="btn small" @click=${this.goToRiders}>
           <i class="material-icon">person_add</i> Zu den FahrerInnen
         </button>
-      </p>
+      </cup-banner>
     </div>`;
   }
 
@@ -1160,7 +1161,7 @@ export default class CupClubStepActs extends LitElement {
             Ihr habt schon eine Gruppe „${action.group.group_name}“.
           </p>`
           : action?.kind === "join"
-            ? html`<p class="banner info">
+            ? html`<cup-banner tone="info">
                 <i class="material-icon">handshake</i>
                 <span class="grow"
                   >„${action.group.group_name}“ gibt es schon:
@@ -1174,7 +1175,7 @@ export default class CupClubStepActs extends LitElement {
                   Wählt eure FahrerInnen, um der gemeinsamen Gruppe
                   beizutreten.</span
                 >
-              </p>
+              </cup-banner>
               ${this.renderPickerGrid(
                 this.joinMembers,
                 action.group.act_type,
@@ -1606,17 +1607,17 @@ export default class CupClubStepActs extends LitElement {
         : nothing;
     }
     const bad = problem.tone === "bad";
-    return html`<p class="banner ${bad ? "error" : "warn"}" role="alert">
+    return html`<cup-banner tone=${bad ? "error" : "warn"} role="alert">
       <i class="material-icon">${bad ? "error" : "warning"}</i>
       <span class="grow">${problem.label}</span>
-    </p>`;
+    </cup-banner>`;
   }
 
   /** The error of the act's last music upload, right below its upload form. */
   renderUploadError(act: ClubAct) {
     const message = this.uploadErrors.get(act.id);
     return message
-      ? html`<p class="banner error" role="alert">
+      ? html`<cup-banner tone="error">
           <i class="material-icon">error</i>
           <span class="grow">${message}</span>
           <button
@@ -1630,7 +1631,7 @@ export default class CupClubStepActs extends LitElement {
           >
             close
           </button>
-        </p>`
+        </cup-banner>`
       : nothing;
   }
 
