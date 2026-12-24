@@ -154,7 +154,14 @@ export const keepsPhotoPassword = (
   const kind = photoSourceKind(source);
   if (kind === "local" || kind !== photoSourceKind(stored.source)) return false;
   if (kind === "share") return source.trim() === stored.source;
-  const origin = (url: string) => URL.parse(url)?.origin;
+  // `URL.parse` needs Safari 18.
+  const origin = (url: string) => {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return undefined;
+    }
+  };
   return (
     origin(source) === origin(stored.source) &&
     (stored.user ?? "") === user.trim()

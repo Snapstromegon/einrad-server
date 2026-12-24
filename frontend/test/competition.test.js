@@ -134,6 +134,7 @@ describe("keepsPhotoPassword", () => {
       keepsPhotoPassword(stored, "https://other.example.org/x", "anna"),
       false,
     );
+    assert.equal(keepsPhotoPassword(stored, "https://", "anna"), false);
     const share = { source: "https://cloud.example.org/s/AbC" };
     assert.equal(keepsPhotoPassword(share, share.source, ""), true);
     assert.equal(
