@@ -324,3 +324,22 @@ export const lateness = (predicted: number, planned: number) => {
   const minutes = Math.round((predicted - planned) / MINUTE);
   return minutes ? `${minutes > 0 ? "+" : "−"}${Math.abs(minutes)} min` : "";
 };
+
+/**
+ * Groups what would cover each other: everything starting less than `gap`
+ * after a group's first, at the positions `at` gives. In start order.
+ */
+export const cluster = <T extends { start: number }>(
+  items: T[],
+  at: (start: number) => number,
+  gap: number,
+) =>
+  items.reduce<T[][]>((groups, item) => {
+    const group = groups.at(-1);
+    if (group && at(item.start) - at(group[0].start) < gap) {
+      group.push(item);
+    } else {
+      groups.push([item]);
+    }
+    return groups;
+  }, []);
