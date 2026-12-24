@@ -10,7 +10,10 @@ import "../elements/cup-timeplan.js";
 import "../elements/cup-clock.js";
 import "../elements/cup-countdown.js";
 import "../elements/cup-fotobox.js";
+import "../elements/cup-kuerfoto-slideshow.js";
 import "../elements/cup-qr.js";
+import "../elements/cup-hall-video.js";
+import { type HallPlayback, nextVideoAct } from "../../video-sync";
 import {
   type SystemStatus,
   systemStatusContext,
@@ -18,7 +21,9 @@ import {
 import {
   actClubNames,
   actParticipantsLabel,
+  awardPicture,
   blockOf,
+  blockPlayedActs,
   breakEnd,
   customOf,
   breakImage,
@@ -27,6 +32,7 @@ import {
   currentTimeplanAct,
   currentTimeplanBreak,
   currentTimeplanEntry,
+  isFinalist,
   isGroupActType,
   lastTimeplanAct,
   lastTimeplanEntry,
@@ -34,8 +40,10 @@ import {
   participantName,
   sponsorImage,
   startCategory,
+  RERUN_LABEL,
   startActId,
   startName,
+  type TimeplanStart,
   TimeplanStatus,
   timeplanStatus,
 } from "../../utils";
@@ -238,6 +246,11 @@ export default class CupViewInfoBoard extends LitElement {
         position: relative;
         width: 100%;
         height: 100%;
+        .break cup-kuerfoto-slideshow {
+          width: 100%;
+          min-height: 0;
+          flex: 1;
+        }
         .break,
         .warmup,
         .block-break,
@@ -342,6 +355,28 @@ export default class CupViewInfoBoard extends LitElement {
         width: 100%;
       }
 
+      .video-heading {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 1vh 4vh;
+        padding: 1.5vh 2vh;
+        background: var(--color-surface);
+        color: var(--color-text);
+        text-align: center;
+
+        & h1 {
+          font-size: 5vh;
+        }
+        & h2 {
+          font-size: 4vh;
+        }
+        & h3 {
+          font-size: 2.5vh;
+        }
+      }
+
       @keyframes show-judge-image-inside {
         from {
           opacity: 0;
@@ -391,6 +426,8 @@ export default class CupViewInfoBoard extends LitElement {
   /** The footer's sponsors, loaded now and then (#291). */
   @state() sponsors: schemas.Sponsor[] = [];
   private sponsorsLoadedAt = 0;
+  /** The Kürfotos the music control shows during an award ceremony. */
+  @state() kuerfotos: string[] = [];
 
   /**
    * Whether the board may show the event: a logged-in browser, or a paired
@@ -403,7 +440,14 @@ export default class CupViewInfoBoard extends LitElement {
   /** Set once the login is known; the display poll waits for it. */
   private started = false;
 
+  /** The video the hall shows, if one plays. */
+  @state() videoPlayback: HallPlayback | null = null;
+
   poll = new PollController(this, 1000, (signal) => this.refresh(signal));
+  /** On its own, so the video goes on even if the timeplan doesn't load. */
+  videoPoll = new PollController(this, 1000, (signal) =>
+    this.refreshVideo(signal),
+  );
   /** A paired display polls the server too, so it is seen and can be unpaired. */
   displayPoll = new PollController(this, 2000, (signal) =>
     this.refreshDisplay(signal),
@@ -443,14 +487,26 @@ export default class CupViewInfoBoard extends LitElement {
       this.lastRawTimeplan = undefined;
       this.predictedTimeplan = undefined;
       this.actsLoadedFor = undefined;
+      this.videoPlayback = null;
       this.sponsors = [];
       this.sponsorsLoadedAt = 0;
+      this.kuerfotos = [];
     }
     this.access = "pairing";
     this.pairingPin =
       status.state === "pairing"
         ? status.pin
         : (await unwrap(client.requestPairingCode({ signal }))).pin;
+  }
+
+  async refreshVideo(signal?: AbortSignal) {
+    if (this.access !== "granted") {
+      return;
+    }
+    const { playback } = await unwrap(client.getVideoPlayback({ signal }));
+    this.videoPlayback = playback
+      ? { ...playback, receivedAt: performance.now() }
+      : null;
   }
 
   /**
@@ -477,14 +533,32 @@ export default class CupViewInfoBoard extends LitElement {
       }
     }
     await this.refreshSponsors(signal);
+    const status = timeplanStatus(timeplan);
+    await this.refreshKuerfotos(status, signal);
     const raw = JSON.stringify(timeplan);
     if (raw !== this.lastRawTimeplan) {
       this.predictedTimeplan = timeplan;
       this.lastRawTimeplan = raw;
     }
-    const status = timeplanStatus(timeplan);
     if (status !== this.status) {
       this.status = status;
+    }
+  }
+
+  /** Only an award entry shows Kürfotos; the old ones stay if it fails. */
+  private async refreshKuerfotos(status: TimeplanStatus, signal?: AbortSignal) {
+    let kuerfotos: string[] = [];
+    if (status === TimeplanStatus.Award) {
+      try {
+        kuerfotos = await unwrap(client.getShownKuerfotos({ signal }));
+      } catch (error) {
+        console.error(error);
+        return;
+      }
+    }
+    // A new array alone would render the whole board again with every poll.
+    if (JSON.stringify(kuerfotos) !== JSON.stringify(this.kuerfotos)) {
+      this.kuerfotos = kuerfotos;
     }
   }
 
@@ -597,9 +671,14 @@ export default class CupViewInfoBoard extends LitElement {
       }
       case TimeplanStatus.Act:
         return html`<div class="act">
+          ${
+            currentAct && this.isVideo(currentAct)
+              ? html`<h2>Videokür</h2>`
+              : nothing
+          }
           ${currentAct && startName(currentAct) ? html`<h1>${startName(currentAct)}</h1>` : nothing}
           ${this.renderPerformers(startActId(currentAct))}
-          <h3>${currentAct && startCategory(currentAct)}</h3>
+          <h3>${currentAct && startCategory(currentAct)}${currentAct?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
         </div>`;
       case TimeplanStatus.Judging:
         return html`<div class="judging">
@@ -610,22 +689,29 @@ export default class CupViewInfoBoard extends LitElement {
             <h3>Das war...</h3>
             ${lastAct && startName(lastAct) ? html`<h1>${startName(lastAct)}</h1>` : nothing}
             ${this.renderPerformers(startActId(lastAct))}
-            <h3>${lastAct && startCategory(lastAct)}</h3>
+            <h3>${lastAct && startCategory(lastAct)}${lastAct?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
             <cup-clock></cup-clock>
           </section>
         </div>`;
       case TimeplanStatus.Award: {
-        // A custom entry: its name and the clock, with photos unless it
-        // asks for the clock alone.
+        // A custom entry: its name and the clock, with the shown Kürfotos
+        // or else the break image, unless it asks for the clock alone.
         const custom = customOf(currentEntry);
+        const picture = awardPicture(custom);
         return html`<div class="break">
           ${
-            custom?.show_photos === false
-              ? nothing
-              : html`<cup-fotobox
-                  src="/api/photos/random"
-                  auto-reload
-                ></cup-fotobox>`
+            picture || this.kuerfotos.length
+              ? html`<cup-kuerfoto-slideshow .photos=${this.kuerfotos}>
+                  ${
+                    picture
+                      ? html`<cup-fotobox
+                          src=${picture}
+                          auto-reload
+                        ></cup-fotobox>`
+                      : nothing
+                  }
+                </cup-kuerfoto-slideshow>`
+              : nothing
           }
           <h1>${custom?.label ?? "Siegerehrung"}</h1>
           <cup-clock></cup-clock>
@@ -633,6 +719,31 @@ export default class CupViewInfoBoard extends LitElement {
       }
     }
     return nothing;
+  }
+
+  private isVideo(start: TimeplanStart) {
+    const act = isFinalist(start) ? start.act : start;
+    return act?.act_format === "video";
+  }
+
+  /** The hall's video, with the next one loading behind it. */
+  private renderVideo() {
+    const timeplan = this.predictedTimeplan;
+    const acts = (timeplan?.items ?? []).flatMap(blockPlayedActs);
+    const playing = this.videoPlayback?.act_id;
+    // The running one: the act may also have run before (heat, rerun).
+    const act = acts.find((a) => a.id === playing && a.status === "Started");
+    const next = nextVideoAct(acts, playing);
+    return html`<cup-hall-video
+      .playback=${this.videoPlayback}
+      .preload=${next?.id}
+    >
+      <div class="video-heading">
+        ${act?.name ? html`<h1>${act.name}</h1>` : nothing}
+        ${this.renderPerformers(playing)}
+        <h3>${act?.category_description}${act?.rerun ? ` · ${RERUN_LABEL}` : nothing}</h3>
+      </div>
+    </cup-hall-video>`;
   }
 
   /** The QR code to the photos, if the event config has a link. */
@@ -708,6 +819,7 @@ export default class CupViewInfoBoard extends LitElement {
         <main>${this.renderMain()}</main>
         ${this.renderSponsors()}
       </div>
+      ${this.renderVideo()}
     `;
   }
 }

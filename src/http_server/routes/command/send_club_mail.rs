@@ -41,6 +41,7 @@ pub async fn send_club_mail(
 ) -> Result<Json<SentClubMail>, HttpError> {
     // The extractor already refused without SMTP, so nothing is recorded as sent then.
     let mailer = Arc::new(mailer);
+    let reloadable_db = db.clone();
     let db = db.get().await.clone();
     let features = Features::current(&db).await?;
     let prepared = club_mails::prepare(&db, &input, Access::of(&granted, features)).await?;
@@ -51,7 +52,7 @@ pub async fn send_club_mail(
     );
     let club_mail = club_mails::record(&db, &granted, &input, prepared).await?;
     // On its own task, so all mails go out even if the request goes away.
-    let sent = tokio::spawn(club_mails::send(db, mailer, club_mail))
+    let sent = tokio::spawn(club_mails::send(reloadable_db, mailer, club_mail))
         .await
         .map_err(|_| HttpError::InternalServerError)?;
     Ok(Json(sent))

@@ -1800,7 +1800,9 @@ mod tests {
         TimeplanSlot::Act(TimeplanAct {
             status: TimeplanItemStatus::Planned,
             id: ActId::new(),
+            rerun: None,
             name: "Max Müller".into(),
+            start_number: None,
             final_id,
             category_id,
             category: String::new(),
@@ -1812,6 +1814,8 @@ mod tests {
             started_at: None,
             ended_at: None,
             music_started_at: None,
+            act_format: crate::act_format::ActFormat::Live,
+            hall_video: crate::timeplan::HallVideo::Missing,
             predicted_start: at,
             predicted_end: at,
             planned_start: at,

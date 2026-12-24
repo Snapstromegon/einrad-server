@@ -277,7 +277,8 @@ const PUBLISHING: &[(&[&str], &str)] = &[
          move_timeplan_down timeplan_forward timeplan_backward set_block_order
          reset_block_order combine_blocks set_block_warmup set_act_music_started add_heat
          edit_heat delete_heat set_heat_skip add_final edit_final delete_final
-         set_final_placement set_final_published",
+         set_final_placement set_final_published schedule_rerun remove_rerun set_video_playback
+         link_kuerfoto_from_source link_kuerfoto_url retry_kuerfoto unlink_kuerfoto",
     ),
     (
         BOTH,
@@ -286,7 +287,8 @@ const PUBLISHING: &[(&[&str], &str)] = &[
          set_club_group_members set_club_group_type edit_club_act set_act_order
          set_act_withdrawn delete_rider edit_rider replace_act_rider leave_pair link_pair
          dissolve_pair request_pair set_single rename_club import_competition
-         create_competition edit_competition decide_video_application",
+         create_competition edit_competition decide_video_application set_start_numbers_sealed
+         set_act_format",
     ),
     (&["Topic::User"], "set_user_roles"),
     (RESYNC, "restore_db_backup reload_db"),
@@ -309,8 +311,8 @@ const SILENT: &str = "
     retry_video_download revoke_display save_act_song save_double_jury
     save_federation_representative
     save_federation_representative_group save_nextcloud_profile save_video_application
-    save_video_share_root seat_judge send_club_mail set_act_format set_assignment_absent
-    set_break_image set_checked_in set_club_responsible set_competition_logo set_fee_waived
+    save_video_share_root seat_judge send_club_mail set_assignment_absent
+    set_break_image set_checked_in set_club_responsible set_competition_logo set_fee_waived set_ffmpeg_max_jobs
     set_image_source set_jury_deployments_override set_jury_plan_published set_jury_sessions
     set_official_video_form_url set_original_song set_photo_hidden set_song_checked
     set_video_downloads set_video_form_pdf set_video_size_limits substitute_reserve

@@ -48,9 +48,8 @@ Commands that return a server-minted ID (`add_rider`, `create_club`, `create_boo
 
 | Command | Deviation |
 |---|---|
-| `reload_db` | Takes `token` as a **query param** on a `POST`; its OpenAPI `request_body=Upload` is an empty schema copied from `save_act_song`. |
+| `reload_db` | Takes `token` as a **query param** on a `POST`. |
 | `save_act_song` | Takes `act_id` as a **query param** next to the multipart body. The other uploads (`set_competition_logo`, `upload_sponsor_image`, …) put everything in the multipart form. |
-| `login` | Declares `401` with `body=String`, but answers with `ClientError` like everyone else. |
 
 ### Files from state outside `/api/query`
 
@@ -65,6 +64,7 @@ Under rule 3 these are queries. They sit outside only because they answer with b
 | `GET /api/photos/{id}` | `routes/photos.rs` | `get_photo?photo_id=…` | public (info board) |
 | `GET /api/photos/newest`, `/api/photos/random` | `routes/photos.rs` | see open question Q5 | public |
 | `GET /api/db-backups/{filename}` | `routes/db_backups.rs` | `export_db_backup?filename=…` | system admin |
+| `GET /api/video-form/uploaded` | `routes/video_form.rs` | `get_video_form` | public |
 | ~~`GET /songs/{file}`~~ | | `get_song?file=…` | logged in (done in #433) |
 
 Keep the ETag and `Cache-Control` behaviour these routes have today (`routes/etag.rs`). A cache-busting version param, like the sponsor image's `?v=`, stays a query param.
@@ -73,8 +73,8 @@ Keep the ETag and `Cache-Control` behaviour these routes have today (`routes/eta
 
 | Route | File | What it is |
 |---|---|---|
-| `GET /api/setup/session`, `/api/setup/status` | `src/setup.rs:587` | Setup state machine, not in OpenAPI |
-| `POST /api/setup/session`, `/api/setup/test-mail`, `/api/setup/complete` | `src/setup.rs:587` | Setup commands, REST-style (`GET` + `POST` on one path), hand-written `fetch` in `cup-setup*.ts` |
+| `GET /api/setup/session`, `/api/setup/status`, `/api/setup/database` | `src/setup.rs`, `src/setup/database.rs` | Setup state machine, not in OpenAPI |
+| `POST /api/setup/session`, `/api/setup/test-mail`, `/api/setup/complete`, `/api/setup/database` | `src/setup.rs`, `src/setup/database.rs` | Setup commands, REST-style (`GET` + `POST` on one path), hand-written `fetch` in `cup-setup*.ts` |
 
 See [07](07-non-cqrs-surfaces.md) for setup.
 

@@ -57,7 +57,7 @@ export default class CupCenteredIconBox extends LitElement {
   override render() {
     return html`<div id="wrapper">
       <aside>
-        <img src=${competitionLogo()} />
+        <img src=${competitionLogo()} alt="" />
       </aside>
       <main><slot></slot></main>
     </div>`;

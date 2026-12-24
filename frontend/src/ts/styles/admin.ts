@@ -1,5 +1,21 @@
 import { css } from "lit";
 
+/** Finger-sized controls for pages used on phones; after `adminStyles`. */
+export const touchStyles = css`
+  .btn {
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 0.875rem;
+    font-size: 15px;
+  }
+
+  input.inline {
+    min-height: 44px;
+    /* Smaller text makes iOS zoom in on focus. */
+    font-size: 16px;
+  }
+`;
+
 /**
  * Shared styles of the dense admin pages. Use them after the reset:
  * `static override styles = [resetStyles, iconStyles, adminStyles, css\`…\`]`.
