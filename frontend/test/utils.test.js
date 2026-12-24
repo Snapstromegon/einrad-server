@@ -59,7 +59,6 @@ import {
   needsSong,
   shuffledLiveFirst,
   videoViewUrl,
-  showDismissable,
 } from "../src/ts/utils.ts";
 
 // Pin the time zone, so date assertions don't depend on the machine. Nothing
@@ -1462,41 +1461,5 @@ describe("act format (#590)", () => {
       "https://x.example/s/1",
     );
     assert.equal(videoViewUrl("a", "queued", null), null);
-  });
-});
-
-describe("showDismissable", () => {
-  /** Presses at one x and lets go at another, on a dialog from 100 to 200. */
-  const press = (from, to) => {
-    const dialog = new EventTarget();
-    dialog.open = false;
-    dialog.showModal = () => (dialog.open = true);
-    dialog.close = () => (dialog.open = false);
-    dialog.getBoundingClientRect = () => ({
-      left: 100,
-      right: 200,
-      top: 0,
-      bottom: 100,
-    });
-    showDismissable(dialog);
-    for (const [type, x] of [
-      ["pointerdown", from],
-      ["click", to],
-    ]) {
-      dialog.dispatchEvent(
-        Object.assign(new Event(type), { clientX: x, clientY: 50 }),
-      );
-    }
-    return dialog;
-  };
-
-  test("a press outside closes it", () => {
-    assert.equal(press(50, 60).open, false);
-  });
-
-  test("a press inside or across the edge keeps it open", () => {
-    assert.equal(press(150, 150).open, true);
-    assert.equal(press(150, 50).open, true);
-    assert.equal(press(50, 150).open, true);
   });
 });

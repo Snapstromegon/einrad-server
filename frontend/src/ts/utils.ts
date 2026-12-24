@@ -988,34 +988,6 @@ export const checkInStats = <P extends ParticipantLike>(
 };
 
 /**
- * Opens a modal dialog that a press outside it closes, like Escape. The press
- * has to begin and end outside: marking text past the edge keeps it open.
- * (Safari 16.4 doesn't know `closedby="any"`.)
- */
-export const showDismissable = (dialog: HTMLDialogElement) => {
-  const isOutside = (e: MouseEvent) => {
-    const box = dialog.getBoundingClientRect();
-    return (
-      e.target === dialog &&
-      (e.clientX < box.left ||
-        e.clientX > box.right ||
-        e.clientY < box.top ||
-        e.clientY > box.bottom)
-    );
-  };
-  let began = false;
-  dialog.addEventListener("pointerdown", (e) => {
-    began = isOutside(e);
-  });
-  dialog.addEventListener("click", (e) => {
-    if (began && isOutside(e)) {
-      dialog.close();
-    }
-  });
-  dialog.showModal();
-};
-
-/**
  * The value of a date input for a date-time of the API, which may have an
  * expanded year ("+002017-08-12T00:00:00Z").
  */

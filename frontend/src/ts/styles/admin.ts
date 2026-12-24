@@ -46,7 +46,7 @@ export const touchStyles = css`
 export const adminStyles = css`
   /* ::backdrop cannot read custom properties everywhere: literal. */
   dialog::backdrop {
-    background: rgb(0 0 0 / 0.65); /* color-literal-ok */
+    background: rgb(0 0 0 / 0.5); /* color-literal-ok */
     -webkit-backdrop-filter: blur(3px);
     backdrop-filter: blur(3px);
   }
