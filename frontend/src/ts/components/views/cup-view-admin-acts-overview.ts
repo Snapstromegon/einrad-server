@@ -31,6 +31,7 @@ import {
   songDownloadUrl,
   songUrl,
   videoViewUrl,
+  showDismissable,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
@@ -443,7 +444,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     this.observeHeader();
     this.scrollToAnchoredAct();
     if (this.photoDialog && !this.photoDialog.open) {
-      this.photoDialog.showModal();
+      showDismissable(this.photoDialog);
     }
   }
 
