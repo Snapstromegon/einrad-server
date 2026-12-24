@@ -128,6 +128,8 @@ reference = "Startgeld"
 # - a Nextcloud share link (a password only if the share has one):
 #   https://cloud.example.org/s/AbC123
 # - a local folder, e.g. one the Nextcloud desktop client keeps in sync.
+# Instead, the competition editor can take a saved Nextcloud login and a folder
+# in it; that isn't part of the file, and a source here replaces it.
 # [competition.photos]
 # source = "https://cloud.example.org/remote.php/dav/files/anna/Fotos"
 # user = "anna"

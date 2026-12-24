@@ -388,7 +388,12 @@ Event day setup:
   „Pause“ of the same length instead.
 - **Photos:** set `[competition.photos] source` (see
   `competition.example.toml`): a Nextcloud folder over WebDAV with a user and
-  an app password, a Nextcloud share link, or a local folder. The server lists
+  an app password, a Nextcloud share link, or a local folder. Instead of typing
+  a folder, the competition editor can use a saved Nextcloud login (see the
+  Nextcloud profiles of the video qualification) with a folder picked in its
+  tree; the system's logins only the Systemadmin can choose. "Verbindung
+  testen" checks the source before saving. The login is not part of the
+  competition file. The server lists
   its whole folder tree every 5 s (from Nextcloud only the folders that
   changed) and gets the images from Nextcloud scaled down to 1920 px where it
   can. The info board only shows photos of the folder and its direct
