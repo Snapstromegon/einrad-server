@@ -63,7 +63,8 @@ pub async fn create_award_groups(
 
     let mut defaults = vec![];
     for category in sqlx::query!(
-        r#"SELECT id as "id!: CategoryId", name, "order" FROM categories ORDER BY "order", name"#
+        r#"SELECT id as "id!: CategoryId", COALESCE(description, name) as "name!: String", "order"
+        FROM categories ORDER BY "order", name"#
     )
     .fetch_all(&mut *tx)
     .await?

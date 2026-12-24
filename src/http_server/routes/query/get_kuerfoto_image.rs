@@ -76,8 +76,17 @@ pub async fn get_kuerfoto_image(
             .fetch_optional(&db)
             .await?;
     if !permitted {
-        let shown = awards::photo_act(&mut *db.acquire().await?).await?;
-        if shown.is_none() || shown != row.as_ref().map(|row| row.0) {
+        // Of the shown act only, and only if the event shows photos.
+        let step = awards::screen(&mut *db.acquire().await?).await?;
+        let shown = sqlx::query(
+            "SELECT 1 FROM award_queue_entries
+            WHERE id = ? AND act_id = ? AND (SELECT award_show_photos FROM competition LIMIT 1)",
+        )
+        .bind(step.and_then(|step| step.entry_id))
+        .bind(row.as_ref().map(|row| row.0))
+        .fetch_optional(&db)
+        .await?;
+        if shown.is_none() {
             return Err(HttpError::ForbiddenMessage(
                 "Dafür fehlt die Berechtigung.".to_owned(),
             ));

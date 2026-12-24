@@ -80,6 +80,8 @@ pub async fn show_award(
                 }
             };
             if valid == 0 {
+                // `change_queue` takes the hub's lock before the database's.
+                tx.rollback().await?;
                 player_hub.load_queue().await?;
                 return Err(HttpError::Conflict(
                     "Diesen Schritt gibt es nicht mehr.".to_string(),

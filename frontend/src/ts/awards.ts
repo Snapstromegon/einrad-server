@@ -27,3 +27,17 @@ export const nextFreeSong = (queue: readonly schemas.QueueEntry[]) =>
  */
 export const textScale = (texts: readonly string[]) =>
   Math.max(0.5, Math.min(1, Math.sqrt(100 / texts.join("").length)));
+
+/**
+ * Whether the cued song is the award queue's doing, so that the music control
+ * doesn't warn of a wrong song. A group's act counts only once its song is in
+ * use: the groups hold nearly every act.
+ */
+export const isAwardSong = (
+  queue: readonly schemas.QueueEntry[],
+  actId: string | undefined,
+) =>
+  queue.some(
+    (entry) =>
+      entry.act_id === actId && (!entry.group_id || entry.state !== "queued"),
+  );

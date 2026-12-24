@@ -1,4 +1,4 @@
-import { css, html, LitElement, type PropertyValues } from "lit";
+import { css, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { Slideshow } from "../../kuerfotos";
 
@@ -10,10 +10,7 @@ const load = async (url: string) => {
   return image;
 };
 
-/**
- * The shown act's Kürfotos on the info board, one at a time. Its content
- * stands in while there is no photo to show.
- */
+/** The shown act's Kürfotos on the info board, one at a time. */
 @customElement("cup-kuerfoto-slideshow")
 export default class CupKuerfotoSlideshow extends LitElement {
   static override styles = css`
@@ -44,11 +41,6 @@ export default class CupKuerfotoSlideshow extends LitElement {
         animation: none;
       }
     }
-
-    ::slotted(*) {
-      width: 100%;
-      min-height: 0;
-    }
   `;
 
   @property({ attribute: false }) photos: string[] = [];
@@ -74,6 +66,6 @@ export default class CupKuerfotoSlideshow extends LitElement {
   }
 
   override render() {
-    return this.image ?? html`<slot></slot>`;
+    return this.image ?? nothing;
   }
 }

@@ -6,10 +6,11 @@ use tracing::instrument;
 use utoipa::ToSchema;
 
 use crate::{
+    awards::SHOWN_PLACES,
     http_server::{ClientError, HttpError, extractor::auth::Auth},
     ids::QueueEntryId,
     player::PlayerHub,
-    reloadable_sqlite::ReloadableSqlite,
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::Permission,
 };
 
@@ -57,13 +58,25 @@ pub async fn set_award_place(
         ));
     }
     let db = db.get().await.clone();
+    let mut tx = begin_write(&db).await?;
     let updated = sqlx::query!(
         "UPDATE award_queue_entries SET place = ? WHERE id = ? AND group_id IS NOT NULL",
         body.place,
         body.entry_id
     )
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
+    // An act that loses its shown place doesn't come back by itself: the
+    // group's title stays.
+    if body.place.is_none_or(|place| place > SHOWN_PLACES) {
+        sqlx::query!(
+            "UPDATE award_display SET entry_id = NULL WHERE entry_id = ?",
+            body.entry_id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     player_hub.load_queue().await?;
     if updated.rows_affected() == 0 {
         return Err(HttpError::NotFound);

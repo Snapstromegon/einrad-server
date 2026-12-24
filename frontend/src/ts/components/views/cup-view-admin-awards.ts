@@ -108,6 +108,27 @@ export default class CupViewAdminAwards extends LitElement {
         }
       }
 
+      /* The running song stays with it, as small as it gets. */
+      #screen .now {
+        --wave-height: 2rem;
+        padding: 0.25rem 0 0;
+        border: 0;
+        border-top: 1px solid var(--color-border);
+        font-size: 0.9em;
+
+        & .row:first-child {
+          flex-wrap: nowrap;
+        }
+
+        & .title {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: 1.1em;
+        }
+      }
+
       section,
       .side {
         display: flex;
@@ -266,6 +287,27 @@ export default class CupViewAdminAwards extends LitElement {
         .photos img {
           display: none;
         }
+
+        #screen {
+          font-size: 1em;
+
+          & .next {
+            flex-basis: 10rem;
+          }
+
+          & .back {
+            flex: 0 1 8rem;
+            white-space: normal;
+          }
+
+          & .word {
+            display: none;
+          }
+
+          & input[type="range"] {
+            width: 6rem;
+          }
+        }
       }
     `,
   ];
@@ -282,6 +324,10 @@ export default class CupViewAdminAwards extends LitElement {
   @state() private polled?: schemas.Awards;
   /** A screen command is on its way. */
   @state() private busy = false;
+  /** The step just changed: a second tap must not show the next one early. */
+  @state() private settling = false;
+  private settleTimer?: ReturnType<typeof setTimeout>;
+  private lastScreen?: string;
   /** The group "Einreihen" adds to; empty for a free song. */
   @state() private target = "";
   @state() private newGroup = "";
@@ -332,9 +378,35 @@ export default class CupViewAdminAwards extends LitElement {
     super.disconnectedCallback?.();
     this.remote.close();
     this.started = false;
+    this.unlock();
   }
 
   private started = false;
+
+  override willUpdate() {
+    if (!this.awards) {
+      return;
+    }
+    const screen = JSON.stringify(this.awards.screen ?? null);
+    if (this.lastScreen !== undefined && screen !== this.lastScreen) {
+      clearTimeout(this.settleTimer);
+      this.settling = true;
+      this.settleTimer = setTimeout(() => (this.settling = false), 1000);
+    }
+    this.lastScreen = screen;
+  }
+
+  private unlock() {
+    clearTimeout(this.settleTimer);
+    this.settling = false;
+  }
+
+  /** Whether a song is loaded on the active player or in this browser. */
+  private get songLoaded() {
+    return this.activePlayer
+      ? !!this.hub?.cue
+      : !!this.hub?.queue.some((entry) => entry.id === this.playingHere?.id);
+  }
 
   private get controls() {
     return can(this.user, "control_music");
@@ -422,6 +494,7 @@ export default class CupViewAdminAwards extends LitElement {
     const connected = this.remote.state === "open";
     const player = this.activePlayer;
     const awards = this.awards;
+    const loaded = this.songLoaded;
     return html`<div id="wrapper" class=${controls ? "" : "places-only"}>
       <header class="row">
         <h1>Siegerehrung</h1>
@@ -448,11 +521,12 @@ export default class CupViewAdminAwards extends LitElement {
             : html`<span class="muted">Plätze eintragen</span>`
         }
       </header>
-      ${awards ? this.renderScreen(awards, controls, connected) : nothing}
+      ${awards ? this.renderScreen(awards, controls, connected, loaded) : nothing}
       ${
         controls
           ? html`<div class="side">
-              ${this.renderNow(connected)} ${this.renderFreeSongs(connected)}
+              ${loaded ? nothing : this.renderNow(connected)}
+              ${this.renderFreeSongs(connected)}
               ${this.renderSearch(connected)}
             </div>`
           : nothing
@@ -465,8 +539,10 @@ export default class CupViewAdminAwards extends LitElement {
     awards: schemas.Awards,
     controls: boolean,
     connected: boolean,
+    loaded: boolean,
   ) {
     const { screen, next, ceremony } = awards;
+    const locked = !connected || this.busy || this.settling;
     return html`<div id="screen">
       <div aria-live="polite">
         Halle zeigt:
@@ -500,18 +576,22 @@ export default class CupViewAdminAwards extends LitElement {
             ? html`<div class="row">
                 <button
                   class="btn primary next"
-                  ?disabled=${!connected || this.busy || (!next && !screen)}
+                  ?disabled=${locked || (!next && !screen)}
                   @click=${this.showNext}
                 >
                   ${
                     next || screen
                       ? `Weiter: ${stepText(awards, next)}`
-                      : "Alle Gruppen mit Plätzen gezeigt"
+                      : awards.queue.some(
+                            (e) => e.group_id && e.place && e.place <= 3,
+                          )
+                        ? "Alle Gruppen mit Plätzen gezeigt"
+                        : "Noch keine Plätze eingetragen"
                   }
                 </button>
                 <button
-                  class="btn"
-                  ?disabled=${!connected || this.busy || !screen}
+                  class="btn back"
+                  ?disabled=${locked || !screen}
                   @click=${this.showNothing}
                 >
                   Zurück zu „Siegerehrung“
@@ -521,6 +601,7 @@ export default class CupViewAdminAwards extends LitElement {
                 >Als Nächstes: ${stepText(awards, next)}</span
               >`
       }
+      ${loaded && controls ? this.renderNow(connected) : nothing}
     </div>`;
   }
 
@@ -573,7 +654,8 @@ export default class CupViewAdminAwards extends LitElement {
     const entries = awards.queue.filter((e) => e.group_id === group.id);
     const titleShown =
       awards.screen?.group_id === group.id && !awards.screen.entry_id;
-    const showable = controls && connected && awards.ceremony && !this.busy;
+    const showable =
+      controls && connected && awards.ceremony && !this.busy && !this.settling;
     return html`<div class="group">
       <div class="row">
         <h3>${group.name}</h3>
@@ -930,28 +1012,31 @@ export default class CupViewAdminAwards extends LitElement {
         ></cup-waveform>
         <div class="row">
           <button
+            aria-label="Abspielen"
             class="btn primary"
             ?disabled=${!connected || !cue || playing}
             @click=${this.play}
           >
             <span class="material-icon" aria-hidden="true">play_arrow</span>
-            Abspielen
+            <span class="word">Abspielen</span>
           </button>
           <button
+            aria-label="Pause"
             class="btn"
             ?disabled=${!connected || !playing}
             @click=${this.pause}
           >
             <span class="material-icon" aria-hidden="true">pause</span>
-            Pause
+            <span class="word">Pause</span>
           </button>
           <button
+            aria-label="Stopp"
             class="btn"
             ?disabled=${!connected || !cue}
             @click=${this.stop}
           >
             <span class="material-icon" aria-hidden="true">stop</span>
-            Stopp
+            <span class="word">Stopp</span>
           </button>
           <span class="spacer"></span>
           <label class="volume" title="Lautstärke des Players">
@@ -1031,6 +1116,9 @@ export default class CupViewAdminAwards extends LitElement {
       ),
     );
     this.busy = false;
+    if (this.error) {
+      this.unlock();
+    }
   }
 
   private showNext() {

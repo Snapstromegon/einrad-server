@@ -158,20 +158,6 @@ pub async fn screen(db: &mut SqliteConnection) -> Result<Option<AwardStep>, sqlx
     .map(|(group_id, entry_id)| AwardStep { group_id, entry_id }))
 }
 
-/// The act whose photos the info board shows.
-pub async fn photo_act(db: &mut SqliteConnection) -> Result<Option<ActId>, sqlx::Error> {
-    let Some(entry_id) = screen(&mut *db).await?.and_then(|step| step.entry_id) else {
-        return Ok(None);
-    };
-    sqlx::query_scalar(
-        "SELECT act_id FROM award_queue_entries
-        WHERE id = ? AND (SELECT award_show_photos FROM competition LIMIT 1)",
-    )
-    .bind(entry_id)
-    .fetch_optional(db)
-    .await
-}
-
 pub async fn load(db: &mut SqliteConnection) -> Result<Awards, sqlx::Error> {
     let groups: Vec<AwardGroup> = sqlx::query!(
         r#"SELECT id as "id!: AwardGroupId", name, done as "done: bool"

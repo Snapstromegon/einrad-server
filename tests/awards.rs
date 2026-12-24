@@ -178,6 +178,14 @@ async fn weiter_walks_through_the_groups_one_step_at_a_time() {
         )
         .await;
     assert_eq!(ceremony.awards().await["groups"][0]["done"], false);
+    // So a rehearsal can be repeated: "Weiter" starts with it again.
+    ceremony
+        .ok(
+            "/api/command/show_award",
+            json!({ "from": title, "to": null }),
+        )
+        .await;
+    assert_eq!(ceremony.awards().await["next"], title);
 }
 
 #[tokio::test]
@@ -312,6 +320,14 @@ async fn what_is_deleted_or_over_leaves_the_board_for_good() {
         )
         .await;
     assert_eq!(ceremony.shows().await, (json!("U15"), json!(null)));
+    // Entered again, it doesn't come back by itself.
+    ceremony
+        .ok(
+            "/api/command/set_award_place",
+            json!({ "entry_id": winner, "place": 1 }),
+        )
+        .await;
+    assert_eq!(ceremony.shows().await, (json!("U15"), json!(null)));
     show(&second).await;
     ceremony
         .app
@@ -364,6 +380,14 @@ async fn groups_are_taken_over_from_categories_once() {
     let awards = ceremony.awards().await;
     let groups = awards["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 1, "one category has acts: {awards}");
+    // Named as on the board elsewhere, not by the category's code.
+    let description: String = sqlx::query_scalar(
+        "SELECT description FROM categories WHERE id = (SELECT category_id FROM view_act LIMIT 1)",
+    )
+    .fetch_one(&ceremony.app.db)
+    .await
+    .unwrap();
+    assert_eq!(groups[0]["name"], description);
     assert_eq!(awards["queue"].as_array().unwrap().len(), 3);
 
     // Groups move in the ceremony's order.
