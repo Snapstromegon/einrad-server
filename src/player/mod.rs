@@ -13,6 +13,12 @@
 //! active status and gets the volume and the cue again. Commands sent while it
 //! is away are lost. A controller can remove it before that.
 //!
+//! Players, the selection, the loaded songs and the volume are stored, so a
+//! restarted server knows them again (ADR 0045). The hub acts first and
+//! stores afterwards, in the background: no command waits for it, and a
+//! failing database stops no music. A restored player counts as disconnected
+//! until it is back.
+//!
 //! For award ceremonies the controllers share a queue of act songs, played on
 //! demand: on the active player through the hub, or by a music control in
 //! its own browser.
@@ -25,7 +31,7 @@
 
 use crate::act_format::ActFormat;
 use crate::awards::{self, Awards};
-use crate::ids::{ActId, AwardGroupId, PlayerId, QueueEntryId};
+use crate::ids::{ActId, AwardGroupId, ConnectionId, PlayerId, QueueEntryId};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -36,7 +42,8 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, mpsc};
+use time::OffsetDateTime;
+use tokio::sync::{Notify, broadcast, mpsc};
 use tracing::{info, warn};
 use utoipa::ToSchema;
 
@@ -59,7 +66,10 @@ pub mod audio;
 pub mod client;
 #[cfg(feature = "local-audio")]
 pub mod local;
+mod store;
 pub mod ws;
+
+use store::{Stored, StoredLocal, StoredPlayer, StoredSong};
 
 /// How many upcoming songs the players load in advance.
 const PREFETCH: usize = 3;
@@ -77,6 +87,12 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// report every second, also from a hidden tab, but browsers slow the timers
 /// of a tab that is hidden and silent for minutes to once a minute.
 const LOCAL_PLAYBACK_FRESH: Duration = Duration::from_secs(75);
+
+/// How long the hub gathers changes before it stores them, so a dragged
+/// volume slider isn't a write per step.
+const STORE_AFTER: Duration = Duration::from_millis(250);
+/// How long it waits to try again after the database failed.
+const STORE_RETRY: Duration = Duration::from_secs(5);
 
 /// The timeouts of remote playback; the tests shorten them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,8 +126,9 @@ pub struct Song {
     pub original: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
 pub enum PlaybackState {
     /// Nothing cued.
     Idle,
@@ -208,8 +225,9 @@ impl Default for PlayerStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
 pub enum PlayerKind {
     /// The web player page (`/player`).
     Web,
@@ -399,6 +417,17 @@ struct PlayerEntry {
     serial: u64,
     /// When the player last reported its status.
     reported_at: std::time::Instant,
+    /// Read from the database and not heard from since: until it reports
+    /// what it plays, the stored song stays back.
+    restored: bool,
+}
+
+/// What a music control said it plays in its own browser.
+struct LocalReport {
+    playback: Playback,
+    at: std::time::Instant,
+    /// Read from the database; its connection ended with the old server.
+    restored: bool,
 }
 
 struct Inner {
@@ -414,9 +443,8 @@ struct Inner {
     /// The act whose song the active player was told to play, the song's
     /// position and the time then; see [`PlayerHub::track_music_start`].
     music_start: Option<(ActId, f64, std::time::Instant)>,
-    /// What each music control plays in its own browser, by connection, and
-    /// when it said so.
-    local_playback: BTreeMap<u64, (Playback, std::time::Instant)>,
+    /// What each music control plays in its own browser, by connection.
+    local_playback: BTreeMap<ConnectionId, LocalReport>,
     /// The award ceremony as last read from the database, which holds it (see
     /// [`PlayerHub::refresh_queue`]).
     awards: Awards,
@@ -441,6 +469,11 @@ pub struct PlayerHub {
     /// from the server player's thread) starts.
     runtime: Option<tokio::runtime::Handle>,
     controllers: broadcast::Sender<HubState>,
+    /// Woken by every change; see [`Self::restore`].
+    changed: Arc<Notify>,
+    /// What the database holds, `None` if unknown. Held while writing, so
+    /// the last write is always the newest state.
+    stored: tokio::sync::Mutex<Option<Stored>>,
 }
 
 impl PlayerHub {
@@ -466,7 +499,188 @@ impl PlayerHub {
             queue_reports: AtomicU64::new(0),
             runtime: tokio::runtime::Handle::try_current().ok(),
             controllers: broadcast::channel(64).0,
+            changed: Arc::default(),
+            stored: tokio::sync::Mutex::new(None),
         })
+    }
+
+    /// Reads the stored player state, then keeps storing it. For the start of
+    /// the server, before anything connects: every player counts as
+    /// disconnected, and is removed if it isn't back within the reconnect
+    /// grace.
+    pub async fn restore(self: &Arc<Self>) -> Result<(), sqlx::Error> {
+        let db = self.db.get().await.clone();
+        let stored = store::load(&db).await?;
+        let cue = match stored.cue {
+            Some(song) => self.restored_song(song).await?,
+            None => None,
+        };
+        let pending_cue = match stored.pending {
+            Some(Some(song)) => Some(self.restored_song(song).await?),
+            Some(None) => Some(None),
+            None => None,
+        };
+        let (grace, waiting) = {
+            let mut inner = self.lock();
+            let now = OffsetDateTime::now_utc();
+            for player in stored.players {
+                let mut status = player.status;
+                // The server player's music ended with the old process.
+                let server = player.kind == PlayerKind::Server;
+                if server {
+                    status.state = PlaybackState::Idle;
+                    status.position = 0.0;
+                    status.file = None;
+                } else {
+                    status.position = store::moved_on(
+                        status.state,
+                        status.position,
+                        status.duration,
+                        (now - player.at).as_seconds_f64(),
+                    );
+                    if status.state == PlaybackState::Playing
+                        && status.duration == Some(status.position)
+                    {
+                        status.state = PlaybackState::Ended;
+                    }
+                }
+                inner.players.push(PlayerEntry {
+                    info: PlayerInfo {
+                        id: player.id,
+                        name: player.name,
+                        kind: player.kind,
+                        connected: false,
+                        status,
+                    },
+                    // Nobody listens: it is away.
+                    sender: mpsc::unbounded_channel().0,
+                    serial: 0,
+                    reported_at: std::time::Instant::now(),
+                    restored: !server,
+                });
+            }
+            inner.active = stored.active;
+            inner.volume = stored.volume;
+            inner.cue = cue;
+            inner.pending_cue = pending_cue;
+            if !Self::active_holds_song(&inner) {
+                Self::release_pending_cue(&mut inner);
+            }
+            for report in stored.local {
+                let mut playback = report.playback;
+                playback.position = store::moved_on(
+                    playback.state,
+                    playback.position,
+                    playback.duration,
+                    (now - report.at).as_seconds_f64(),
+                );
+                inner.local_playback.insert(
+                    report.connection,
+                    LocalReport {
+                        playback,
+                        at: std::time::Instant::now(),
+                        restored: true,
+                    },
+                );
+            }
+            self.publish(&inner);
+            let waiting: Vec<PlayerId> = inner.players.iter().map(|p| p.info.id).collect();
+            (inner.timing.reconnect_grace, waiting)
+        };
+        let hub = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(grace).await;
+            let Some(hub) = hub.upgrade() else { return };
+            for id in waiting {
+                hub.remove_if_gone(id, 0);
+            }
+            let mut inner = hub.lock();
+            inner.local_playback.retain(|_, report| !report.restored);
+            hub.publish_playback(&inner);
+        });
+
+        let hub = Arc::downgrade(self);
+        let changed = self.changed.clone();
+        tokio::spawn(async move {
+            loop {
+                changed.notified().await;
+                tokio::time::sleep(STORE_AFTER).await;
+                let Some(hub) = hub.upgrade() else { return };
+                if let Err(e) = hub.store().await {
+                    warn!("Couldn't store the player state: {e}");
+                    tokio::time::sleep(STORE_RETRY).await;
+                    changed.notify_one();
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// The stored song with its label; `None` if its act is gone.
+    async fn restored_song(&self, song: StoredSong) -> Result<Option<Song>, sqlx::Error> {
+        Ok(self.act_label(song.act_id).await?.map(|label| Song {
+            act_id: song.act_id,
+            url: song_url(&song.file),
+            file: song.file,
+            label,
+            original: song.original,
+        }))
+    }
+
+    /// Writes the player state, unless the database holds it already. The hub
+    /// does this by itself after a change, once [`Self::restore`] ran.
+    pub async fn store(&self) -> Result<(), sqlx::Error> {
+        let mut stored = self.stored.lock().await;
+        let now = Self::to_store(&self.lock());
+        if stored.as_ref().is_some_and(|stored| stored.covers(&now)) {
+            return Ok(());
+        }
+        let db = self.db.get().await.clone();
+        store::save(&db, &now).await?;
+        *stored = Some(now);
+        Ok(())
+    }
+
+    /// The database was swapped: what it holds is not what this server
+    /// stored, so it is written again.
+    pub async fn database_replaced(&self) {
+        *self.stored.lock().await = None;
+        self.changed.notify_one();
+    }
+
+    fn to_store(inner: &Inner) -> Stored {
+        let now = OffsetDateTime::now_utc();
+        let song = |song: &Song| StoredSong {
+            act_id: song.act_id,
+            file: song.file.clone(),
+            original: song.original,
+        };
+        Stored {
+            volume: inner.volume,
+            active: inner.active,
+            players: inner
+                .players
+                .iter()
+                .map(|player| StoredPlayer {
+                    id: player.info.id,
+                    kind: player.info.kind,
+                    name: player.info.name.clone(),
+                    status: player.info.status.clone(),
+                    at: now - player.reported_at.elapsed(),
+                })
+                .collect(),
+            cue: inner.cue.as_ref().map(song),
+            pending: inner.pending_cue.as_ref().map(|cue| cue.as_ref().map(song)),
+            local: inner
+                .local_playback
+                .iter()
+                .map(|(connection, report)| StoredLocal {
+                    connection: *connection,
+                    playback: report.playback,
+                    at: now - report.at.elapsed(),
+                })
+                .collect(),
+        }
     }
 
     /// Reads the award ceremony from the database into the hub, at startup
@@ -535,6 +749,7 @@ impl PlayerHub {
     /// Sends a live event if what plays differs from the last one, so as
     /// often as the players and music controls report while a song plays.
     fn publish_playback(&self, inner: &Inner) {
+        self.changed.notify_one();
         let reported = Self::reported(inner);
         let playback = reported.map_or(Playback::IDLE, |(playback, _)| playback);
         let mut told = self.told.lock().unwrap_or_else(|e| e.into_inner());
@@ -565,25 +780,30 @@ impl PlayerHub {
         inner.prefetch = Some(songs);
     }
 
-    /// A number for a new controller connection, for
+    /// An id for a new controller connection, for
     /// [`Self::local_playback`] and [`Self::controller_gone`].
-    pub fn controller_connected(&self) -> u64 {
-        let mut inner = self.lock();
-        inner.next_serial += 1;
-        inner.next_serial
+    pub fn controller_connected(&self) -> ConnectionId {
+        ConnectionId::new()
     }
 
     /// What the music control on `controller` plays in its own browser.
-    pub fn local_playback(&self, controller: u64, playback: Playback) {
+    pub fn local_playback(&self, controller: ConnectionId, playback: Playback) {
         let mut inner = self.lock();
-        inner
-            .local_playback
-            .insert(controller, (playback, std::time::Instant::now()));
+        // A music control is back, so what was read from the database is old.
+        inner.local_playback.retain(|_, report| !report.restored);
+        inner.local_playback.insert(
+            controller,
+            LocalReport {
+                playback,
+                at: std::time::Instant::now(),
+                restored: false,
+            },
+        );
         self.publish_playback(&inner);
     }
 
     /// Forgets what the closed controller connection played.
-    pub fn controller_gone(&self, controller: u64) {
+    pub fn controller_gone(&self, controller: ConnectionId) {
         let mut inner = self.lock();
         inner.local_playback.remove(&controller);
         self.publish_playback(&inner);
@@ -599,7 +819,8 @@ impl PlayerHub {
     /// from its last connection. A new player starts inactive. A known one
     /// keeps whether it is active, and its previous connection ends; as the active
     /// player it gets the volume and the cue again. A missing or unknown id,
-    /// or one of a player of another kind, gets a fresh id.
+    /// or one of a player of another kind, gets a fresh id. There is one
+    /// server player, known without its id.
     pub async fn register(
         &self,
         id: Option<PlayerId>,
@@ -611,12 +832,10 @@ impl PlayerHub {
         let mut inner = self.lock();
         inner.next_serial += 1;
         let serial = inner.next_serial;
-        let known = id.and_then(|id| {
-            inner
-                .players
-                .iter_mut()
-                .find(|p| p.info.id == id && p.info.kind == kind)
-        });
+        let known = inner
+            .players
+            .iter_mut()
+            .find(|p| p.info.kind == kind && (kind == PlayerKind::Server || Some(p.info.id) == id));
         let id = match known {
             Some(player) => {
                 info!("Player {name:?} ({kind:?}) reconnected");
@@ -644,11 +863,14 @@ impl PlayerHub {
                     sender: sender.clone(),
                     serial,
                     reported_at: std::time::Instant::now(),
+                    restored: false,
                 });
                 id
             }
         };
         let active = inner.active == Some(id);
+        // A restored player says first what it plays; see [`Self::status`].
+        let restored = inner.players.iter().any(|p| p.info.id == id && p.restored);
         let _ = sender.send(ToPlayer::Active { active });
         let _ = sender.send(ToPlayer::Prefetch {
             songs: inner.prefetch.clone().unwrap_or_default(),
@@ -658,7 +880,9 @@ impl PlayerHub {
             let _ = sender.send(ToPlayer::Volume {
                 volume: inner.volume,
             });
-            let _ = sender.send(Self::cue_message(inner.cue.clone()));
+            if !restored {
+                let _ = sender.send(Self::cue_message(inner.cue.clone()));
+            }
         }
         self.publish(&inner);
         PlayerConnection {
@@ -758,6 +982,7 @@ impl PlayerHub {
         let reported_file = status.file.clone();
         player.info.status = status;
         player.reported_at = std::time::Instant::now();
+        let restored = std::mem::take(&mut player.restored);
         if inner.active == Some(id) {
             self.track_music_start(&mut inner, id, was_playing);
             if changed_state
@@ -770,8 +995,17 @@ impl PlayerHub {
                 self.follow_queue(song.act_id, state);
             }
         }
-        if inner.active == Some(id) && takes_next && Self::release_pending_cue(&mut inner) {
-            Self::send_active(&inner, Self::cue_message(inner.cue.clone()));
+        if inner.active == Some(id) {
+            let released = takes_next && Self::release_pending_cue(&mut inner);
+            if restored && reported.holds_song() {
+                // What it plays stays; another stored song waits for it.
+                if inner.cue.as_ref().map(|s| &s.file) != reported_file.as_ref() {
+                    let cue = inner.cue.take();
+                    inner.pending_cue.get_or_insert(cue);
+                }
+            } else if released || restored {
+                Self::send_active(&inner, Self::cue_message(inner.cue.clone()));
+            }
         }
         self.publish(&inner);
     }
@@ -895,15 +1129,15 @@ impl PlayerHub {
         inner
             .local_playback
             .values()
-            .filter(|(_, at)| at.elapsed() < LOCAL_PLAYBACK_FRESH)
-            .max_by_key(|(playback, at)| {
+            .filter(|report| report.at.elapsed() < LOCAL_PLAYBACK_FRESH)
+            .max_by_key(|report| {
                 (
-                    playback.state == PlaybackState::Playing,
-                    playback.act_id.is_some(),
-                    *at,
+                    report.playback.state == PlaybackState::Playing,
+                    report.playback.act_id.is_some(),
+                    report.at,
                 )
             })
-            .copied()
+            .map(|report| (report.playback, report.at))
     }
 
     fn as_of_now(reported: Option<(Playback, std::time::Instant)>) -> Playback {
@@ -928,8 +1162,9 @@ impl PlayerHub {
             .players
             .iter()
             .any(|p| p.info.status.state == PlaybackState::Playing)
-            || inner.local_playback.values().any(|(playback, at)| {
-                playback.state == PlaybackState::Playing && at.elapsed() < LOCAL_PLAYBACK_FRESH
+            || inner.local_playback.values().any(|report| {
+                report.playback.state == PlaybackState::Playing
+                    && report.at.elapsed() < LOCAL_PLAYBACK_FRESH
             })
     }
 
@@ -956,6 +1191,7 @@ impl PlayerHub {
         if let Err(e) = self.cue_from_timeplan().await {
             warn!("Couldn't cue the song after the database restore: {e}");
         }
+        self.database_replaced().await;
     }
 
     /// The song of the act in the version chosen for it, from the database:
@@ -979,8 +1215,28 @@ impl PlayerHub {
             .any(|p| Some(p.info.id) == inner.active && p.info.status.state.holds_song())
     }
 
+    fn active_is_away(&self) -> bool {
+        let inner = self.lock();
+        inner
+            .players
+            .iter()
+            .any(|p| Some(p.info.id) == inner.active && !p.info.connected)
+    }
+
     /// Runs a controller's command.
     pub async fn command(&self, message: ControllerMessage) -> Result<(), String> {
+        // These would be lost on the way.
+        if matches!(
+            message,
+            ControllerMessage::Play
+                | ControllerMessage::Pause
+                | ControllerMessage::Stop
+                | ControllerMessage::Seek { .. }
+                | ControllerMessage::QueuePlay { .. }
+        ) && self.active_is_away()
+        {
+            return Err("Der Player ist nicht verbunden.".into());
+        }
         match message {
             ControllerMessage::SelectPlayer { player_id } => {
                 {
@@ -1468,12 +1724,17 @@ impl PlayerHub {
         let label = awards::act_label(&act.name, act.group_name.as_deref(), &act.participants);
         Ok(Some(Song {
             act_id,
-            url: format!("/api/query/get_song?file={file}"),
+            url: song_url(&file),
             file,
             label,
             original,
         }))
     }
+}
+
+/// Where web players load a song file from.
+fn song_url(file: &str) -> String {
+    format!("/api/query/get_song?file={file}")
 }
 
 /// What the timeplan has coming up for the players.

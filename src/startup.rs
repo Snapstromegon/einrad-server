@@ -85,6 +85,7 @@ pub async fn build(
     live::nats::start(&live, &settings.nats);
     let player_hub = PlayerHub::new(db.clone(), live.clone());
     player_hub.load_queue().await?;
+    player_hub.restore().await?;
     if let Some(name) = settings.local_player {
         start_local_player(&player_hub, &settings.data_path, name);
     }

@@ -484,6 +484,7 @@ The server side of `/api/ws/live`: it forwards an event to a socket only if its 
 
 **Player** (Player):
 A device that plays the music: the **Web player** (a browser tab, one stereo output), the server's own sound card, or the `cup-player` program. Only one player is active at a time.
+A player is **known** from its first connection until it is removed, and **connected** while its connection is open. A known player that is away keeps its place, and being selected, for about 20 s, also after a server restart.
 
 **Audio setup** (Audio-Setup):
 The admin view that configures outputs, their channels, levels and scenes for all players. See ADR 0032.

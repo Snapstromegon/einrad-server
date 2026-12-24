@@ -12,6 +12,7 @@ use crate::{
         extractor::auth::{Auth, Granted},
     },
     metrics::constant_time_eq,
+    player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -50,11 +51,12 @@ impl std::fmt::Debug for ReloadDBQuery {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, live))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn reload_db(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(live): Extension<LiveBus>,
+    Extension(player_hub): Extension<Arc<PlayerHub>>,
     // A login is needed even with the token.
     _: Auth,
     system_admin: Option<Granted<permit::ManageSystem>>,
@@ -74,6 +76,8 @@ pub async fn reload_db(
 
     db.reload().await?;
     live.publish(Event::Resync);
+    player_hub.load_queue().await?;
+    player_hub.database_replaced().await;
 
     Ok(Json(ReloadDBResponse {}))
 }

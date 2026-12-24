@@ -336,6 +336,9 @@ next song on the active player but never starts it. The act timer starts with
 the act's music, not with "Weiter" (acts without music: with "Weiter"), and the
 waveform marks where the act's time runs out.
 
+A server restart keeps the connected players, the selected one, its song and the
+volume; a song that is playing plays on in the player.
+
 - **Web player:** open `/player` and click once to unlock audio (browsers
   block autoplay until then).
 - **Server player:** build with `--features local-audio` (`make

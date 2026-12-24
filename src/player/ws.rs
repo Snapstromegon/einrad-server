@@ -13,7 +13,7 @@
 //! is noticed without a closing handshake. A player connection that a newer
 //! one of the same player (same `id`) replaced is closed with [`REPLACED`].
 
-use crate::ids::PlayerId;
+use crate::ids::{ConnectionId, PlayerId};
 use std::sync::Arc;
 
 use axum::{
@@ -218,7 +218,12 @@ async fn controller(socket: WebSocket, hub: Arc<PlayerHub>, viewer: Viewer) {
     hub.controller_gone(connection);
 }
 
-async fn run_controller(mut socket: WebSocket, hub: &PlayerHub, viewer: &Viewer, connection: u64) {
+async fn run_controller(
+    mut socket: WebSocket,
+    hub: &PlayerHub,
+    viewer: &Viewer,
+    connection: ConnectionId,
+) {
     let mut heartbeat = Heartbeat::new(hub.timing());
     let (state, mut updates) = hub.subscribe();
     if !send_state(&mut socket, viewer, state).await {

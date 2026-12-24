@@ -1964,6 +1964,8 @@ export default class CupViewAdminMusicControl extends LitElement {
         : undefined;
     const whose = live.phase === "act" ? "aktuellen" : "nächsten";
     const playing = status.state === "playing";
+    // The server refuses to send these to a player that is away.
+    const reachable = connected && player.connected;
     const volume = this.volumeDraft ?? hub.volume;
     return html`<section class="remote ${connected ? "" : "offline"}">
       ${
@@ -1979,6 +1981,14 @@ export default class CupViewAdminMusicControl extends LitElement {
                 Hier im Browser abspielen
               </button>
             </div>`
+      }
+      ${
+        connected && !player.connected
+          ? html`<div class="warn-banner" role="status">
+              „${player.name}“ wartet auf Verbindung – Abspielen, Pause und
+              Stopp gehen erst wieder, wenn der Player verbunden ist.
+            </div>`
+          : nothing
       }
       <div class="row cue">
         <span class="chip state ${playbackTones[status.state]}"
@@ -2061,7 +2071,7 @@ export default class CupViewAdminMusicControl extends LitElement {
       <div class="row transport">
         <button
           class="btn primary"
-          ?disabled=${!connected || !cue || playing}
+          ?disabled=${!reachable || !cue || playing}
           @click=${this.remotePlay}
         >
           <span class="material-icon" aria-hidden="true">play_arrow</span>
@@ -2069,7 +2079,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         </button>
         <button
           class="btn"
-          ?disabled=${!connected || !playing}
+          ?disabled=${!reachable || !playing}
           @click=${this.remotePause}
         >
           <span class="material-icon" aria-hidden="true">pause</span>
@@ -2077,7 +2087,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         </button>
         <button
           class="btn"
-          ?disabled=${!connected || !cue}
+          ?disabled=${!reachable || !cue}
           title="Anhalten und zurück an den Anfang"
           @click=${this.remoteStop}
         >

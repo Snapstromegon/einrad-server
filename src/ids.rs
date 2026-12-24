@@ -81,7 +81,9 @@ typed_ids! {
     AwardGroupId,
     /// The ID of a jury unit: the ID of a heat (its Vorlauf) or of a final.
     JuryUnitId,
-    /// A connected music player (not stored in the database).
+    /// A music control's websocket connection.
+    ConnectionId,
+    /// A music player, as long as the hub knows it.
     PlayerId,
     /// An entry of the award ceremony queue.
     QueueEntryId,

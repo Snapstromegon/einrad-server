@@ -8,7 +8,6 @@ use std::{
     sync::{Arc, mpsc},
 };
 
-use crate::ids::PlayerId;
 use rodio::Decoder;
 use tracing::{error, info};
 
@@ -19,13 +18,11 @@ use super::{
 
 /// Starts the server player in its own thread. The audio device can't move
 /// between threads, so commands reach it through a channel. It registers
-/// with one id for its lifetime and never reconnects.
+/// once and never reconnects; the hub knows it again after a restart.
 pub fn start(hub: Arc<PlayerHub>, data_path: PathBuf, name: String) {
-    let id = PlayerId::new();
     tokio::spawn(async move {
-        let mut connection = hub
-            .register(Some(id), name.clone(), PlayerKind::Server)
-            .await;
+        let mut connection = hub.register(None, name.clone(), PlayerKind::Server).await;
+        let id = connection.id;
         let (commands_tx, commands_rx) = mpsc::channel::<ToPlayer>();
         let thread_hub = hub.clone();
         let spawned = std::thread::Builder::new()

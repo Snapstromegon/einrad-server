@@ -14,7 +14,10 @@ use common::{
 use einrad_server::{
     ids::{ActId, UserId},
     jwt::JWTClaims,
-    player::{ControllerMessage, Timing, ws::ACCESS_LOST},
+    player::{
+        ControllerMessage, PlaybackState, PlayerKind, PlayerStatus, Timing, ToPlayer,
+        ws::ACCESS_LOST,
+    },
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -2393,4 +2396,457 @@ async fn a_failed_read_keeps_the_player_going_and_refuses_the_music_control() {
     let (mut control, _) = controller(address, &admin).await;
     control.send(json!({ "type": "play" })).await;
     tonpult.wait_for("play", |m| m["type"] == "play").await;
+}
+
+// ---------- The player state in the database (ADR 0045) ----------
+
+/// A server on `db`, started as the real one: it reads the stored player
+/// state and keeps storing it.
+async fn server(db: &sqlx::SqlitePool, grace: Duration) -> TestApp {
+    let app = TestApp::new(db.clone()).await;
+    app.player_hub.set_timing(Timing {
+        reconnect_grace: grace,
+        ..Timing::default()
+    });
+    app.player_hub.restore().await.unwrap();
+    app
+}
+
+const LONG: Duration = Duration::from_secs(20);
+
+fn playing(state: &str, position: f64, act_id: ActId) -> Value {
+    let mut message = status(state, position);
+    message["file"] = json!(format!("{act_id}.mp3"));
+    message
+}
+
+/// Anna's song on the active player Tonpult, at volume 0.4 and reported as
+/// `state` at 20 s; then the server restarts. The old sockets stay open, so
+/// the old server changes nothing anymore.
+struct Restarted {
+    app: TestApp,
+    admin: String,
+    address: SocketAddr,
+    controller: Ws,
+    state: Value,
+    tonpult_id: Value,
+    anna: ActId,
+    _before: (TestApp, Ws, Ws),
+}
+
+impl Restarted {
+    async fn new(state: &str, grace: Duration) -> Self {
+        let db = common::in_memory_migrated().await;
+        let old = server(&db, LONG).await;
+        let admin = old.create_admin().await;
+        let anna = acts_with_songs(&old, &admin, &["Anna"]).await[0];
+        let address = old.serve().await;
+        let (mut control, _) = controller(address, &admin).await;
+        let (mut tonpult, tonpult_id) = player(address, &admin, &mut control, "Tonpult").await;
+        select(&mut control, &tonpult_id).await;
+        control
+            .send(json!({ "type": "volume", "volume": 0.4 }))
+            .await;
+        tonpult.send(playing(state, 20.0, anna)).await;
+        control
+            .wait_state("state with the report", |s| {
+                s["volume"] == 0.4 && find_player(s, "Tonpult").unwrap()["status"]["state"] == state
+            })
+            .await;
+        old.player_hub.store().await.unwrap();
+
+        let app = server(&db, grace).await;
+        let address = app.serve().await;
+        let (controller, state) = controller(address, &admin).await;
+        Self {
+            app,
+            admin,
+            address,
+            controller,
+            state,
+            tonpult_id,
+            anna,
+            _before: (old, control, tonpult),
+        }
+    }
+
+    /// Tonpult connects to the new server; past what every player gets.
+    async fn reconnect(&self) -> Ws {
+        let id = self.tonpult_id.as_str().unwrap();
+        let query = format!("mode=player&name=Tonpult&id={id}");
+        let mut tonpult = Ws::connect(self.address, &player_path(&query), &self.admin).await;
+        assert_eq!(
+            tonpult.next().await,
+            json!({ "type": "active", "active": true })
+        );
+        assert_eq!(tonpult.next().await["type"], "prefetch");
+        assert_eq!(
+            tonpult.next().await,
+            json!({ "type": "volume", "volume": 0.4 })
+        );
+        tonpult
+    }
+}
+
+/// The next thing the player gets is this volume, so nothing came before it.
+async fn assert_nothing_sent(controller: &mut Ws, player: &mut Ws) {
+    controller
+        .send(json!({ "type": "volume", "volume": 0.7 }))
+        .await;
+    assert_eq!(
+        player.next().await,
+        json!({ "type": "volume", "volume": 0.7 })
+    );
+}
+
+#[tokio::test]
+async fn a_restart_keeps_the_player_its_song_and_the_volume() {
+    let restarted = Restarted::new("playing", LONG).await;
+    let state = &restarted.state;
+    assert_eq!(state["active_player"], restarted.tonpult_id);
+    assert_eq!(connected(state, "Tonpult"), Some(false));
+    assert_eq!(state["volume"], 0.4);
+    assert_eq!(state["cue"], original_song(restarted.anna, "Anna"));
+    let status = &find_player(state, "Tonpult").unwrap()["status"];
+    assert_eq!(status["state"], "playing");
+    assert!(status["position"].as_f64().unwrap() >= 20.0, "{status}");
+    let response = restarted
+        .app
+        .get("/api/query/get_playback", Some(&restarted.admin))
+        .await;
+    assert_eq!(response.body["act_id"], json!(restarted.anna));
+}
+
+#[tokio::test]
+async fn a_returning_player_keeps_playing_and_paused_songs_are_not_rewound() {
+    for state in ["playing", "paused"] {
+        let mut restarted = Restarted::new(state, LONG).await;
+        let mut tonpult = restarted.reconnect().await;
+        tonpult.send(playing(state, 30.0, restarted.anna)).await;
+        restarted
+            .controller
+            .wait_state("state at 30 s", |s| {
+                find_player(s, "Tonpult").unwrap()["status"]["position"] == 30.0
+            })
+            .await;
+        assert_nothing_sent(&mut restarted.controller, &mut tonpult).await;
+    }
+}
+
+#[tokio::test]
+async fn a_returning_player_without_the_song_loads_it_but_does_not_play() {
+    let mut restarted = Restarted::new("playing", LONG).await;
+    let mut tonpult = restarted.reconnect().await;
+    tonpult.send(status("idle", 0.0)).await;
+    assert_eq!(
+        tonpult.next().await,
+        cue(original_song(restarted.anna, "Anna"))
+    );
+    assert_nothing_sent(&mut restarted.controller, &mut tonpult).await;
+}
+
+#[tokio::test]
+async fn what_a_returning_player_plays_beats_the_stored_song() {
+    let mut restarted = Restarted::new("playing", LONG).await;
+    let mut tonpult = restarted.reconnect().await;
+    let mut other = status("playing", 5.0);
+    other["file"] = json!("other.mp3");
+    tonpult.send(other).await;
+    // The stored song waits instead of cutting it off.
+    let state = restarted
+        .controller
+        .wait_state("state with the song waiting", |s| {
+            !s["pending_cue"].is_null()
+        })
+        .await;
+    assert_eq!(state["pending_cue"], original_song(restarted.anna, "Anna"));
+    assert!(state["cue"].is_null(), "{state}");
+    assert_nothing_sent(&mut restarted.controller, &mut tonpult).await;
+    tonpult.send(status("ended", 5.0)).await;
+    assert_eq!(
+        tonpult.next().await,
+        cue(original_song(restarted.anna, "Anna"))
+    );
+}
+
+#[tokio::test]
+async fn a_restored_player_that_stays_away_is_removed_and_deselected() {
+    let mut restarted = Restarted::new("playing", Duration::from_millis(300)).await;
+    let state = restarted
+        .controller
+        .wait_state("state without Tonpult", |s| {
+            find_player(s, "Tonpult").is_none()
+        })
+        .await;
+    assert!(state["active_player"].is_null(), "{state}");
+    assert_eq!(state["cue"], original_song(restarted.anna, "Anna"));
+    assert_eq!(state["volume"], 0.4);
+}
+
+#[tokio::test]
+async fn playback_commands_to_a_player_that_is_away_are_refused() {
+    let mut restarted = Restarted::new("paused", LONG).await;
+    for command in [
+        json!({ "type": "play" }),
+        json!({ "type": "pause" }),
+        json!({ "type": "stop" }),
+        json!({ "type": "seek", "position": 3.0 }),
+    ] {
+        restarted.controller.send(command).await;
+        let error = restarted
+            .controller
+            .wait_for("an error", |m| m["type"] == "error")
+            .await;
+        assert_eq!(error["message"], "Der Player ist nicht verbunden.");
+    }
+}
+
+async fn stored_position(db: &sqlx::SqlitePool) -> f64 {
+    sqlx::query_scalar("SELECT position FROM players")
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn position_reports_are_not_stored_one_by_one() {
+    let db = common::in_memory_migrated().await;
+    let app = server(&db, LONG).await;
+    let admin = app.create_admin().await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, _) = player(address, &admin, &mut control, "Tonpult").await;
+    // The next report is 0.5 s on, as if that much time passed; then a seek.
+    for (position, stored) in [(10.0, 10.0), (10.5, 10.0), (60.0, 60.0)] {
+        tonpult.send(status("playing", position)).await;
+        control
+            .wait_state("state at the position", |s| {
+                find_player(s, "Tonpult").unwrap()["status"]["position"] == position
+            })
+            .await;
+        app.player_hub.store().await.unwrap();
+        assert_eq!(stored_position(&db).await, stored, "after {position}");
+    }
+}
+
+#[tokio::test]
+async fn a_song_that_ran_out_while_the_server_was_down_is_over() {
+    let db = common::in_memory_migrated().await;
+    let restarted = {
+        let app = server(&db, LONG).await;
+        let admin = app.create_admin().await;
+        let address = app.serve().await;
+        let (mut control, _) = controller(address, &admin).await;
+        let (mut tonpult, _) = player(address, &admin, &mut control, "Tonpult").await;
+        tonpult.send(status("playing", 10.0)).await;
+        control
+            .wait_state("state playing", |s| {
+                find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+            })
+            .await;
+        app.player_hub.store().await.unwrap();
+        sqlx::query("UPDATE players SET position_at = datetime('now', '-1 hour')")
+            .execute(&db)
+            .await
+            .unwrap();
+        (server(&db, LONG).await, admin, app, control, tonpult)
+    };
+    let (app, admin, ..) = &restarted;
+    let address = app.serve().await;
+    let (_, state) = controller(address, admin).await;
+    let status = &find_player(&state, "Tonpult").unwrap()["status"];
+    assert_eq!(status["state"], "ended", "{status}");
+    assert_eq!(status["position"], 180.0, "{status}");
+}
+
+#[tokio::test]
+async fn a_failing_database_does_not_stop_the_music() {
+    let db = common::in_memory_migrated().await;
+    let app = server(&db, LONG).await;
+    let admin = app.create_admin().await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut control, "Tonpult").await;
+    select(&mut control, &id).await;
+    for expected in ["active", "volume", "clear"] {
+        let message = tonpult.wait_for(expected, |m| m["type"] == expected).await;
+        assert_eq!(message["type"], expected);
+    }
+    sqlx::query("ALTER TABLE players RENAME TO players_gone")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(app.player_hub.store().await.is_err());
+    for command in [
+        json!({ "type": "play" }),
+        json!({ "type": "volume", "volume": 0.2 }),
+        json!({ "type": "pause" }),
+    ] {
+        control.send(command.clone()).await;
+        let message = tonpult
+            .wait_for("the command", |m| m["type"] != "prefetch")
+            .await;
+        assert_eq!(message, command);
+    }
+}
+
+#[tokio::test]
+async fn a_cued_act_that_was_deleted_does_not_block_storing() {
+    let db = common::in_memory_migrated().await;
+    let app = server(&db, LONG).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    control.send(json!({ "type": "cue", "act_id": anna })).await;
+    control
+        .wait_state("state with the cue", |s| !s["cue"].is_null())
+        .await;
+    app.player_hub.store().await.unwrap();
+    sqlx::query("DELETE FROM acts WHERE id = ?")
+        .bind(anna)
+        .execute(&db)
+        .await
+        .unwrap();
+    control
+        .send(json!({ "type": "volume", "volume": 0.6 }))
+        .await;
+    control
+        .wait_state("state with volume 0.6", |s| s["volume"] == 0.6)
+        .await;
+    app.player_hub.store().await.unwrap();
+    let volume: f64 = sqlx::query_scalar("SELECT volume FROM hub")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(volume, 0.6);
+}
+
+#[tokio::test]
+async fn a_replaced_database_gets_the_running_servers_players_again() {
+    let db = common::in_memory_migrated().await;
+    let app = server(&db, LONG).await;
+    let admin = app.create_admin().await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (_tonpult, id) = player(address, &admin, &mut control, "Tonpult").await;
+    select(&mut control, &id).await;
+    app.player_hub.store().await.unwrap();
+    // As if a copy from another server had come in.
+    sqlx::query("UPDATE players SET name = 'Anderer Server'")
+        .execute(&db)
+        .await
+        .unwrap();
+    app.player_hub.database_replaced().await;
+    app.player_hub.store().await.unwrap();
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM players WHERE active")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(names, ["Tonpult"]);
+}
+
+#[tokio::test]
+async fn what_the_music_control_played_itself_is_still_shown_after_a_restart() {
+    let db = common::in_memory_migrated().await;
+    let old = server(&db, LONG).await;
+    let admin = old.create_admin().await;
+    let anna = acts_with_songs(&old, &admin, &["Anna"]).await[0];
+    let address = old.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let report = |state: &str| {
+        json!({
+            "type": "local_playback", "act_id": anna, "original": true,
+            "state": state, "position": 12.0, "duration": 180.0, "volume": 1.0,
+        })
+    };
+    control.send(report("playing")).await;
+    let shown = async |app: &TestApp, state: &str| {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let response = app.get("/api/query/get_playback", Some(&admin)).await;
+            if response.body["state"] == state {
+                return response.body;
+            }
+            assert!(Instant::now() < deadline, "{}", response.body);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    shown(&old, "playing").await;
+    old.player_hub.store().await.unwrap();
+
+    let app = server(&db, LONG).await;
+    assert_eq!(shown(&app, "playing").await["act_id"], json!(anna));
+    // The music control is back: what it says now replaces the old report.
+    let address = app.serve().await;
+    let (mut again, _) = controller(address, &admin).await;
+    again.send(report("paused")).await;
+    shown(&app, "paused").await;
+}
+
+#[tokio::test]
+async fn the_database_allows_one_active_player_and_a_volume_up_to_one() {
+    let db = common::in_memory_migrated().await;
+    let player = "INSERT INTO players
+        (id, kind, name, active, state, position, position_at, unlocked)
+        VALUES (randomblob(16), 'web', 'Tonpult', TRUE, 'idle', 0, datetime('now'), TRUE)";
+    sqlx::query(player).execute(&db).await.unwrap();
+    assert!(sqlx::query(player).execute(&db).await.is_err());
+    assert!(
+        sqlx::query("UPDATE hub SET volume = 2")
+            .execute(&db)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn the_player_state_migration_can_be_undone() {
+    let db = common::in_memory_migrated().await;
+    let migrator = sqlx::migrate!("./migrations");
+    migrator.undo(&db, 20261224140000).await.unwrap();
+    migrator.run(&db).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_server_player_is_known_again_and_comes_back_stopped() {
+    let db = common::in_memory_migrated().await;
+    let old = server(&db, LONG).await;
+    let first = old
+        .player_hub
+        .register(None, "Soundkarte".into(), PlayerKind::Server)
+        .await;
+    old.player_hub
+        .command(ControllerMessage::SelectPlayer {
+            player_id: Some(first.id),
+        })
+        .await
+        .unwrap();
+    old.player_hub.status(
+        first.id,
+        PlayerStatus {
+            state: PlaybackState::Playing,
+            position: 20.0,
+            ..PlayerStatus::default()
+        },
+    );
+    old.player_hub.store().await.unwrap();
+
+    let app = server(&db, LONG).await;
+    // Its audio ended with the old process.
+    assert!(!app.player_hub.is_playing());
+    // It starts without knowing its id.
+    let mut again = app
+        .player_hub
+        .register(None, "Soundkarte".into(), PlayerKind::Server)
+        .await;
+    assert_eq!(again.id, first.id);
+    assert_eq!(app.player_hub.subscribe().0.active_player, Some(first.id));
+    let mut messages = vec![];
+    while let Ok(message) = again.commands.try_recv() {
+        messages.push(message);
+    }
+    assert!(messages.contains(&ToPlayer::Active { active: true }));
+    assert!(messages.contains(&ToPlayer::Clear), "{messages:?}");
+    assert!(!messages.contains(&ToPlayer::Play), "{messages:?}");
 }
