@@ -44,7 +44,7 @@ use crate::{
     },
     jwt::JWTConfig,
     player::{IDLE_TIMEOUT, Playback, Timing, ws::Heartbeat},
-    rack,
+    rack::{self, Rack},
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
 };
@@ -107,14 +107,14 @@ impl Viewer {
     }
 
     /// The one audience rule of each topic; `None` if it couldn't be looked up.
-    async fn may_see(&self, topic: Topic) -> Option<bool> {
+    async fn may_see(&self, topic: Topic, rack: &Rack) -> Option<bool> {
         match topic {
             Topic::Timeplan | Topic::Startlist => {
                 let visible = async {
                     let pool = self.db.get().await.clone();
                     // A published plan of the rack is public here (ADR 0044).
                     Ok::<_, HttpError>(
-                        rack::publishes_plan(&pool).await?
+                        rack::publishes_plan(&pool, rack).await?
                             || startlist_visible(&self.cookies, &self.jwt, &self.db).await?,
                     )
                 };
@@ -151,7 +151,7 @@ pub async fn live_ws(
     upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| run(socket, live, viewer))
+        .on_upgrade(move |socket| run(socket, live, viewer, options))
 }
 
 /// Browsers send the page's origin: it has to be the configured base URL or
@@ -203,7 +203,12 @@ fn subscribe(json: &str, topics: &mut HashSet<Topic>) -> LiveMessage {
     }
 }
 
-async fn run(mut socket: WebSocket, live: LiveBus, viewer: Viewer) {
+async fn run(
+    mut socket: WebSocket,
+    live: LiveBus,
+    viewer: Viewer,
+    options: Arc<HttpServerOptions>,
+) {
     let mut events: Receiver<Event> = live.subscribe();
     let mut topics = HashSet::new();
     let mut heartbeat = Heartbeat::new(Timing::default());
@@ -214,7 +219,7 @@ async fn run(mut socket: WebSocket, live: LiveBus, viewer: Viewer) {
                     if !topics.contains(&topic) {
                         continue;
                     }
-                    match viewer.may_see(topic).await {
+                    match viewer.may_see(topic, &options.rack).await {
                         Some(true) => LiveMessage::Changed { topic },
                         Some(false) => continue,
                         // Nothing gets lost and nothing leaks.

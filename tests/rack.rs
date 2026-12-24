@@ -22,7 +22,11 @@ use axum::{
 };
 use common::{TempDir, TestApp, set_startlist_published, ws::Ws};
 use einrad_server::{
-    config::RackConfig, http_server::routes::get_api_openapi, ids::ActId, reloadable_sqlite,
+    config::RackConfig,
+    http_server::routes::get_api_openapi,
+    ids::ActId,
+    live::{Event as LiveEvent, Topic},
+    reloadable_sqlite,
 };
 use serde_json::{Value, json};
 
@@ -599,6 +603,28 @@ async fn open_pages_on_production_hear_of_a_push() {
         act_names(&event.public(STARTLIST).await),
         [event.name.as_str()]
     );
+}
+
+#[tokio::test]
+async fn a_copied_plan_makes_nothing_public() {
+    let event = Event::start().await;
+    let rack = event.hand_over().await;
+    push(&rack, &event.admin).await;
+    let file = event.file("laptop.sqlite");
+    copy_database(&event.file("production.sqlite"), &file);
+    let laptop = server(&file, RackConfig::default()).await;
+    set_startlist_published(&laptop.db, false).await;
+    let mut ws = Ws::try_connect(laptop.serve().await, "/api/ws/live", None)
+        .await
+        .unwrap();
+    ws.send(json!({ "topics": ["timeplan"] })).await;
+    assert_eq!(ws.next().await["type"], "subscribed");
+
+    // Events arrive in order: a `resync` next means the change was withheld.
+    laptop.live.publish(Topic::Timeplan);
+    laptop.live.publish(LiveEvent::Resync);
+
+    assert_eq!(ws.next().await, json!({ "type": "resync" }));
 }
 
 /// The commands that stay while the rack is in charge.

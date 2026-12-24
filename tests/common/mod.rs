@@ -39,12 +39,12 @@ use axum::{
 use einrad_server::ids::{ActId, CategoryId, ClubId, FinalId, HeatId, RiderId, UserId};
 use einrad_server::{
     config::{CompetitionFile, RackConfig},
-    rack::Rack,
     http_server::{HttpServerOptions, routes::get_api_router},
     jwt::JWTConfig,
     live::LiveBus,
     photos::{Photos, PhotosSettings},
     player::PlayerHub,
+    rack::Rack,
     reloadable_sqlite::ReloadableSqlite,
     seed,
     system_settings::{self, SmtpSettings},

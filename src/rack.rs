@@ -144,11 +144,7 @@ impl Rack {
             loop {
                 // From here on, so a change during the push causes another one.
                 events = events.resubscribe();
-                let wait = if rack.push(&db).await {
-                    REPEAT
-                } else {
-                    RETRY
-                };
+                let wait = if rack.push(&db).await { REPEAT } else { RETRY };
                 let _ = tokio::time::timeout(wait, plan_change(&mut events)).await;
                 tokio::time::sleep(SETTLE).await;
             }
@@ -239,10 +235,11 @@ impl Rack {
             StatusCode::CONFLICT => {
                 Err("Auf dem Server ist der Rack-Betrieb ausgeschaltet.".into())
             }
-            StatusCode::PAYLOAD_TOO_LARGE => {
-                Err("Der Zeitplan ist zu groß für den Server.".into())
-            }
-            status => Err(format!("Der Server antwortet mit Fehler {}.", status.as_u16())),
+            StatusCode::PAYLOAD_TOO_LARGE => Err("Der Zeitplan ist zu groß für den Server.".into()),
+            status => Err(format!(
+                "Der Server antwortet mit Fehler {}.",
+                status.as_u16()
+            )),
         }
     }
 }
@@ -306,8 +303,12 @@ pub async fn shown(db: &SqlitePool, rack: &Rack) -> sqlx::Result<Option<Shown>> 
     .transpose()
 }
 
-/// Whether a pushed plan with a published start list is stored.
-pub async fn publishes_plan(db: &SqlitePool) -> sqlx::Result<bool> {
+/// Whether this server shows a plan of the rack with a published start list:
+/// [`shown`] without reading the plan.
+pub async fn publishes_plan(db: &SqlitePool, rack: &Rack) -> sqlx::Result<bool> {
+    if !rack.accepts_pushes() {
+        return Ok(false);
+    }
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM rack_takeover WHERE plan <> 'null')")
         .fetch_one(db)
         .await

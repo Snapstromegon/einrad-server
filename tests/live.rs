@@ -320,7 +320,7 @@ const PUBLISHING: &[(&[&str], &str)] = &[
          set_act_withdrawn edit_rider replace_act_rider leave_pair link_pair
          dissolve_pair request_pair set_single rename_club import_competition
          create_competition edit_competition decide_video_application set_start_numbers_sealed
-         set_act_format",
+         set_act_format push_public_plan",
     ),
     (
         &["Topic::Timeplan", "Topic::Startlist", "Topic::CheckIn"],
@@ -332,7 +332,7 @@ const PUBLISHING: &[(&[&str], &str)] = &[
         "poll_display rename_display revoke_display delete_display",
     ),
     (&["Topic::User"], "set_user_roles"),
-    (RESYNC, "restore_db_backup reload_db"),
+    (RESYNC, "restore_db_backup reload_db set_rack_in_charge"),
 ];
 
 /// Commands that change nothing a topic stands for.
