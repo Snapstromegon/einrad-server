@@ -17,6 +17,7 @@ import {
   disciplineOf,
   levelNames,
   type Level,
+  type Part,
   levelOf,
   levelZoom,
 } from "../../timeline";
@@ -179,7 +180,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   @state() private held?: Clip[];
   @state() private problem = "";
 
-  private busy = false;
+  @state() private busy = false;
 
   @query("cup-timeline") private timeline?: CupTimeline;
   @query("cup-timeline-form") private form?: CupTimelineForm;
@@ -381,6 +382,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     this.busy = true;
     this.problem = "";
     const intent = e.detail;
+    let next: TimelineSelect | undefined;
     let done = 0;
     let total = 0;
     try {
@@ -402,13 +404,15 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         this.adding = undefined;
       }
       if (intent.type === "move-slot") {
-        this.selected = { clip: `block:${intent.to}`, part: intent.slot };
+        next = { clip: `block:${intent.to}`, part: intent.slot };
       }
     } catch (error) {
       const partly = done ? ` nach ${done} von ${total} Schritten` : "";
       this.problem = `Speichern${partly} fehlgeschlagen: ${errorMessage(error)}`;
     } finally {
       await this.data.run();
+      // Only now is it there to select.
+      this.selected = next ?? this.selected;
       this.busy = false;
     }
   }
@@ -522,7 +526,10 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         </cup-timeline-inspector>`;
     }
     const on = this.axisOf(list);
-    const clip = list.find((c) => c.key === this.selected?.clip);
+    const found = list.find((c) => c.key === this.selected?.clip);
+    const piece = found?.parts.find((p) => p.item.id === this.selected?.part);
+    // A part that is gone closes the panel: it must not turn into its block.
+    const clip = this.selected?.part && !piece ? undefined : found;
     return html`${this.renderToolbar(data, list, on)}
       <div class="main">
         <cup-timeline
@@ -532,7 +539,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           .performers=${data.performers}
           .now=${this.now}
           .selected=${this.selected}
-          editable
+          ?editable=${!this.busy}
           @timeline-intent=${this.onIntent}
           @timeline-add=${this.onAddAt}
           @timeline-drag=${this.onDrag}
@@ -543,29 +550,43 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           clip || this.adding
             ? html`<cup-timeline-inspector
                 .clip=${clip}
-                .piece=${clip?.parts.find((p) => p.item.id === this.selected?.part)}
+                .piece=${piece}
                 .performers=${data.performers}
                 @close=${this.onClose}
               >
-                ${this.renderForm(data, list, clip)}
+                ${this.renderProblem()}
+                ${this.renderForm(data, list, clip, piece)}
               </cup-timeline-inspector>`
             : nothing
         }
       </div>`;
   }
 
-  private renderForm(data: Data, list: Clip[], clip?: Clip) {
+  private renderProblem() {
+    return this.problem
+      ? html`<div class="error-banner" role="alert">
+          <span>${this.problem}</span>
+          <button class="btn small" @click=${this.dismiss}>OK</button>
+        </div>`
+      : nothing;
+  }
+
+  private renderForm(data: Data, list: Clip[], clip?: Clip, piece?: Part) {
     const merged = new Set(
       data.flow.blocks.filter((b) => b.merged_into != null).map((b) => b.id),
     );
     const order = data.entries.map((e) => e.id).filter((id) => !merged.has(id));
     const id = clip ? entryOf(clip) : 0;
+    const titles = new Map(list.map((c) => [entryOf(c), c.title]));
+    const after = this.adding?.after;
     return html`<cup-timeline-form
       .clip=${clip}
-      .piece=${clip?.parts.find((p) => p.item.id === this.selected?.part)}
+      .piece=${piece}
       .entry=${data.entries.find((e) => e.id === id)}
       .order=${order}
       .behind=${this.adding?.after ?? null}
+      .titles=${titles}
+      place=${after ? `Hinter ${titles.get(after)}` : "Am Ende"}
       .blocks=${list.filter(
         (c) => c.kind === "block" && c.status !== "ended" && c !== clip,
       )}
@@ -590,14 +611,8 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
             </div>`
           : nothing
       }
-      ${
-        this.problem
-          ? html`<div class="error-banner" role="alert">
-              <span>${this.problem}</span>
-              <button class="btn small" @click=${this.dismiss}>OK</button>
-            </div>`
-          : nothing
-      }
+      ${this.busy ? html`<p class="muted" role="status">Speichert …</p>` : nothing}
+      ${this.selected || this.adding ? nothing : this.renderProblem()}
       ${data ? this.renderTimeline(data) : failed ? nothing : html`<p class="empty">Lade Zeitplan …</p>`}
     </div>`;
   }

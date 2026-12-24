@@ -32,6 +32,10 @@ export default class CupTimelineForm extends LitElement {
         margin-bottom: 0.75rem;
       }
 
+      form p {
+        flex-basis: 100%;
+      }
+
       form,
       .actions {
         display: flex;
@@ -74,6 +78,10 @@ export default class CupTimelineForm extends LitElement {
   @property({ attribute: false }) order: number[] = [];
   /** For a new entry: what it goes behind, `null` for the end. */
   @property({ attribute: false }) behind: number | null = null;
+  /** For a new entry: where that is, in words. */
+  @property() place = "";
+  /** The titles of the entries in `order`, to move before one of them. */
+  @property({ attribute: false }) titles = new Map<number, string>();
   /** For a start: the other blocks it can go to. */
   @property({ attribute: false }) blocks: Clip[] = [];
   @property({ attribute: false }) categories: schemas.Category[] = [];
@@ -220,6 +228,19 @@ export default class CupTimelineForm extends LitElement {
     const index = this.order.indexOf(entryOf(clip));
     const before = this.order[up ? index - 1 : index + 2] ?? null;
     this.send({ type: "move", id: entryOf(clip), before });
+  }
+
+  private onMoveBefore(e: Event) {
+    const select = e.currentTarget as HTMLSelectElement;
+    const value = select.value;
+    select.value = "";
+    if (value && this.clip) {
+      this.send({
+        type: "move",
+        id: entryOf(this.clip),
+        before: value === "end" ? null : Number(value),
+      });
+    }
   }
 
   private onToBlock(e: Event) {
@@ -381,7 +402,7 @@ export default class CupTimelineForm extends LitElement {
         ${this.renderSave()}
       </form>
       ${
-        custom
+        custom || clip.status === "ended"
           ? nothing
           : html`<form @submit=${this.onSaveEntry} @input=${this.onTyped}>
               <label>
@@ -404,6 +425,19 @@ export default class CupTimelineForm extends LitElement {
         planned
           ? html`<div class="actions">
               ${this.renderMove(index === 0, index === this.order.length - 1)}
+              <label>
+                Verschieben vor
+                <select class="inline" @change=${this.onMoveBefore}>
+                  <option value="">–</option>
+                  ${repeat(
+                    this.order.filter((id) => id !== entry.id),
+                    (id) => id,
+                    (id) =>
+                      html`<option value=${id}>${this.titles.get(id)}</option>`,
+                  )}
+                  <option value="end">Ans Ende</option>
+                </select>
+              </label>
               ${this.renderDelete()}
             </div>`
           : nothing
@@ -412,6 +446,7 @@ export default class CupTimelineForm extends LitElement {
 
   private renderNew() {
     return html`<form @submit=${this.onAdd} @input=${this.onTyped}>
+      <p class="muted">${this.place}</p>
       <label>
         Art
         <select class="inline" name="what" @change=${this.onWhat}>
@@ -435,7 +470,7 @@ export default class CupTimelineForm extends LitElement {
       </label>
       <label ?hidden=${this.what !== CUSTOM && this.what !== BLOCK}>
         Bezeichnung
-        <input class="inline" name="label" ?required=${this.what === CUSTOM} />
+        <input class="inline" name="label" ?required=${this.what === CUSTOM || this.what === BLOCK} />
       </label>
       <label ?hidden=${this.what !== CUSTOM}>
         Dauer (m:ss)

@@ -69,19 +69,62 @@ describe("moving entries", () => {
     assert.equal(planned.steps[0].body.label, "E3");
   });
 
+  const twoDays = () => [
+    ...three(),
+    entry(4, { earliest_start_time: DAY2 }),
+    entry(5),
+  ];
+  const starts = (planned) =>
+    planned.steps
+      .filter((s) => s.command === "editTimeplanEntry")
+      .map((s) => [s.body.id, s.body.earliest_start_time]);
+
   test("a day's first entry leaves its earliest start to the next one", () => {
-    const entries = [...three(), entry(4, { earliest_start_time: DAY2 })];
-    entries.push(entry(5));
-    const planned = plan({ type: "move", id: 4, before: 2 }, data(entries));
-    assert.deepEqual(
-      planned.steps
-        .slice(0, 2)
-        .map((s) => [s.body.id, s.body.earliest_start_time]),
-      [
-        [5, DAY2],
-        [4, null],
-      ],
+    const planned = plan({ type: "move", id: 4, before: 2 }, data(twoDays()));
+    assert.deepEqual(starts(planned), [
+      [5, DAY2],
+      [4, null],
+    ]);
+    // It drops its own start only once it has moved.
+    assert.equal(planned.steps.at(-1).command, "editTimeplanEntry");
+  });
+
+  test("the first entry keeps its start until it has moved away", () => {
+    const planned = plan({ type: "move", id: 1, before: null }, data(three()));
+    assert.deepEqual(commands(planned), [
+      ["edit", 2],
+      ["moveDown", 1],
+      ["moveDown", 1],
+      ["edit", 1],
+    ]);
+  });
+
+  test("in front of a day's first entry it ends the day before", () => {
+    const planned = plan({ type: "move", id: 5, before: 4 }, data(twoDays()));
+    assert.deepEqual(commands(planned), [["moveUp", 5]]);
+  });
+
+  test("opening a day takes over the day's start", () => {
+    const last = plan(
+      { type: "move", id: 3, before: 4, opens: true },
+      data(twoDays()),
     );
+    assert.deepEqual(commands(last), [["edit", 3]]);
+    assert.deepEqual(starts(last), [[3, DAY2]]);
+  });
+
+  test("a day's first entry moved to the day before drops its start", () => {
+    // Behind its successor's place nothing changes, but the day does.
+    const entries = [
+      ...three(),
+      entry(4, { earliest_start_time: DAY2 }),
+      entry(5),
+    ];
+    const planned = plan({ type: "move", id: 4, before: 3 }, data(entries));
+    assert.deepEqual(starts(planned), [
+      [5, DAY2],
+      [4, null],
+    ]);
   });
 
   test("what has begun stays, and nothing passes it", () => {
@@ -97,6 +140,14 @@ describe("moving entries", () => {
     const merged = data(three(), { 2: { slots: [], merged_into: 1 } });
     const planned = plan({ type: "move", id: 3, before: 1 }, merged);
     assert.equal(commands(planned).filter(([c]) => c === "moveUp").length, 1);
+  });
+
+  test("nothing is added in front of what has begun", () => {
+    const begun = data(three(), { 2: { status: "Started" } });
+    const add = (after) => plan({ type: "add", after, entry: {} }, begun);
+    assert.ok(add(1).refusal);
+    assert.ok(add(2).steps);
+    assert.ok(add(null).steps);
   });
 
   test("an entry deleted meanwhile is refused", () => {
@@ -221,8 +272,23 @@ describe("dropping", () => {
       type: "move",
       id: 3,
       before: 2,
+      opens: false,
     });
     assert.equal(drop({ clip: "block:1" }, 79).before, null);
+  });
+
+  test("between two days the pointer's day decides", () => {
+    const day = (d, h) => new Date(2027, 1, d, h).getTime();
+    const list = [
+      { key: "entry:1", start: day(12, 9), end: day(12, 10), parts: [] },
+      { key: "entry:2", start: day(13, 9), end: day(13, 10), parts: [] },
+      { key: "entry:3", start: day(13, 10), end: day(13, 11), parts: [] },
+    ];
+    const at = (time) => dropAt(list, { clip: "entry:3" }, time);
+    assert.equal(at(day(12, 11)).intent.opens, false);
+    assert.equal(at(day(12, 11)).at, day(12, 10));
+    assert.equal(at(day(13, 9)).intent.opens, true);
+    assert.equal(at(day(13, 9)).at, day(13, 9));
   });
 
   test("a start lands within the block under the pointer", () => {

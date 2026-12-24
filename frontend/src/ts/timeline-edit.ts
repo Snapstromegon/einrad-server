@@ -4,7 +4,15 @@
  */
 import type { schemas } from "./apiClient";
 import type { Clip, Span } from "./timeline";
-import { type ActsEntry, blockOf, dayKey, slotItem, slotStart } from "./utils";
+import {
+  type ActsEntry,
+  blockOf,
+  dayKey,
+  lockedCount,
+  slotInput,
+  slotItem,
+  slotStart,
+} from "./utils";
 
 type Entry = schemas.TimeplanListEntry;
 type Slot = schemas.TimeplanSlot;
@@ -26,8 +34,12 @@ export interface Changes {
 export type NewEntry = Omit<schemas.AddTimeplanEntryBody, "after_id">;
 
 export type Intent =
-  /** Puts an entry in front of another one, or at the end. */
-  | { type: "move"; id: number; before: number | null }
+  /**
+   * Puts an entry in front of another one, or at the end. In front of a day's
+   * first entry it goes to the end of the day before, unless it `opens` that
+   * day.
+   */
+  | { type: "move"; id: number; before: number | null; opens?: boolean }
   | { type: "add"; after: number | null; entry: NewEntry }
   | { type: "edit"; id: number; changes: Changes }
   /** `null`: the block takes its home's warm-up again. */
@@ -77,26 +89,6 @@ export const flowId = (slot: Slot) => {
   return "Act" in slot
     ? `act:${slot.Act.id}`
     : `finalist:${slot.Finalist.heat_id}:${slot.Finalist.number}`;
-};
-
-/** A slot as `set_block_order` takes it back. */
-const slotInput = (slot: Slot): SlotInput => {
-  if ("Break" in slot) {
-    const { id, label, duration_seconds } = slot.Break;
-    return { Break: { id, label, duration_seconds } };
-  }
-  const rerun = slotStart(slot)?.rerun;
-  if (rerun) {
-    return { Rerun: { id: rerun } };
-  }
-  return "Act" in slot
-    ? { Act: { act_id: slot.Act.id } }
-    : {
-        Finalist: {
-          heat_id: slot.Finalist.heat_id,
-          number: slot.Finalist.number,
-        },
-      };
 };
 
 /** Every field of an entry: `edit_timeplan_entry` overwrites them all. */
@@ -160,7 +152,38 @@ const handOn = (entries: Entry[], index: number): Step[] => {
     : [];
 };
 
-const move = (data: Loaded, id: number, before: number | null): Planned => {
+/** The earliest start that holds for what follows `entries`. */
+const startAfter = (entries: Entry[]) =>
+  entries.findLast((e) => e.earliest_start_time)?.earliest_start_time ?? null;
+
+/**
+ * The earliest start the moved entry has at its new place, behind `ahead`:
+ * the day's if it opens one, else its own only on the same day.
+ */
+const movedStart = (
+  entry: Entry,
+  ahead: Entry[],
+  behind: Entry | undefined,
+  opens: boolean,
+) => {
+  const own = entry.earliest_start_time ?? null;
+  if (opens && behind?.earliest_start_time) {
+    return behind.earliest_start_time;
+  }
+  const day = startAfter(ahead);
+  if (!ahead.length) {
+    // The first entry needs a start, or nothing has a time.
+    return own ?? behind?.earliest_start_time ?? null;
+  }
+  return own && day && dayKey(new Date(own)) === dayKey(new Date(day))
+    ? own
+    : null;
+};
+
+const move = (
+  data: Loaded,
+  { id, before, opens }: Intent & { type: "move" },
+): Planned => {
   const entries = movable(data);
   const from = entries.findIndex((e) => e.id === id);
   let to =
@@ -173,43 +196,63 @@ const move = (data: Loaded, id: number, before: number | null): Planned => {
   if (before !== null && from < to) {
     to--;
   }
-  if (from === to) {
-    return { steps: [] };
-  }
   const passed = entries.slice(Math.min(from, to), Math.max(from, to) + 1);
-  if (passed.some((e) => fixed(data, e))) {
+  if (from !== to && passed.some((e) => fixed(data, e))) {
     return { refusal: FIXED };
   }
   const entry = entries[from];
-  const handed = handOn(entries, from);
-  let start = handed.length ? null : (entry.earliest_start_time ?? null);
-  // The new first entry needs the earliest start the old one had.
-  if (to === 0 && !start) {
-    const first = handed.length && from === 0 ? entries[1] : entries[0];
-    start = first.earliest_start_time ?? entries[0].earliest_start_time ?? null;
+  // Its day's start stays where it was: the next one takes it over.
+  const next = entries[from + 1];
+  const handed =
+    opensDay(entries, from) && next && !next.earliest_start_time
+      ? { ...next, earliest_start_time: entry.earliest_start_time }
+      : undefined;
+  const rest = entries
+    .filter((e) => e !== entry)
+    .map((e) => (e.id === handed?.id ? handed : e));
+  const behind = rest[to];
+  // Staying in place, a day's first entry only leaves it when asked to.
+  if (from === to && !opens && opensDay(entries, from)) {
+    return { steps: [] };
   }
-  const steps: Step[] = [...handed];
-  if (start !== (entry.earliest_start_time ?? null)) {
-    steps.push({
-      command: "editTimeplanEntry",
-      body: { ...entryBody(entry), earliest_start_time: start },
-    });
+  const own = entry.earliest_start_time ?? null;
+  // A start handed on is no longer the entry's own.
+  const start = movedStart(
+    handed ? { ...entry, earliest_start_time: null } : entry,
+    rest.slice(0, to),
+    behind,
+    !!opens,
+  );
+  if (from === to && start === own) {
+    return { steps: [] };
   }
+  if (fixed(data, entry)) {
+    return { refusal: FIXED };
+  }
+  const restart: Step = {
+    command: "editTimeplanEntry",
+    body: { ...entryBody(entry), earliest_start_time: start },
+  };
   const command = to > from ? "moveTimeplanDown" : "moveTimeplanUp";
+  const steps: Step[] = handed
+    ? [{ command: "editTimeplanEntry", body: entryBody(handed) }]
+    : [];
+  // A start is gained before the moves and dropped after them, so that the
+  // first entry never is without one in between.
+  if (start && start !== own) {
+    steps.push(restart);
+  }
   for (let i = Math.abs(to - from); i > 0; i--) {
     steps.push({ command, body: { id } });
+  }
+  if (!start && own) {
+    steps.push(restart);
   }
   return { steps };
 };
 
 const blockWith = (data: Loaded, id: number): ActsEntry | undefined =>
   blockOf(itemOf(data, id));
-
-/** The first position a slot may be put at: behind what has begun. */
-const locked = (block: ActsEntry) => {
-  const index = block.slots.findIndex((s) => slotItem(s).status === "Planned");
-  return index < 0 ? block.slots.length : index;
-};
 
 const order = (timeplan_id: number, slots: SlotInput[]): Planned => ({
   steps: [{ command: "setBlockOrder", body: { timeplan_id, slots } }],
@@ -243,7 +286,7 @@ const moveSlot = (
   if (at < 0) {
     return { refusal: "Das Ziel ist nicht mehr da." };
   }
-  if (at < locked({ ...target, slots: rest })) {
+  if (at < lockedCount({ ...target, slots: rest })) {
     return { refusal: FIXED };
   }
   if (from === to && target.slots.indexOf(moved) === at) {
@@ -305,18 +348,28 @@ export const dropAt = (
   const later = (span: Span) => (span.start + span.end) / 2 > time;
   if (dragged.part === undefined) {
     const others = clips.filter((c) => c !== source);
-    const next = others.find(later);
-    const at = next ? next.start : others.at(-1)?.end;
-    return at === undefined
-      ? undefined
-      : {
-          intent: {
-            type: "move",
-            id: entryOf(source),
-            before: next ? entryOf(next) : null,
-          },
-          at,
-        };
+    const index = others.findIndex(later);
+    const next = others[index];
+    const previous = index < 0 ? others.at(-1) : others[index - 1];
+    if (!next && !previous) {
+      return undefined;
+    }
+    // Between two days the pointer's day says which one is meant.
+    const boundary =
+      next &&
+      previous &&
+      dayKey(new Date(next.start)) !== dayKey(new Date(previous.start));
+    const opens =
+      !!boundary && dayKey(new Date(time)) === dayKey(new Date(next.start));
+    return {
+      intent: {
+        type: "move",
+        id: entryOf(source),
+        before: next ? entryOf(next) : null,
+        opens,
+      },
+      at: next && (!boundary || opens) ? next.start : (previous?.end ?? 0),
+    };
   }
   const target = clips.find(
     (c) => c.kind === "block" && time >= c.start && time < c.end,
@@ -340,10 +393,19 @@ export const dropAt = (
   };
 };
 
+const add = (intent: Intent & { type: "add" }): Planned => ({
+  steps: [
+    {
+      command: "addTimeplanEntry",
+      body: { ...intent.entry, after_id: intent.after },
+    },
+  ],
+});
+
 export const plan = (intent: Intent, data: Loaded): Planned => {
   switch (intent.type) {
     case "move":
-      return move(data, intent.id, intent.before);
+      return move(data, intent);
     case "move-slot":
       return moveSlot(data, intent);
     case "edit-break":
@@ -353,18 +415,19 @@ export const plan = (intent: Intent, data: Loaded): Planned => {
       });
     case "delete-break":
       return changeBreak(data, intent.block, intent.slot, null);
-    case "add":
-      return intent.after !== null &&
-        !data.entries.some((e) => e.id === intent.after)
-        ? { refusal: GONE }
-        : {
-            steps: [
-              {
-                command: "addTimeplanEntry",
-                body: { ...intent.entry, after_id: intent.after },
-              },
-            ],
-          };
+    case "add": {
+      if (intent.after === null) {
+        return add(intent);
+      }
+      const entries = movable(data);
+      const index = entries.findIndex((e) => e.id === intent.after);
+      if (index < 0) {
+        return { refusal: GONE };
+      }
+      return entries.slice(index + 1).some((e) => fixed(data, e))
+        ? { refusal: "Dahinter hat schon etwas begonnen." }
+        : add(intent);
+    }
     default: {
       const entry = data.entries.find((e) => e.id === intent.id);
       if (!entry) {

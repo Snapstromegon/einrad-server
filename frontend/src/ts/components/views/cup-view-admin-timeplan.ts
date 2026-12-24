@@ -25,6 +25,8 @@ import {
   blockStarts,
   startCountLabel,
   dayKey,
+  lockedCount,
+  slotInput,
   formatDateTime,
   formatDay,
   formatDuration,
@@ -186,39 +188,6 @@ const predictionErrorMessage = (message: string) => {
     return "Ein Eintrag ist unvollständig: eigene Einträge brauchen Bezeichnung und Dauer.";
   }
   return message;
-};
-
-/** A slot as `set_block_order` takes it back. */
-const slotInput = (slot: TimeplanSlot): SlotInput => {
-  if ("Break" in slot) {
-    return {
-      Break: {
-        id: slot.Break.id,
-        label: slot.Break.label,
-        duration_seconds: slot.Break.duration_seconds,
-      },
-    };
-  }
-  const rerun = slotStart(slot)?.rerun;
-  if (rerun) {
-    return { Rerun: { id: rerun } };
-  }
-  return "Act" in slot
-    ? { Act: { act_id: slot.Act.id } }
-    : {
-        Finalist: {
-          heat_id: slot.Finalist.heat_id,
-          number: slot.Finalist.number,
-        },
-      };
-};
-
-/** The started and ended slots: they come first and stay where they are. */
-const lockedCount = (block: ActsEntry) => {
-  const index = block.slots.findIndex(
-    (slot) => slotItem(slot).status === "Planned",
-  );
-  return index === -1 ? block.slots.length : index;
 };
 
 /**
