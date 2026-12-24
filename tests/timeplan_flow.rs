@@ -379,6 +379,8 @@ async fn finals_skipped_heats_reruns_and_late_acts_match_the_prediction() {
     single(&app, &owner, club_id, "Emma", "2015").await;
     let flow = assert_matches_prediction(&app, &admin).await;
     assert_eq!(flow["blocks"][0]["status"], "Ended");
+    // Named by its act, as a single's act has no title.
+    assert!(flow["blocks"][0]["never_called"][0]["act_id"].is_string());
     assert_eq!(
         flow["blocks"][0]["never_called"].as_array().unwrap().len(),
         1

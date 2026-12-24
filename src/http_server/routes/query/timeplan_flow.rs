@@ -79,6 +79,14 @@ pub struct FlowStream {
     pub items: Vec<FlowItem>,
 }
 
+/// A start nothing calls any more, named like its item would be.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct NeverCalled {
+    pub act_id: Option<ActId>,
+    /// Empty for an act without a title.
+    pub label: String,
+}
+
 /// A start block, also an empty or skipped one without items.
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct FlowBlock {
@@ -100,7 +108,7 @@ pub struct FlowBlock {
     #[serde(with = "time::serde::iso8601::option")]
     pub ended_at: Option<OffsetDateTime>,
     /// Starts added after the block ended: nothing calls them any more.
-    pub never_called: Vec<String>,
+    pub never_called: Vec<NeverCalled>,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -248,7 +256,10 @@ fn flow(timeplan: Timeplan) -> TimeplanFlow {
                     if item.status == TimeplanItemStatus::Ended
                         && run.status == TimeplanItemStatus::Planned
                     {
-                        never_called.extend(run.label);
+                        never_called.push(NeverCalled {
+                            act_id: run.act_id,
+                            label: run.label.unwrap_or_default(),
+                        });
                     } else {
                         runs.push(run);
                     }
