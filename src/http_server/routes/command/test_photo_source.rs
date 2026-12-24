@@ -58,7 +58,7 @@ pub(super) fn photo_form(
 /// The source of `login`, if `auth` may use its profile: the system's ones only
 /// the system admin, or anyone allowed could browse the operator's account.
 pub(in crate::http_server::routes) async fn usable_login(
-    db: &sqlx::SqlitePool,
+    db: &mut sqlx::SqliteConnection,
     auth: &Auth,
     login: &PhotosLogin,
 ) -> Result<PhotosSettings, HttpError> {
@@ -67,7 +67,7 @@ pub(in crate::http_server::routes) async fn usable_login(
         r#"SELECT scope as "scope: Scope" FROM nextcloud_profiles WHERE id = ?"#,
         login.profile_id
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?
     .ok_or_else(missing)?;
     scope.ensure_may_edit(auth)?;
@@ -123,7 +123,7 @@ pub async fn test_photo_source(
         .ok_or(HttpError::NotFound)?;
     let settings = match photo_form(body.photos, body.photos_login, current.photos.as_ref())? {
         (Some(typed), _) => typed,
-        (None, Some(login)) => usable_login(&db, &auth, &login).await?,
+        (None, Some(login)) => usable_login(&mut *db.acquire().await?, &auth, &login).await?,
         (None, None) => {
             return Err(HttpError::BadRequestMessage(
                 "Es ist keine Fotoquelle angegeben.".into(),

@@ -368,7 +368,7 @@ impl FetchError {
     pub fn connection_message(&self) -> String {
         match self {
             Self::Status(404) => "Nicht gefunden: Link oder Ordner stimmen nicht.".into(),
-            Self::Timeout => "Zeitüberschreitung: der Server antwortet nicht.".into(),
+            Self::Timeout => "Zeitüberschreitung: keine Antwort.".into(),
             Self::Failed => "Die Verbindung ist fehlgeschlagen.".into(),
             other => other.to_string(),
         }

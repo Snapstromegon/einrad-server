@@ -453,6 +453,63 @@ async fn a_stored_password_stays_with_its_address() {
 }
 
 #[tokio::test]
+async fn a_share_roots_password_stays_with_its_link() {
+    let s = setup().await;
+    let (other, seen) = serve().await;
+    let body = |id: Value, url: &str| {
+        json!({ "scope": "event", "id": id, "share_link": format!("{url}/s/Pw1"),
+            "clear_password": false, "profile_id": null, "folder_path": null,
+            "password": if id.is_null() { json!("geheim") } else { Value::Null } })
+    };
+    let created = s
+        .app
+        .post(
+            "/api/command/save_video_share_root",
+            body(Value::Null, &s.url),
+            Some(&s.organizer),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+    let id = created.body["id"].clone();
+    for command in ["save_video_share_root", "test_video_share_root"] {
+        let response = s
+            .app
+            .post(
+                &format!("/api/command/{command}"),
+                body(id.clone(), &other),
+                Some(&s.organizer),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{command}");
+    }
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_shares_password_survives_a_leftover_user() {
+    let s = setup().await;
+    let share = |user: Value, password: Value| json!({ "source": format!("{}/s/Pw1", s.url), "user": user, "password": password });
+    save(
+        &s,
+        &s.organizer,
+        share(json!("anna"), json!("geheim")),
+        Value::Null,
+    )
+    .await;
+    save(
+        &s,
+        &s.organizer,
+        share(Value::Null, Value::Null),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        settings(&s, &s.organizer).await["photos_password_set"],
+        true
+    );
+}
+
+#[tokio::test]
 async fn a_profile_password_stays_with_its_address() {
     let s = setup().await;
     let event = profile(&s, "event").await;
@@ -563,7 +620,7 @@ async fn a_hanging_server_ends_with_a_message() {
         .unwrap();
     assert_eq!(
         error.connection_message(),
-        "Zeitüberschreitung: der Server antwortet nicht."
+        "Zeitüberschreitung: keine Antwort."
     );
 }
 

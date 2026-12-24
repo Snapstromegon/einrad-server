@@ -120,13 +120,24 @@ impl PhotosSettings {
         Source::parse(self).map(|_| ())
     }
 
+    /// The user as it is sent; a share link's is its token.
+    fn sent_user(&self) -> Option<&str> {
+        match Source::parse(self) {
+            Ok(Source::WebDav {
+                preview: Preview::Share { .. },
+                ..
+            }) => None,
+            _ => self.user.as_deref(),
+        }
+    }
+
     /// Without a password, that of `stored`, but only for the same address
     /// and user: it never goes anywhere else.
     pub fn keep_password(mut self, stored: Option<&Self>) -> Self {
         if self.password.is_none()
             && let Some(stored) = stored
             && source_key(&stored.source) == source_key(&self.source)
-            && stored.user == self.user
+            && stored.sent_user() == self.sent_user()
         {
             self.password.clone_from(&stored.password);
         }
@@ -175,7 +186,7 @@ impl PhotosLogin {
 
 /// The source `login` stands for; `None` without its profile.
 pub async fn login_settings(
-    db: &sqlx::SqlitePool,
+    db: impl sqlx::SqliteExecutor<'_>,
     login: &PhotosLogin,
 ) -> sqlx::Result<Option<PhotosSettings>> {
     let profile: Option<(String, String, String)> = sqlx::query_as(
@@ -745,8 +756,12 @@ impl Photos {
                 Ok(())
             }
             Err(e) => {
-                // The address holds no password, see `Source::parse`.
-                let e = format!("{}: {}", settings.source, e.connection_message());
+                // The photographer sees this too: no address, a share link
+                // is a secret. A local path is none.
+                let e = match source {
+                    Source::Local(dir) => format!("{}: {}", dir.display(), e.connection_message()),
+                    Source::WebDav { .. } => e.connection_message(),
+                };
                 state.error = Some(e.clone());
                 Err(e)
             }
@@ -1169,6 +1184,7 @@ impl Dav {
         let root = self.folder(&self.root, "", None).await?;
         let mut level = root.subfolders.clone();
         let mut tree = Tree::from([(String::new(), Arc::new(root))]);
+        early(&tree);
         let mut depth = 1;
         while !level.is_empty() {
             let room = MAX_FOLDERS.saturating_sub(tree.len());
@@ -1272,9 +1288,14 @@ impl Dav {
                 HeaderValue::from_static("application/xml; charset=utf-8"),
             )
             .body(PROPFIND_BODY);
+        // Behind a share's session, the path holds the share's token.
+        let logged = match self.auth {
+            Some(Auth::Session(_)) => "A share folder",
+            _ => url.as_str(),
+        };
         let failed = |e: reqwest::Error| {
             let e = e.without_url();
-            warn!("{url}: {e}");
+            warn!("{logged}: {e}");
             FetchError::from(e)
         };
         let response = Auth::apply(self.auth.as_ref(), request)
@@ -1288,7 +1309,7 @@ impl Dav {
         }
         let xml = response.text().await.map_err(failed)?;
         parse_multistatus(&xml).map_err(|e| {
-            warn!("{url}: {e}");
+            warn!("{logged}: {e}");
             FetchError::NotWebDav
         })
     }

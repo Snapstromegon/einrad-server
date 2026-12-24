@@ -61,7 +61,7 @@ pub async fn list_nextcloud_folders(
     }
     .normalized()
     .ok_or_else(|| HttpError::BadRequestMessage("Der Ordner ist ungültig.".into()))?;
-    let settings = usable_login(&db, &auth, &login).await?;
+    let settings = usable_login(&mut *db.acquire().await?, &auth, &login).await?;
     Ok(Json(match photos.subfolders(&settings).await {
         Ok(folders) => NextcloudFolders {
             folders,

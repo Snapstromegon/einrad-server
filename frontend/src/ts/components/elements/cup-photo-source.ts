@@ -1,6 +1,7 @@
 import { consume } from "@lit/context";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { photoSourceKind } from "../../competition";
@@ -252,7 +253,7 @@ export default class CupPhotoSource extends LitElement {
     const keeps =
       this.settings.photos_password_set &&
       stored?.source === this.source.trim() &&
-      (stored.user ?? "") === (kind === "webdav" ? this.username.trim() : "");
+      (kind !== "webdav" || (stored.user ?? "") === this.username.trim());
     return html`<div class="fields">
       <label
         >Adresse
@@ -339,19 +340,27 @@ export default class CupPhotoSource extends LitElement {
               </p>`
             : html`<p>Ordner: <b>${this.folder || "alle"}</b></p>
                 <div class="tree">
-                  <cup-folder-tree
+                  ${keyed(
+                    this.profileId,
+                    html`<cup-folder-tree
                     single
                     .folders=${this.folders}
                     .loaded=${this.loaded}
                     .chosen=${[this.folder]}
                     @folders-change=${this.chooseFolder}
                     @folder-open=${this.openFolder}
-                  ></cup-folder-tree>
+                  ></cup-folder-tree>`,
+                  )}
                 </div>`
       }
       ${
         this.folderError
-          ? html`<div class="error-banner" role="alert">${this.folderError}</div>`
+          ? html`<div class="error-banner" role="alert">
+              ${this.folderError}
+              <button type="button" class="btn small" @click=${this.loadProfiles}>
+                Erneut versuchen
+              </button>
+            </div>`
           : nothing
       }`;
   }

@@ -62,19 +62,16 @@ pub async fn edit_competition(
     Json(body): Json<EditCompetitionBody>,
 ) -> Result<Json<EditCompetitionResponse>, HttpError> {
     let db = db.get().await.clone();
-    let stored = Competition::current(&db)
-        .await?
-        .ok_or(HttpError::NotFound)?;
-    let (typed, login) = photo_form(body.photos, body.photos_login, stored.photos.as_ref())?;
-    if let Some(login) = &login
-        && stored.photos_login.as_ref() != Some(login)
-    {
-        usable_login(&db, &auth, login).await?;
-    }
     let mut transaction = begin_write(&db).await?;
     let current = Competition::current(&mut *transaction)
         .await?
         .ok_or(HttpError::NotFound)?;
+    let (typed, login) = photo_form(body.photos, body.photos_login, current.photos.as_ref())?;
+    if let Some(login) = &login
+        && current.photos_login.as_ref() != Some(login)
+    {
+        usable_login(&mut transaction, &auth, login).await?;
+    }
     let edited = body.competition;
     let mut warnings = vec![];
     let competition = Competition {
