@@ -651,10 +651,13 @@ impl PlayerHub {
     }
 
     /// The database was swapped: what it holds is not what this server
-    /// stored, so it is written again.
+    /// stored, so that is written again, and its award ceremony queue is read.
     pub async fn database_replaced(&self) {
         *self.stored.lock().await = None;
         self.changed.notify_one();
+        if let Err(e) = self.load_queue().await {
+            warn!("Couldn't read the award ceremony queue of the new database: {e}");
+        }
     }
 
     fn to_store(inner: &Inner) -> Stored {
@@ -1194,14 +1197,10 @@ impl PlayerHub {
             Self::set_prefetch(&mut inner, vec![]);
             self.publish(&inner);
         }
-        // The restored database holds its own queue.
-        if let Err(e) = self.load_queue().await {
-            warn!("Couldn't read the award ceremony queue after the database restore: {e}");
-        }
+        self.database_replaced().await;
         if let Err(e) = self.cue_from_timeplan().await {
             warn!("Couldn't cue the song after the database restore: {e}");
         }
-        self.database_replaced().await;
     }
 
     /// The song of the act in the version chosen for it, from the database:
@@ -2218,8 +2217,8 @@ mod tests {
         assert_eq!(state.active_player, Some(id));
         assert_eq!(state.players.len(), 1);
         assert!(!state.players[0].connected);
-        // Lost, nobody listens.
-        hub.command(ControllerMessage::Play).await.unwrap();
+        // Nobody listens.
+        assert!(hub.command(ControllerMessage::Play).await.is_err());
 
         // Back, under a new name: the volume and the cue again.
         let mut second = hub
