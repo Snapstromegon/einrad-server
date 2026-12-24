@@ -124,10 +124,6 @@ export class CupDbBackups extends LitElement {
       .songs-panel {
         margin: 0.5rem 0;
       }
-
-      .body > cup-banner {
-        margin: 0.25rem 0;
-      }
     `,
   ];
 
