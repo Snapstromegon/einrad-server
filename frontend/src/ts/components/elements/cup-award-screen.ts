@@ -141,11 +141,7 @@ export default class CupAwardScreen extends LitElement {
       return nothing;
     }
     const entry = screen.entry;
-    // `null`: the event shows no photos; empty: the act has none.
-    const photos = entry?.photos;
-    // Without the break image, an act without photos has no picture.
-    const pictured = !!photos && (photos.length > 0 || this.breakImage);
-    if (!entry || (!pictured && !entry.names.length)) {
+    if (!entry) {
       return html`${
         this.breakImage
           ? html`<div class="picture">${this.renderBreakImage()}</div>`
@@ -154,6 +150,10 @@ export default class CupAwardScreen extends LitElement {
         <h1>Siegerehrung</h1>
         <h2>${screen.group}</h2>`;
     }
+    // `null`: the event shows no photos; empty: the act has none.
+    const photos = entry.photos;
+    // Without the break image, an act without photos has no picture.
+    const pictured = !!photos && (photos.length > 0 || this.breakImage);
     const names = entry.names.map((name) => html`<li>${name}</li>`);
     const scale = textScale([
       screen.group,

@@ -555,7 +555,7 @@ export default class CupViewAdminAwards extends LitElement {
           ? html`<span class="muted small"
               >${
                 awards.show_photos
-                  ? "Die Halle sieht nur Fotos, ohne Platz und Namen."
+                  ? "Die Halle sieht nur Fotos, ohne Platz und Namen; ohne Foto den Gruppentitel."
                   : "Die Halle sieht nur den Gruppentitel."
               }</span
             >`

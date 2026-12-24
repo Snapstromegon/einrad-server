@@ -141,7 +141,10 @@ pub async fn get_award_screen(
                     .collect(),
             );
         }
-        entry = Some(shown);
+        // An act with nothing to show leaves the group's title standing.
+        if details || shown.photos.as_ref().is_some_and(|p| !p.is_empty()) {
+            entry = Some(shown);
+        }
     }
     Ok(Json(GetAwardScreenResponse {
         screen: Some(AwardScreen {
