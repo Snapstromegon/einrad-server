@@ -57,10 +57,15 @@ const SLOTS: &str = "SELECT json_array(id, timeplan_id, position, hex(act_id), l
 async fn existing_rows_keep_what_the_board_shows_and_down_gives_show_photos_back() {
     let (db, migrator) = before().await;
     let slots = texts(&db, SLOTS).await;
+    // It reads the rebuilt slots, and belongs to other migrations.
+    let view = "SELECT sql FROM sqlite_master WHERE name = 'view_video_playback'";
+    let playback = texts(&db, view).await;
+    assert_eq!(playback.len(), 1);
 
     migrator.run(&db).await.unwrap();
 
     assert_eq!(texts(&db, SLOTS).await, slots);
+    assert_eq!(texts(&db, view).await, playback);
     let states = "SELECT COALESCE(s.name, '-') FROM timeplan t \
          LEFT JOIN info_board_states s ON s.id = t.info_board_state_id ORDER BY t.id";
     assert_eq!(texts(&db, states).await, ["-", "Siegerehrung", "Nur Uhr"]);
@@ -74,6 +79,7 @@ async fn existing_rows_keep_what_the_board_shows_and_down_gives_show_photos_back
 
     migrator.undo(&db, BEFORE).await.unwrap();
     assert_eq!(texts(&db, SLOTS).await, slots);
+    assert_eq!(texts(&db, view).await, playback);
     let photos = "SELECT CAST(show_photos AS TEXT) FROM timeplan ORDER BY id";
     assert_eq!(texts(&db, photos).await, ["1", "1", "0"]);
     assert_eq!(texts(&db, next).await, ["timeplan 9", "timeplan_slots 8"]);
