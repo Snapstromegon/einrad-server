@@ -1551,6 +1551,7 @@ mod tests {
     fn labels(hub: &PlayerHub) -> Vec<(String, QueueState)> {
         hub.subscribe()
             .0
+            .awards
             .queue
             .into_iter()
             .map(|e| (e.label, e.state))
@@ -1592,18 +1593,18 @@ mod tests {
         );
 
         let second = hub(db.clone());
-        assert!(second.subscribe().0.awards.awards.queue.is_empty());
+        assert!(second.subscribe().0.awards.queue.is_empty());
         second.load_queue().await.unwrap();
         assert_eq!(
-            second.subscribe().0.awards.awards.queue,
-            first.subscribe().0.awards.awards.queue
+            second.subscribe().0.awards.queue,
+            first.subscribe().0.awards.queue
         );
-        assert!(second.subscribe().0.awards.awards.queue[0].original);
+        assert!(second.subscribe().0.awards.queue[0].original);
 
         second.command(ControllerMessage::QueueClear).await.unwrap();
         let third = hub(db);
         third.load_queue().await.unwrap();
-        assert!(third.subscribe().0.awards.awards.queue.is_empty());
+        assert!(third.subscribe().0.awards.queue.is_empty());
     }
 
     #[tokio::test]
@@ -1627,7 +1628,7 @@ mod tests {
                 .unwrap();
             let restarted = hub(db.clone());
             restarted.load_queue().await.unwrap();
-            let queue = restarted.subscribe().0.awards.awards.queue;
+            let queue = restarted.subscribe().0.awards.queue;
             assert_eq!(queue[0].state, expected);
             assert_eq!(queue[1].state, QueueState::Queued);
         }
@@ -1657,7 +1658,6 @@ mod tests {
         let ids: Vec<_> = hub
             .subscribe()
             .0
-            .awards
             .awards
             .queue
             .iter()
@@ -1704,10 +1704,7 @@ mod tests {
         assert_eq!(state.awards.queue[1].state, QueueState::Playing);
 
         hub.command(ControllerMessage::Stop).await.unwrap();
-        assert_eq!(
-            hub.subscribe().0.awards.awards.queue[1].state,
-            QueueState::Played
-        );
+        assert_eq!(hub.subscribe().0.awards.queue[1].state, QueueState::Played);
     }
 
     #[tokio::test]
@@ -1733,8 +1730,8 @@ mod tests {
         .await;
         assert_eq!(state.awards.queue[0].act_id, acts[1]);
         assert_eq!(
-            hub.subscribe().0.awards.awards.queue,
-            other.subscribe().0.awards.awards.queue
+            hub.subscribe().0.awards.queue,
+            other.subscribe().0.awards.queue
         );
     }
 
@@ -1752,7 +1749,7 @@ mod tests {
         let stored = hub(db);
         stored.load_queue().await.unwrap();
         // Every add got its own position (the column is UNIQUE).
-        assert_eq!(stored.subscribe().0.awards.awards.queue.len(), 4);
+        assert_eq!(stored.subscribe().0.awards.queue.len(), 4);
     }
 
     #[tokio::test]
@@ -1766,7 +1763,6 @@ mod tests {
         let ids: Vec<_> = one
             .subscribe()
             .0
-            .awards
             .awards
             .queue
             .iter()
@@ -1783,7 +1779,6 @@ mod tests {
         let mut now: Vec<_> = stored
             .subscribe()
             .0
-            .awards
             .awards
             .queue
             .iter()
@@ -1807,7 +1802,7 @@ mod tests {
             .await
             .unwrap();
         hub.load_queue().await.unwrap();
-        assert!(hub.subscribe().0.awards.awards.queue.is_empty());
+        assert!(hub.subscribe().0.awards.queue.is_empty());
     }
 
     #[tokio::test]
@@ -2443,7 +2438,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let queue = hub.subscribe().0.awards.awards.queue;
+        let queue = hub.subscribe().0.awards.queue;
         assert_eq!(
             queue.iter().map(|e| e.original).collect::<Vec<_>>(),
             [false, true]

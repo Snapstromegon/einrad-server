@@ -34,8 +34,8 @@ pub struct ShowAwardResponse {}
     request_body=ShowAwardBody,
     responses(
         (status=200, content_type="application/json", body=ShowAwardResponse),
-        (status=400, content_type="application/json", body=ClientError),
         (status=403, content_type="application/json", body=ClientError),
+        (status=409, content_type="application/json", body=ClientError),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
@@ -49,7 +49,7 @@ pub async fn show_award(
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
     let Some((timeplan_id, slot_id)) = awards::running_ceremony(&mut tx).await? else {
-        return Err(HttpError::ErrorMessages(
+        return Err(HttpError::Conflict(
             "Anzeigen geht nur, während das Info-Board die Siegerehrung vorsieht.".to_string(),
         ));
     };
@@ -81,7 +81,7 @@ pub async fn show_award(
             };
             if valid == 0 {
                 player_hub.load_queue().await?;
-                return Err(HttpError::ErrorMessages(
+                return Err(HttpError::Conflict(
                     "Diesen Schritt gibt es nicht mehr.".to_string(),
                 ));
             }

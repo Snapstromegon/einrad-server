@@ -128,7 +128,7 @@ export default class CupAwardScreen extends LitElement {
 
   @property({ attribute: false }) screen?: schemas.AwardScreen;
   /** Whether the state's break image stands on the group's title. */
-  @property({ type: Boolean }) breakImage = false;
+  @property({ attribute: false }) breakImage = false;
 
   private renderBreakImage() {
     return html`<cup-fotobox src=${breakImage()} auto-reload></cup-fotobox>`;
@@ -151,6 +151,7 @@ export default class CupAwardScreen extends LitElement {
     }
     // `null`: the event shows no photos; empty: the act has none.
     const photos = entry.photos;
+    const names = entry.names.map((name) => html`<li>${name}</li>`);
     return html`<div class="act">
       ${
         photos
@@ -175,7 +176,7 @@ export default class CupAwardScreen extends LitElement {
                   : nothing
               }
               <ul class="names" style="--i: 2">
-                ${entry.names.map((name) => html`<li>${name}</li>`)}
+                ${names}
               </ul>
               ${
                 entry.act_name

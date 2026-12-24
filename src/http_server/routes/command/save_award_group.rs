@@ -48,7 +48,7 @@ pub async fn save_award_group(
 ) -> Result<Json<SaveAwardGroupResponse>, HttpError> {
     let name = body.name.trim();
     if name.is_empty() {
-        return Err(HttpError::ErrorMessages(
+        return Err(HttpError::BadRequestMessage(
             "Die Gruppe braucht einen Namen.".to_string(),
         ));
     }

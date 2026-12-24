@@ -42,21 +42,20 @@ impl Ceremony {
         for label in ["Siegerehrung", "Ehrung der Jury"] {
             ceremony
                 .ok(
-                    "add_timeplan_entry",
+                    "/api/command/add_timeplan_entry",
                     json!({ "kind": "custom", "label": label, "duration_seconds": 600,
                         "earliest_start_time": "2026-04-19T09:00:00Z" }),
                 )
                 .await;
         }
-        ceremony.ok("timeplan_forward", json!(null)).await;
+        ceremony
+            .ok("/api/command/timeplan_forward", json!(null))
+            .await;
         ceremony
     }
 
     async fn ok(&self, command: &str, body: Value) -> Value {
-        let response = self
-            .app
-            .post(&format!("/api/command/{command}"), body, Some(&self.admin))
-            .await;
+        let response = self.app.post(command, body, Some(&self.admin)).await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
         response.body
     }
@@ -81,8 +80,11 @@ impl Ceremony {
     }
 
     async fn group(&self, name: &str) -> Value {
-        self.ok("save_award_group", json!({ "id": null, "name": name }))
-            .await["id"]
+        self.ok(
+            "/api/command/save_award_group",
+            json!({ "id": null, "name": name }),
+        )
+        .await["id"]
             .clone()
     }
 
@@ -103,15 +105,18 @@ impl Ceremony {
             .find(|e| e["group_id"] == *group && e["act_id"] == json!(act_id))
             .unwrap()["id"]
             .clone();
-        self.ok("set_award_place", json!({ "entry_id": id, "place": place }))
-            .await;
+        self.ok(
+            "/api/command/set_award_place",
+            json!({ "entry_id": id, "place": place }),
+        )
+        .await;
         id
     }
 
     /// "Weiter" as a page that saw `awards` sends it.
     async fn next(&self, awards: &Value) {
         self.ok(
-            "show_award",
+            "/api/command/show_award",
             json!({ "from": awards["screen"], "to": awards["next"] }),
         )
         .await;
@@ -167,7 +172,10 @@ async fn weiter_walks_through_the_groups_one_step_at_a_time() {
     // Showing a group's title again opens it for "Weiter".
     let title = json!({ "group_id": first, "entry_id": null });
     ceremony
-        .ok("show_award", json!({ "from": null, "to": title }))
+        .ok(
+            "/api/command/show_award",
+            json!({ "from": null, "to": title }),
+        )
         .await;
     assert_eq!(ceremony.awards().await["groups"][0]["done"], false);
 }
@@ -181,7 +189,7 @@ async fn the_board_gets_only_what_is_shown_and_what_the_event_shows() {
     let second = ceremony.entry(&group, erika, Some(2)).await;
     let to = json!({ "group_id": group, "entry_id": second });
     ceremony
-        .ok("show_award", json!({ "from": null, "to": to }))
+        .ok("/api/command/show_award", json!({ "from": null, "to": to }))
         .await;
 
     let screen = ceremony.board().await;
@@ -227,27 +235,35 @@ async fn the_jury_lead_enters_places_but_controls_neither_screen_nor_music() {
     let post = async |command: &str, body: Value| {
         ceremony
             .app
-            .post(
-                &format!("/api/command/{command}"),
-                body,
-                Some(&ceremony.jury_lead),
-            )
+            .post(command, body, Some(&ceremony.jury_lead))
             .await
             .status
     };
     let place = json!({ "entry_id": entry, "place": 3 });
-    assert_eq!(post("set_award_place", place).await, StatusCode::OK);
+    assert_eq!(
+        post("/api/command/set_award_place", place).await,
+        StatusCode::OK
+    );
     let awards = ceremony
         .app
         .get("/api/query/get_awards", Some(&ceremony.jury_lead))
         .await;
     assert_eq!(awards.body["queue"][0]["place"], 3);
     for (command, body) in [
-        ("show_award", json!({ "from": null, "to": null })),
-        ("create_award_groups", json!(null)),
-        ("save_award_group", json!({ "id": null, "name": "U17" })),
-        ("move_award_group", json!({ "id": group, "to": 0 })),
-        ("delete_award_group", json!({ "id": group })),
+        (
+            "/api/command/show_award",
+            json!({ "from": null, "to": null }),
+        ),
+        ("/api/command/create_award_groups", json!(null)),
+        (
+            "/api/command/save_award_group",
+            json!({ "id": null, "name": "U17" }),
+        ),
+        (
+            "/api/command/move_award_group",
+            json!({ "id": group, "to": 0 }),
+        ),
+        ("/api/command/delete_award_group", json!({ "id": group })),
     ] {
         assert_eq!(
             post(command, body).await,
@@ -266,7 +282,10 @@ async fn the_jury_lead_enters_places_but_controls_neither_screen_nor_music() {
         assert_ne!(response.status, StatusCode::OK);
     }
     let zero = json!({ "entry_id": entry, "place": 0 });
-    assert_eq!(post("set_award_place", zero).await, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        post("/api/command/set_award_place", zero).await,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test]
@@ -280,7 +299,7 @@ async fn what_is_deleted_or_over_leaves_the_board_for_good() {
         let from = ceremony.awards().await["screen"].clone();
         let to = json!({ "group_id": group, "entry_id": entry });
         ceremony
-            .ok("show_award", json!({ "from": from, "to": to }))
+            .ok("/api/command/show_award", json!({ "from": from, "to": to }))
             .await;
     };
 
@@ -288,7 +307,7 @@ async fn what_is_deleted_or_over_leaves_the_board_for_good() {
     show(&winner).await;
     ceremony
         .ok(
-            "set_award_place",
+            "/api/command/set_award_place",
             json!({ "entry_id": winner, "place": null }),
         )
         .await;
@@ -319,14 +338,18 @@ async fn what_is_deleted_or_over_leaves_the_board_for_good() {
     // Leaving the entry ends what is shown, also after going back.
     let title = json!(null);
     show(&title).await;
-    ceremony.ok("timeplan_forward", json!(null)).await;
+    ceremony
+        .ok("/api/command/timeplan_forward", json!(null))
+        .await;
     assert_eq!(ceremony.board().await, Value::Null);
-    ceremony.ok("timeplan_backward", json!(null)).await;
+    ceremony
+        .ok("/api/command/timeplan_backward", json!(null))
+        .await;
     assert_eq!(ceremony.board().await, Value::Null);
 
     show(&title).await;
     ceremony
-        .ok("delete_award_group", json!({ "id": group }))
+        .ok("/api/command/delete_award_group", json!({ "id": group }))
         .await;
     assert_eq!(ceremony.board().await, Value::Null);
     assert_eq!(ceremony.awards().await["queue"], json!([]));
@@ -335,25 +358,45 @@ async fn what_is_deleted_or_over_leaves_the_board_for_good() {
 #[tokio::test]
 async fn groups_are_taken_over_from_categories_once() {
     let ceremony = Ceremony::start().await;
-    ceremony.ok("create_award_groups", json!(null)).await;
+    ceremony
+        .ok("/api/command/create_award_groups", json!(null))
+        .await;
     let awards = ceremony.awards().await;
     let groups = awards["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 1, "one category has acts: {awards}");
     assert_eq!(awards["queue"].as_array().unwrap().len(), 3);
 
+    // Groups move in the ceremony's order.
+    let own = ceremony.group("Sonderpreis").await;
+    ceremony
+        .ok(
+            "/api/command/move_award_group",
+            json!({ "id": own, "to": 0 }),
+        )
+        .await;
+    assert_eq!(ceremony.awards().await["groups"][0]["id"], own);
+    ceremony
+        .ok("/api/command/delete_award_group", json!({ "id": own }))
+        .await;
+
     // Renamed groups and places stay, nothing is doubled.
     let id = groups[0]["id"].clone();
     ceremony
         .ok(
-            "save_award_group",
+            "/api/command/save_award_group",
             json!({ "id": id, "name": "Die Kleinen" }),
         )
         .await;
     let entry = awards["queue"][0]["id"].clone();
     ceremony
-        .ok("set_award_place", json!({ "entry_id": entry, "place": 1 }))
+        .ok(
+            "/api/command/set_award_place",
+            json!({ "entry_id": entry, "place": 1 }),
+        )
         .await;
-    ceremony.ok("create_award_groups", json!(null)).await;
+    ceremony
+        .ok("/api/command/create_award_groups", json!(null))
+        .await;
     let again = ceremony.awards().await;
     assert_eq!(again["groups"].as_array().unwrap().len(), 1);
     assert_eq!(again["groups"][0]["name"], "Die Kleinen");

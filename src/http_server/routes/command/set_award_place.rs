@@ -52,7 +52,7 @@ pub async fn set_award_place(
         return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
     }
     if body.place.is_some_and(|place| place < 1) {
-        return Err(HttpError::ErrorMessages(
+        return Err(HttpError::BadRequestMessage(
             "Plätze beginnen bei 1.".to_string(),
         ));
     }

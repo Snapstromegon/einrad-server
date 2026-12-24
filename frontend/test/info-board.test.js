@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
+import { TimeplanStatus } from "../src/ts/utils.ts";
 import {
+  boardKey,
   mountedBlocks,
   nextBlock,
   nextItemName,
@@ -109,5 +111,30 @@ describe("the running entry", () => {
     expect(
       nextItemName({ items: [custom(1, "Started", "Ehrung")] }),
     ).toBeUndefined();
+  });
+});
+
+describe("boardKey", () => {
+  const running = (label) => ({ items: [custom(7, "Started", label)] });
+  const screen = (entry, names) => ({
+    group_id: "g",
+    group: "U15",
+    entry: entry && { id: entry, place: 1, names },
+  });
+  const key = (timeplan, award) =>
+    boardKey(timeplan, TimeplanStatus.Break, award) +
+    boardKey(timeplan, undefined, award);
+
+  test("changes with every ceremony step", () => {
+    const keys = [null, screen(null), screen("a"), screen("b")].map((award) =>
+      key(running("Siegerehrung"), award),
+    );
+    expect(new Set(keys).size).toBe(4);
+  });
+
+  test("ignores a corrected name or label", () => {
+    expect(key(running("Siegerehrung"), screen("a", ["Max"]))).toBe(
+      key(running("Ehrung"), screen("a", ["Max Müller"])),
+    );
   });
 });
