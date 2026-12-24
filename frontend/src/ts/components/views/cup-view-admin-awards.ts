@@ -1226,8 +1226,13 @@ export default class CupViewAdminAwards extends LitElement {
 
   private onRemove(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset.id;
-    if (id) {
-      this.send({ type: "queue_remove", id });
+    const entry = this.awards?.queue.find((entry) => entry.id === id);
+    if (
+      entry &&
+      (!entry.place ||
+        confirm(`„${entry.label}“ mit dem eingetragenen Platz entfernen?`))
+    ) {
+      this.send({ type: "queue_remove", id: entry.id });
     }
   }
 
