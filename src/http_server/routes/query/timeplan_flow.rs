@@ -105,6 +105,17 @@ pub struct TimeplanFlow {
     pub blocks: Vec<FlowBlock>,
 }
 
+/// As the prediction frees a jury: the planned act and judging time after the
+/// start, but never before the act is over.
+fn judged_until(
+    start: OffsetDateTime,
+    end: OffsetDateTime,
+    act_seconds: i64,
+    judge_seconds: i64,
+) -> OffsetDateTime {
+    end.max(start + Duration::seconds(act_seconds + judge_seconds))
+}
+
 fn flow(timeplan: Timeplan) -> TimeplanFlow {
     let mut blocks = vec![];
     // Entries that have started come first, as "Weiter" walks them.
@@ -174,10 +185,12 @@ fn flow(timeplan: Timeplan) -> TimeplanFlow {
                                 predicted_end: act.predicted_end,
                                 started_at: act.started_at,
                                 ended_at: act.ended_at,
-                                judged_until: Some(
-                                    act.predicted_end
-                                        + Duration::seconds(act.judge_duration_seconds),
-                                ),
+                                judged_until: Some(judged_until(
+                                    act.predicted_start,
+                                    act.predicted_end,
+                                    act.act_duration_seconds,
+                                    act.judge_duration_seconds,
+                                )),
                                 act_id: Some(act.id),
                                 category_id: Some(act.category_id),
                                 final_id: act.final_id,
@@ -200,9 +213,12 @@ fn flow(timeplan: Timeplan) -> TimeplanFlow {
                                 predicted_end: f.predicted_end,
                                 started_at: f.started_at,
                                 ended_at: f.ended_at,
-                                judged_until: Some(
-                                    f.predicted_end + Duration::seconds(f.judge_duration_seconds),
-                                ),
+                                judged_until: Some(judged_until(
+                                    f.predicted_start,
+                                    f.predicted_end,
+                                    f.act_duration_seconds,
+                                    f.judge_duration_seconds,
+                                )),
                                 act_id: f.act.as_ref().map(|act| act.id),
                                 category_id: f.act.as_ref().map(|act| act.category_id),
                                 final_id: Some(f.final_id),
