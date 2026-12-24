@@ -156,7 +156,7 @@ export default class CupInfoBoardStates extends LitElement {
   @state() private error = "";
   @state() private busy = false;
   /** Whether the preview shows a ceremony step or the time between steps. */
-  @state() private previewStep = true;
+  @state() private previewStep = false;
   /** Fixed while editing, so the preview's countdown runs. */
   private previewEnd = new Date();
 
