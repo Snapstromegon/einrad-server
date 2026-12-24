@@ -8,6 +8,7 @@ use crate::{
     gender::Gender,
     groups::ensure_club_access,
     http_server::{ClientError, HttpError, extractor::auth::Auth},
+    live::{LiveBus, Topic},
     people,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     system_status::Capabilities,
@@ -51,6 +52,7 @@ pub struct AddRiderBody {
 #[axum::debug_handler]
 pub async fn add_rider(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(mut body): Json<AddRiderBody>,
@@ -99,5 +101,6 @@ pub async fn add_rider(
     .map_err(|e| people::map_duplicate(e, &body.firstname, &body.lastname))?;
 
     transaction.commit().await?;
+    live.publish(Topic::CheckIn);
     Ok(Json(AddRiderResponse { rider_id }))
 }

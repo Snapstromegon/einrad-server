@@ -61,6 +61,8 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 |---|---|---|
 | `timeplan` | timeplan, its progress and order, heats, finals, and whatever changes the start list | everyone once the start list is published, before that `ViewUnpublishedStartlist` |
 | `startlist` | acts, their riders and order, categories | like `timeplan` |
+| `checkin` | who has checked in, and which riders there are | `CheckIn` |
+| `displays` | a display is paired, renamed, revoked or deleted | `ControlMusic` |
 | `playback` | the current song, its position or the volume | `view_playback`; the event carries the state, the volume only with `control_music` |
 | `user.<id>` | the user's roles | that user |
 

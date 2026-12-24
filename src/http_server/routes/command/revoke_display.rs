@@ -7,6 +7,7 @@ use crate::{
     displays,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     ids::DisplayId,
+    live::{LiveBus, Topic},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -37,6 +38,7 @@ pub struct RevokeDisplayBody {
 #[axum::debug_handler]
 pub async fn revoke_display(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::ControlMusic>,
     Json(body): Json<RevokeDisplayBody>,
 ) -> Result<Json<RevokeDisplayResponse>, HttpError> {
@@ -55,5 +57,6 @@ pub async fn revoke_display(
         ));
     }
     info!("Display {} revoked", body.id);
+    live.publish(Topic::Displays);
     Ok(Json(RevokeDisplayResponse {}))
 }

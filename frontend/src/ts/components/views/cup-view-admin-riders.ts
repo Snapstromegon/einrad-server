@@ -1,8 +1,12 @@
+import { consume } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, PollController, unwrap } from "../../api";
+import { errorMessage, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import {
@@ -59,6 +63,9 @@ const conflictReason = (act: Act, acts: Act[]) => {
 
 @customElement("cup-view-admin-riders")
 export default class CupViewAdminRiders extends LitElement {
+  @consume({ context: userContext, subscribe: true })
+  user: User | null = null;
+
   static override styles = [
     resetStyles,
     iconStyles,
@@ -137,8 +144,11 @@ export default class CupViewAdminRiders extends LitElement {
 
   // Registers itself with the host; keeps the check-in column current. A
   // poll that hangs is aborted, so its failure shows up as "Abgleich gestört".
-  readonly poll = new PollController(this, 10_000, (signal) =>
-    this.refreshCheckIns(signal),
+  readonly poll = new LivePoll(
+    this,
+    () => ["checkin"],
+    (signal) => this.refreshCheckIns(signal),
+    10_000,
   );
 
   override connectedCallback() {
@@ -173,14 +183,23 @@ export default class CupViewAdminRiders extends LitElement {
 
   private async refreshCheckIns(signal?: AbortSignal) {
     if (!this.loaded) {
-      // The first load failed: retry it.
-      return this.load(signal);
+      // Retry a failed first load; one still running is left alone.
+      if (this.error) {
+        await this.load(signal);
+      }
+      return this.loaded;
+    }
+    // Without the permission the times stay as `list_riders` delivered them.
+    if (!can(this.user, "check_in")) {
+      return true;
     }
     try {
       this.checkIns = checkInMap(await unwrap(client.listCheckIns({ signal })));
       this.pollError = null;
+      return true;
     } catch (error) {
       this.pollError = errorMessage(error);
+      return false;
     }
   }
 

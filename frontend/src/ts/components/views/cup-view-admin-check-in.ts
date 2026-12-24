@@ -511,10 +511,15 @@ export default class CupViewAdminCheckIn extends LitElement {
   /** Whether the search got its initial focus. */
   private autofocused = false;
 
-  // Cheap, so several desks see each other's check-ins within seconds.
-  readonly checkInPoll = new PollController(this, 5000, (signal) =>
-    this.pollCheckIns(signal),
+  // Several desks see each other's check-ins at once.
+  readonly checkInPoll = new LivePoll(
+    this,
+    () => ["checkin"],
+    (signal) => this.pollCheckIns(signal),
+    5000,
   );
+  // "Startet bald" and the undo's expiry move with the clock.
+  readonly clock = new PollController(this, 5000, () => this.tick());
   // Predicted start times shift during the day; payments may come in.
   readonly slowPoll = new LivePoll(
     this,
@@ -1555,7 +1560,7 @@ export default class CupViewAdminCheckIn extends LitElement {
     }
   }
 
-  private async pollCheckIns(signal?: AbortSignal) {
+  private tick() {
     const now = this.currentTime();
     if (now !== this.now) {
       this.now = now;
@@ -1564,8 +1569,12 @@ export default class CupViewAdminCheckIn extends LitElement {
       // Too old to undo by accident.
       this.notice = { ...this.notice, undo: undefined };
     }
+  }
+
+  /** False if the check-ins aren't taken over yet, to be tried again. */
+  private async pollCheckIns(signal?: AbortSignal) {
     if (!this.riders) {
-      return;
+      return false;
     }
     const epoch = this.epoch;
     let checkIns: schemas.CheckIn[];
@@ -1574,26 +1583,25 @@ export default class CupViewAdminCheckIn extends LitElement {
       this.syncError = null;
     } catch (error) {
       this.syncError = errorMessage(error);
-      return;
+      return false;
     }
     if (epoch !== this.epoch) {
-      // A check-in changed in the meantime; the next poll catches up.
-      return;
+      // A check-in changed in the meantime.
+      return false;
     }
     const next = new Map(
       checkIns.map((c) => [c.rider_id, c.checked_in_at ?? null]),
     );
     this.mergeCheckIns(next);
     // Riders were added or deleted elsewhere: reload them.
-    const riders = this.riders;
-    if (
-      (next.size !== riders.length ||
-        riders.some((rider) => !next.has(rider.id))) &&
-      Date.now() - this.lastRiderReload > 20000
-    ) {
+    const outdated = () =>
+      next.size !== this.riders!.length ||
+      this.riders!.some((rider) => !next.has(rider.id));
+    if (outdated() && Date.now() - this.lastRiderReload > 20000) {
       this.lastRiderReload = Date.now();
       await Promise.all([this.loadRiders(), this.loadActs()]);
     }
+    return !outdated();
   }
 
   /** Takes over the server's check-ins, except for rows still pending. */

@@ -120,6 +120,34 @@ async fn an_unpublished_start_list_is_for_those_who_may_see_it() {
 }
 
 #[tokio::test]
+async fn check_ins_and_displays_are_for_those_who_may_list_them() {
+    let app = app().await;
+    let topics = [Topic::CheckIn, Topic::Displays];
+    let desk = app.create_user_with_roles("Max", &["check_in"]).await;
+    let music = app
+        .create_user_with_roles("Moritz", &["music_control"])
+        .await;
+    let other = app.create_user_with_roles("Erika", &["moderation"]).await;
+    let mut desk = subscribe(&app, Some(&app.cookie_for(desk)), &topics).await;
+    let mut music = subscribe(&app, Some(&app.cookie_for(music)), &topics).await;
+    let mut other = subscribe(&app, Some(&app.cookie_for(other)), &topics).await;
+    let mut anonymous = subscribe(&app, None, &topics).await;
+
+    for topic in topics {
+        app.live.publish(topic);
+    }
+    app.live.publish(Event::Resync);
+
+    assert_eq!(desk.next().await, changed(Topic::CheckIn));
+    for topic in topics {
+        assert_eq!(music.next().await, changed(topic));
+    }
+    for withheld in [&mut desk, &mut other, &mut anonymous] {
+        assert_eq!(withheld.next().await, json!({ "type": "resync" }));
+    }
+}
+
+#[tokio::test]
 async fn roles_count_as_they_are_now() {
     let app = app().await;
     set_startlist_published(&app.db, false).await;
@@ -270,6 +298,8 @@ async fn reloading_the_database_tells_everyone_to_resync() {
 const TIMEPLAN: &[&str] = &["Topic::Timeplan"];
 const BOTH: &[&str] = &["Topic::Timeplan", "Topic::Startlist"];
 const RESYNC: &[&str] = &["Event::Resync"];
+const CHECK_IN: &[&str] = &["Topic::CheckIn"];
+const DISPLAYS: &[&str] = &["Topic::Displays"];
 
 /// What each command publishes; every other command is in [`SILENT`].
 const PUBLISHING: &[(&[&str], &str)] = &[
@@ -287,10 +317,19 @@ const PUBLISHING: &[(&[&str], &str)] = &[
         "set_startlist_published add_category edit_category delete_category move_category_up
          move_category_down create_club_group delete_club_group rename_club_group
          set_club_group_members set_club_group_type edit_club_act set_act_order
-         set_act_withdrawn delete_rider edit_rider replace_act_rider leave_pair link_pair
+         set_act_withdrawn edit_rider replace_act_rider leave_pair link_pair
          dissolve_pair request_pair set_single rename_club import_competition
          create_competition edit_competition decide_video_application set_start_numbers_sealed
          set_act_format",
+    ),
+    (
+        &["Topic::Timeplan", "Topic::Startlist", "Topic::CheckIn"],
+        "delete_rider",
+    ),
+    (CHECK_IN, "add_rider set_checked_in"),
+    (
+        DISPLAYS,
+        "poll_display rename_display revoke_display delete_display",
     ),
     (&["Topic::User"], "set_user_roles"),
     (RESYNC, "restore_db_backup reload_db"),
@@ -298,23 +337,23 @@ const PUBLISHING: &[(&[&str], &str)] = &[
 
 /// Commands that change nothing a topic stands for.
 const SILENT: &str = "
-    add_club_judge add_rider add_sponsor assign_judge clear_act_song create_booking create_club
+    add_club_judge add_sponsor assign_judge clear_act_song create_booking create_club
     create_db_backup delete_all_video_downloads delete_booking delete_club_judge
-    delete_db_backups delete_display delete_federation_representative
+    delete_db_backups delete_federation_representative
     delete_federation_representative_group delete_nextcloud_profile
     delete_video_application_pdf delete_video_download delete_video_share_root
     dissolve_double_jury edit_booking
     edit_club_judge edit_jury_session edit_jury_unit edit_video_qualification_settings
     image_support import_federation_representative_preset login logout move_judge_registrations
-    pair_display poll_display preview_club_mail preview_competition_import refresh_images
-    register remove_break_image remove_competition_logo remove_sponsor rename_display
+    pair_display preview_club_mail preview_competition_import refresh_images
+    register remove_break_image remove_competition_logo remove_sponsor
     renormalize_all_songs renormalize_song reorder_sponsors request_pairing_code
     request_password_reset resend_mail_validation reset_password resolve_unmapped_registration
-    retry_video_download revoke_display save_act_song save_double_jury
+    retry_video_download save_act_song save_double_jury
     save_federation_representative
     save_federation_representative_group save_nextcloud_profile save_video_application
     save_video_share_root seat_judge send_club_mail set_assignment_absent
-    set_break_image set_checked_in set_club_responsible set_competition_logo set_fee_waived set_ffmpeg_max_jobs
+    set_break_image set_club_responsible set_competition_logo set_fee_waived set_ffmpeg_max_jobs
     set_image_source set_jury_deployments_override set_jury_plan_published set_jury_sessions
     set_official_video_form_url set_original_song set_photo_hidden set_song_checked
     set_video_downloads set_video_form_pdf set_video_size_limits substitute_reserve
@@ -348,6 +387,8 @@ fn every_command_publishes_what_the_table_says() {
                 "Topic::Timeplan",
                 "Topic::Startlist",
                 "Topic::User",
+                "Topic::CheckIn",
+                "Topic::Displays",
                 "Event::Resync",
             ] {
                 assert_eq!(

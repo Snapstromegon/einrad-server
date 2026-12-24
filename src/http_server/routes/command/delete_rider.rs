@@ -76,6 +76,7 @@ pub async fn delete_rider(
     transaction.commit().await?;
     live.publish(Topic::Timeplan);
     live.publish(Topic::Startlist);
+    live.publish(Topic::CheckIn);
 
     Ok(Json(DeleteRiderResponse {}))
 }

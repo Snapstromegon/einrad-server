@@ -19,7 +19,8 @@ use crate::{ids::UserId, player::Playback};
 pub const CAPACITY: usize = 64;
 
 /// Something a client can subscribe to; who may see it is decided in
-/// [`ws`]. As text: `timeplan`, `startlist`, `playback`, `user.<id>`.
+/// [`ws`]. As text: `timeplan`, `startlist`, `playback`, `checkin`, `displays`,
+/// `user.<id>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(into = "String")]
 pub enum Topic {
@@ -27,6 +28,10 @@ pub enum Topic {
     Startlist,
     /// What plays now; its events carry it ([`Event::Playback`]).
     Playback,
+    /// Who has checked in.
+    CheckIn,
+    /// The paired displays.
+    Displays,
     /// What concerns one user alone, e.g. their roles.
     User(UserId),
 }
@@ -37,6 +42,8 @@ impl fmt::Display for Topic {
             Topic::Timeplan => f.write_str("timeplan"),
             Topic::Startlist => f.write_str("startlist"),
             Topic::Playback => f.write_str("playback"),
+            Topic::CheckIn => f.write_str("checkin"),
+            Topic::Displays => f.write_str("displays"),
             Topic::User(id) => write!(f, "user.{id}"),
         }
     }
@@ -54,6 +61,8 @@ impl FromStr for Topic {
             "timeplan" => Ok(Topic::Timeplan),
             "startlist" => Ok(Topic::Startlist),
             "playback" => Ok(Topic::Playback),
+            "checkin" => Ok(Topic::CheckIn),
+            "displays" => Ok(Topic::Displays),
             _ => s
                 .strip_prefix("user.")
                 .and_then(|id| id.parse().ok())
@@ -139,6 +148,8 @@ mod tests {
             Topic::Timeplan,
             Topic::Startlist,
             Topic::Playback,
+            Topic::CheckIn,
+            Topic::Displays,
             Topic::User(UserId::new()),
         ] {
             assert_eq!(topic.to_string().parse::<Topic>().unwrap(), topic);
