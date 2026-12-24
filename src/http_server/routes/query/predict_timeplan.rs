@@ -812,6 +812,8 @@ mod tests {
                 mode: BoardMode::Together,
                 rotation_seconds: None,
                 blocks: vec![BoardBlock::Countdown],
+                show_name: true,
+                show_sidebar: true,
             },
             label: "Pause".into(),
             duration_seconds: minutes * 60,

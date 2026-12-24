@@ -90,6 +90,11 @@ export default class CupViewInfoBoard extends LitElement {
         color: var(--color-text);
         background-size: 5vh 5vh;
         background-repeat: repeat;
+
+        &.no-sidebar {
+          grid-template-columns: 1fr;
+          grid-template-areas: "main" "footer";
+        }
       }
 
       footer {
@@ -572,13 +577,8 @@ export default class CupViewInfoBoard extends LitElement {
 
   renderMain() {
     if (!this.predictedTimeplan) {
-      return html`<div class="break">
-        <cup-fotobox
-          src=${breakImage()}
-          auto-reload
-        ></cup-fotobox>
-        <cup-clock></cup-clock>
-      </div>`;
+      // Not the break image: the running state may be one without it.
+      return html`<div class="break"><cup-clock></cup-clock></div>`;
     }
     const timeplan = this.predictedTimeplan;
     const status = this.status ?? timeplanStatus(timeplan);
@@ -746,18 +746,17 @@ export default class CupViewInfoBoard extends LitElement {
     if (this.access !== "granted") {
       return this.access === "pairing" ? this.renderPairing() : nothing;
     }
+    // Only a state on screen can hide the sidebar.
+    const onScreen =
+      this.predictedTimeplan &&
+      (this.status === TimeplanStatus.BlockBreak ||
+        this.status === TimeplanStatus.Award)
+        ? runningBoardState(this.predictedTimeplan)
+        : undefined;
+    const sidebar = onScreen?.show_sidebar ?? true;
     return html`
-      <div id="wrapper">
-        <aside>
-          <h1>${competitionName(this.systemStatus?.competition)}</h1>
-          <img
-            id="logo"
-            src=${competitionLogo()}
-            alt=${competitionName(this.systemStatus?.competition)}
-          />
-          ${this.renderPhotosQr()}
-          <cup-timeplan .timeplan=${this.predictedTimeplan}></cup-timeplan>
-        </aside>
+      <div id="wrapper" class=${sidebar ? "" : "no-sidebar"}>
+        ${sidebar ? this.renderSidebar() : nothing}
         <main>
           <cup-transition
             .key=${
@@ -776,5 +775,18 @@ export default class CupViewInfoBoard extends LitElement {
       </div>
       ${this.renderVideo()}
     `;
+  }
+
+  private renderSidebar() {
+    return html`<aside>
+          <h1>${competitionName(this.systemStatus?.competition)}</h1>
+          <img
+            id="logo"
+            src=${competitionLogo()}
+            alt=${competitionName(this.systemStatus?.competition)}
+          />
+          ${this.renderPhotosQr()}
+          <cup-timeplan .timeplan=${this.predictedTimeplan}></cup-timeplan>
+        </aside>`;
   }
 }

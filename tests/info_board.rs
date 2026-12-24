@@ -137,6 +137,77 @@ async fn a_state_is_created_changed_and_deleted() {
     assert_eq!(states(&app, &admin).await.len(), 4);
 }
 
+/// A state's heading and the sidebar next to it: on unless switched off.
+#[tokio::test]
+async fn a_state_shows_name_and_sidebar_unless_switched_off() {
+    let (app, admin) = setup().await;
+    for state in states(&app, &admin).await {
+        assert_eq!(flags(&state), json!([true, true]), "{state}");
+    }
+    add_state(&app, &admin, "Ohne Angabe", &["clock"]).await;
+    assert_eq!(
+        flags(&state(&app, &admin, "Ohne Angabe").await),
+        json!([true, true])
+    );
+
+    let mut body = json!({ "name": "Voll", "mode": "together", "blocks": ["clock"],
+        "show_name": false, "show_sidebar": false });
+    let id = ok(
+        &app,
+        &admin,
+        "/api/command/save_info_board_state",
+        body.clone(),
+    )
+    .await["id"]
+        .clone();
+    assert_eq!(
+        flags(&state(&app, &admin, "Voll").await),
+        json!([false, false])
+    );
+    body["id"] = id.clone();
+    body["show_name"] = json!(true);
+    ok(&app, &admin, "/api/command/save_info_board_state", body).await;
+    assert_eq!(
+        flags(&state(&app, &admin, "Voll").await),
+        json!([true, false])
+    );
+
+    // The board gets them for a custom entry and for a break.
+    ok(
+        &app,
+        &admin,
+        "/api/command/add_timeplan_entry",
+        custom_entry("Ansprache", Some(&id)),
+    )
+    .await;
+    let block = listed(&app, &admin).await[0]["id"].clone();
+    ok(
+        &app,
+        &admin,
+        "/api/command/set_block_order",
+        json!({ "timeplan_id": block, "slots": [{ "Break": { "id": null, "label": "Umbau",
+            "duration_seconds": 60, "info_board_state_id": id } }] }),
+    )
+    .await;
+    let items = predicted(&app).await;
+    let entry = items
+        .iter()
+        .find(|i| i["timeplan_entry"]["Custom"]["label"] == "Ansprache")
+        .unwrap();
+    assert_eq!(
+        flags(&entry["timeplan_entry"]["Custom"]["info_board"]),
+        json!([true, false])
+    );
+    assert_eq!(
+        flags(&items[0]["timeplan_entry"]["Acts"]["slots"][0]["Break"]["info_board"]),
+        json!([true, false])
+    );
+}
+
+fn flags(state: &Value) -> Value {
+    json!([state["show_name"], state["show_sidebar"]])
+}
+
 #[tokio::test]
 async fn invalid_states_are_refused() {
     let (app, admin) = setup().await;
@@ -403,6 +474,43 @@ async fn a_replace_takes_the_files_states_and_the_export_keeps_them() {
         .await
         .unwrap();
     assert_eq!(preview.changes, []);
+}
+
+#[tokio::test]
+async fn a_file_switches_name_and_sidebar_and_the_export_keeps_that() {
+    let (app, admin) = setup().await;
+    seed::apply(&app.db, Some(&file_with(OWN_STATES)), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        flags(&state(&app, &admin, "Wechsel").await),
+        json!([true, true])
+    );
+
+    // Only a switch changed: still a change.
+    let hidden = OWN_STATES.replace(
+        "rotation_seconds = 8",
+        "rotation_seconds = 8\nshow_name = false\nshow_sidebar = false",
+    );
+    let preview = seed::preview(&app.db, &file_with(&hidden)).await.unwrap();
+    assert!(!preview.changes.is_empty());
+    seed::apply(&app.db, Some(&file_with(&hidden)), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        flags(&state(&app, &admin, "Wechsel").await),
+        json!([false, false])
+    );
+
+    let export = app.get("/api/query/export_competition", Some(&admin)).await;
+    let file = CompetitionFile::parse(export.body.as_str().unwrap()).unwrap();
+    let preview = seed::preview(&app.db, &file).await.unwrap();
+    assert_eq!(preview.changes, []);
+    seed::apply(&app.db, Some(&file), true).await.unwrap();
+    assert_eq!(
+        flags(&state(&app, &admin, "Wechsel").await),
+        json!([false, false])
+    );
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ What the info board shows is **one row** (`award_display`): the running custom e
 - **"Weiter" sends what it saw** (`from`) and what it wants to show (`to`); if the screen no longer shows `from`, nothing happens. So two people pressing at once, or a repeated request, advance one step.
 - **A group is `done`** once its last place was shown; "Weiter" from "Siegerehrung" goes to the first group that isn't and has places.
 - **The board gets only what is shown now.** Results are announced at the ceremony (German concept 5.1): no upcoming place or name is in a board response, and places are readable only by those who enter them or run the ceremony. What the event settings turn off isn't sent either.
-- **A shown step takes over the whole main area**, whatever the state's mode, so no rotation moves it away.
+- **A shown step takes over the whole main area**, whatever the state's mode, so no rotation moves it away. The state's sidebar switch applies, and without the break image among its blocks no step shows it: an act without photos then has no picture, and with nothing else to show the group's title stands.
 - **The jury lead enters places** but controls neither screen nor music.
 
 Showing stays independent of playback. Photos of a song outside the groups can no longer be put on the board.

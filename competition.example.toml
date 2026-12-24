@@ -758,12 +758,14 @@ slots = [{ heat = "GG15+", count = 1 }]
 # "rotation" (then with rotation_seconds). blocks: "clock", "countdown" (to
 # the end of the break or entry), "next_item", "random_photos", "award" (the
 # ceremony as the music control shows it, instead of the break image) and
-# "break_image".
+# "break_image". show_name (the name of the entry or break) and show_sidebar
+# (title, logo, photo QR code and timeplan) are on unless set to false.
 # [[info_board_states]]
 # name = "Pause mit Fotos"
 # mode = "rotation"
 # rotation_seconds = 15
 # blocks = ["random_photos", "countdown", "next_item"]
+# show_sidebar = false
 
 # Timeplan in order. An entry runs a category (its duration comes from the
 # category and its acts), a final (from the final and its slots), or is a

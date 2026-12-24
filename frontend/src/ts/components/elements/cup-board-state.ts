@@ -124,6 +124,7 @@ export default class CupBoardState extends LitElement {
     mode: schemas.BoardMode;
     rotation_seconds?: number | null;
     blocks: Block[];
+    show_name: boolean;
   };
   @property() label = "";
   /** The start block of a break. */
@@ -229,6 +230,9 @@ export default class CupBoardState extends LitElement {
   }
 
   private renderTitle() {
+    if (!this.state?.show_name) {
+      return nothing;
+    }
     return html`<h1>${this.label}</h1>
       ${this.subtitle ? html`<h2>${this.subtitle}</h2>` : nothing}`;
   }

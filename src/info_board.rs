@@ -69,6 +69,9 @@ pub struct BoardState {
     pub rotation_seconds: Option<i64>,
     /// In order.
     pub blocks: Vec<BoardBlock>,
+    /// The entry's or break's name.
+    pub show_name: bool,
+    pub show_sidebar: bool,
 }
 
 /// Checks a state before it is stored.

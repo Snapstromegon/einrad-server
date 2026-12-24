@@ -1196,7 +1196,7 @@ impl Snapshot {
             .await?,
             jury_sessions: Vec::new(),
             info_board_states: rows(
-                r#"SELECT json_array(name, mode, rotation_seconds,
+                r#"SELECT json_array(name, mode, rotation_seconds, show_name, show_sidebar,
                     (SELECT json_group_array(block) FROM (SELECT block FROM info_board_state_blocks
                         WHERE state_id = info_board_states.id ORDER BY position)))
                 FROM info_board_states ORDER BY name"#,
@@ -1294,15 +1294,19 @@ async fn write_info_board_states(
         let name = state.name.trim();
         let new_id = InfoBoardStateId::new();
         let id = sqlx::query_scalar!(
-            r#"INSERT INTO info_board_states (id, name, mode, rotation_seconds)
-            VALUES (?, ?, ?, ?)
+            r#"INSERT INTO info_board_states
+                (id, name, mode, rotation_seconds, show_name, show_sidebar)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (name) DO UPDATE SET
-                mode = excluded.mode, rotation_seconds = excluded.rotation_seconds
+                mode = excluded.mode, rotation_seconds = excluded.rotation_seconds,
+                show_name = excluded.show_name, show_sidebar = excluded.show_sidebar
             RETURNING id as "id!: InfoBoardStateId""#,
             new_id,
             name,
             state.mode,
-            state.rotation_seconds
+            state.rotation_seconds,
+            state.show_name,
+            state.show_sidebar
         )
         .fetch_one(&mut *conn)
         .await
