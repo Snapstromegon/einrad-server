@@ -1,5 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { customElement, property, queryAll, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, PollController, unwrap } from "../../api";
@@ -20,6 +20,12 @@ import "./cup-folder-tree.js";
 type PhotoInfo = schemas.PhotoInfo;
 
 const FOLDERS_PREF = "photos.folders";
+
+const photoTime = new Intl.DateTimeFormat("de-DE", {
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 /**
  * The photo source's photos to link to an act: narrowed by folder, loaded
@@ -52,10 +58,6 @@ export default class CupPhotoGrid extends LitElement {
         gap: 0.375rem;
         padding: 0.375rem 0;
         background: var(--color-surface);
-      }
-
-      details {
-        flex: 1 1 100%;
       }
 
       summary {
@@ -131,7 +133,13 @@ export default class CupPhotoGrid extends LitElement {
 
   @property({ attribute: "act-id" }) actId = "";
   /** When the act ran. */
-  @property({ attribute: false }) ranges: TimeRange[] = [];
+  @property({
+    attribute: false,
+    // Pages pass a new array on every render, e.g. each tick of a clock.
+    hasChanged: (value: TimeRange[], old?: TimeRange[]) =>
+      JSON.stringify(value) !== JSON.stringify(old),
+  })
+  ranges: TimeRange[] = [];
 
   @state() private configured?: boolean;
   @state() private sourceError = "";
@@ -149,6 +157,7 @@ export default class CupPhotoGrid extends LitElement {
 
   /** What the loaded photos were listed for. */
   private listed?: string;
+  @queryAll("li button") private tiles!: NodeListOf<HTMLElement>;
   /** Loads run one after another. */
   private queue: Promise<unknown> = Promise.resolve();
   private kept?: { id: string; top: number };
@@ -162,7 +171,7 @@ export default class CupPhotoGrid extends LitElement {
   }
 
   override connectedCallback() {
-    super.connectedCallback();
+    super.connectedCallback?.();
     void this.poll.runNow();
   }
 
@@ -211,7 +220,7 @@ export default class CupPhotoGrid extends LitElement {
         this.loading = false;
       }
     });
-    this.queue = done.catch(() => {});
+    this.queue = done.catch(() => undefined);
     return done;
   }
 
@@ -267,7 +276,7 @@ export default class CupPhotoGrid extends LitElement {
     this.kept = undefined;
     if (changed.has("photos") && this.scrollTop > 0) {
       const top = this.getBoundingClientRect().top;
-      for (const tile of this.tiles()) {
+      for (const tile of this.tiles) {
         const box = tile.getBoundingClientRect();
         if (box.bottom > top) {
           this.kept = { id: tile.dataset.id!, top: box.top };
@@ -280,19 +289,16 @@ export default class CupPhotoGrid extends LitElement {
   override updated(changed: Map<PropertyKey, unknown>) {
     const kept = this.kept;
     if (kept) {
-      const tile = [...this.tiles()].find((t) => t.dataset.id === kept.id);
+      const tile = [...this.tiles].find((t) => t.dataset.id === kept.id);
       const moved = tile ? tile.getBoundingClientRect().top - kept.top : 0;
       // Setting it for nothing would stop a swipe's momentum.
       if (moved) this.scrollTop += moved;
     }
     // A page that doesn't fill the grid can't be scrolled.
-    if (changed.has("photos") && this.clientHeight) {
+    const loaded = changed.has("loading") && !this.loading;
+    if ((loaded || changed.has("photos")) && this.clientHeight) {
       this.loadIfAtEnd();
     }
-  }
-
-  private tiles() {
-    return this.renderRoot.querySelectorAll<HTMLElement>("li button");
   }
 
   override render() {
@@ -346,8 +352,7 @@ export default class CupPhotoGrid extends LitElement {
   private renderBar() {
     const chosen = this.chosen;
     const count = this.selected.size;
-    return html`<div class="bar">
-      <details>
+    return html`<details>
         <summary>
           Ordner:
           ${
@@ -364,6 +369,7 @@ export default class CupPhotoGrid extends LitElement {
           @folders-change=${this.onFolders}
         ></cup-folder-tree>
       </details>
+      <div class="bar">
       <button
         class="btn"
         aria-pressed=${this.rangeMode}
@@ -400,11 +406,7 @@ export default class CupPhotoGrid extends LitElement {
   private renderPhoto(photo: PhotoInfo) {
     const during = takenDuring(photo.modified, this.ranges);
     const linked = kuerfotoStore.has(this.actId, photo.id);
-    const time = new Date(photo.modified).toLocaleString("de-DE", {
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const time = photoTime.format(new Date(photo.modified));
     return html`<li class=${classMap({ during })}>
       <button
         aria-pressed=${this.selected.has(photo.id)}

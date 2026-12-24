@@ -121,7 +121,8 @@ reference = "Startgeld"
 
 # Optional: the photos of the info board, the newest after each act and random
 # recent ones in breaks; the music control previews the newest. The folder and
-# its direct subfolders count. One of:
+# its direct subfolders count (deeper photos can only be linked to acts).
+# One of:
 # - a folder in a Nextcloud account over WebDAV, with the user and an app
 #   password: https://cloud.example.org/remote.php/dav/files/anna/Fotos
 # - a Nextcloud share link (a password only if the share has one):

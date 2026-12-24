@@ -702,10 +702,8 @@ async fn folders_narrow_the_picker_and_the_board_ignores_deep_ones() {
         assert_ne!(follow(&app, &admin, "/api/photos/random").await.0, "deep");
     }
     // It can still be shown and read.
-    let deep = all_pages(&app, &admin, "").await[0]["url"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let newest = all_pages(&app, &admin, "").await[0].clone();
+    let deep = newest["url"].as_str().unwrap().to_owned();
     assert_eq!(
         follow_id(&app, &admin, &deep).await,
         ("deep".to_owned(), StatusCode::OK)
@@ -715,7 +713,24 @@ async fn folders_narrow_the_picker_and_the_board_ignores_deep_ones() {
         .create_user_with_roles("Fotograf", &["photographer"])
         .await;
     let photographer = app.cookie_for(photographer);
-    let (owner, _) = app.create_club_owner("Owner", "RSV").await;
+    let (owner, club) = app.create_club_owner("Owner", "RSV").await;
+    let act = app.add_single_act(&owner, club, "Max").await;
+    let linked = app
+        .post(
+            "/api/command/link_kuerfoto_from_source",
+            json!({ "act_id": act, "photo_id": newest["id"] }),
+            Some(&photographer),
+        )
+        .await;
+    // Not an image, so not kept; but it was found and read.
+    assert_eq!(linked.status, StatusCode::OK, "{:?}", linked.body);
+    assert!(
+        !linked.body["error"]
+            .to_string()
+            .contains("nicht erreichbar"),
+        "{:?}",
+        linked.body
+    );
     for uri in ["/api/query/list_photos", "/api/query/list_photo_folders"] {
         assert_eq!(
             app.get(uri, Some(&photographer)).await.status,

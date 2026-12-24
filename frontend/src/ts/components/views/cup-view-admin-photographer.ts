@@ -1,5 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
@@ -27,6 +27,7 @@ import {
 } from "../../utils";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-kuerfotos.js";
+import type CupPhotoGrid from "../elements/cup-photo-grid.js";
 import "../elements/cup-photo-grid.js";
 import "../elements/cup-photo-preview.js";
 import "../elements/cup-timeplan.js";
@@ -133,11 +134,14 @@ export default class CupViewAdminPhotographer extends LitElement {
   @state() private acts: Act[] = [];
   @state() private now = Date.now();
   @state() private search = "";
-  /** The act of the "Fotos" tab, once chosen or photos are selected; until
-   * then it follows the running one. */
+  /** The act chosen in the "Fotos" tab; else it follows the running one. */
   @state() private photoAct?: string;
+  /** The running act when photos were first selected: the next act starting
+   * must not take the selection with it. */
+  @state() private heldAct?: string;
   @state() private selected: schemas.PhotoInfo[] = [];
   @state() private error = "";
+  @query("cup-photo-grid") private photoGrid!: CupPhotoGrid;
   private actsLoadedAt = 0;
 
   timeplanPoll = new PollController(this, 2000, (signal) => this.load(signal));
@@ -212,10 +216,13 @@ export default class CupViewAdminPhotographer extends LitElement {
   }
 
   private onTab(e: Event) {
-    this.tab = (e.currentTarget as HTMLElement).dataset.tab as Tab;
+    const tab = (e.currentTarget as HTMLElement).dataset.tab as Tab;
+    if (tab === this.tab) return;
+    this.tab = tab;
     // The grid starts empty again.
     this.selected = [];
     this.photoAct = undefined;
+    this.heldAct = undefined;
   }
 
   private onSearch(e: Event) {
@@ -409,7 +416,7 @@ export default class CupViewAdminPhotographer extends LitElement {
     if (!timeplan) {
       return html`<p class="muted">Lädt…</p>`;
     }
-    const target = this.photoAct ?? defaultActId(timeplan);
+    const target = this.targetAct();
     const act = this.acts.find((a) => a.id === target);
     const choices = this.acts.filter(
       (a) =>
@@ -473,21 +480,25 @@ export default class CupViewAdminPhotographer extends LitElement {
       )}`;
   }
 
+  private targetAct() {
+    return (
+      this.photoAct ??
+      this.heldAct ??
+      (this.timeplan && defaultActId(this.timeplan))
+    );
+  }
+
   private onPhotoAct(e: Event) {
     this.photoAct = (e.target as HTMLSelectElement).value;
   }
 
   private onSelection(e: CustomEvent<schemas.PhotoInfo[]>) {
     this.selected = e.detail;
-    // The next act starting must not take the selection with it.
-    if (e.detail.length && this.timeplan) {
-      this.photoAct ??= defaultActId(this.timeplan);
-    }
+    this.heldAct = e.detail.length ? this.targetAct() : undefined;
   }
 
   private linkSelected() {
-    const target =
-      this.photoAct ?? (this.timeplan && defaultActId(this.timeplan));
+    const target = this.targetAct();
     if (!target) return;
     for (const photo of this.selected) {
       // Selected before the act was chosen, it may be linked already.
@@ -495,6 +506,6 @@ export default class CupViewAdminPhotographer extends LitElement {
         kuerfotoStore.link(target, { photo });
       }
     }
-    this.renderRoot.querySelector("cup-photo-grid")!.clearSelection();
+    this.photoGrid.clearSelection();
   }
 }

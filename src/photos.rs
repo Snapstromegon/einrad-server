@@ -579,12 +579,14 @@ impl Photos {
                     auth: auth.clone(),
                 };
                 let trust_etags = *preview != Preview::None;
-                // The first listing of a big tree takes a while: the info
-                // board's photos don't wait for the deeper folders.
+                // A big or slow tree takes a while: the info board's photos
+                // don't wait for the deeper folders.
                 let early = |tree: &Tree| {
                     let mut state = self.lock();
-                    if old.is_empty() && state.generation == generation {
-                        state.take(tree.clone());
+                    if state.generation == generation {
+                        let mut merged = old.clone();
+                        merged.extend(tree.clone());
+                        state.take(merged);
                     }
                 };
                 dav.list(&old, trust_etags, early).await

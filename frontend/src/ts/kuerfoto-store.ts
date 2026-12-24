@@ -2,7 +2,7 @@
 // lives beside the pages, so a link keeps running (and shows its progress)
 // when the live act moves on or the tab changes.
 import type { ReactiveControllerHost } from "lit";
-import { errorMessage, unwrap } from "./api";
+import { ApiError, errorMessage, unwrap } from "./api";
 import { client, type schemas } from "./apiClient";
 import { thumbnailUrl } from "./kuerfotos";
 
@@ -57,11 +57,16 @@ class KuerfotoStore extends EventTarget {
     return this.jobs.filter((job) => job.actId === actId);
   }
 
-  /** The acts with photos still being linked, or that couldn't be. */
+  /** The acts with photos still being linked from here, or that couldn't be. */
   openActs() {
+    const linkedHere = new Set(
+      [...this.linked].map((key) => key.split("|")[0]),
+    );
     return new Set([
       ...this.jobs.map((job) => job.actId),
-      ...this.list.filter((k) => k.status !== "available").map((k) => k.act_id),
+      ...this.list
+        .filter((k) => k.status !== "available" && linkedHere.has(k.act_id))
+        .map((k) => k.act_id),
     ]);
   }
 
@@ -148,7 +153,17 @@ class KuerfotoStore extends EventTarget {
       this.jobs = this.jobs.filter((other) => other !== job);
       this.upsert(kuerfoto);
     } catch (error) {
-      job.error = errorMessage(error);
+      // Linked before this page was loaded: nothing to do.
+      if (
+        "photo" in source &&
+        error instanceof ApiError &&
+        error.status === 409
+      ) {
+        this.linked.add(`${act_id}|${source.photo.id}`);
+        this.jobs = this.jobs.filter((other) => other !== job);
+      } else {
+        job.error = errorMessage(error);
+      }
     }
     this.running--;
     this.version++;
