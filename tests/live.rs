@@ -11,6 +11,7 @@ use einrad_server::{
     ids::UserId,
     jwt::JWTClaims,
     live::{CAPACITY, Event, Topic},
+    player::PING_EVERY,
 };
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::TryRecvError;
@@ -357,4 +358,40 @@ fn every_command_publishes_what_the_table_says() {
         }
     }
     assert!(unlisted.is_empty(), "not in the table: {unlisted:?}");
+}
+
+async fn break_table(app: &TestApp, table: &str) {
+    let rename = format!("ALTER TABLE {table} RENAME TO {table}_gone");
+    sqlx::query(sqlx::AssertSqlSafe(rename))
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_access_lookup_sends_a_resync_instead_of_the_change() {
+    let app = app().await;
+    let max = app.create_user("Max", false).await;
+    let mut anonymous = subscribe(&app, None, &[Topic::Timeplan]).await;
+    let mut own = subscribe(&app, Some(&app.cookie_for(max)), &[Topic::User(max)]).await;
+    break_table(&app, "competition").await;
+    break_table(&app, "user_roles").await;
+
+    app.live.publish(Topic::Timeplan);
+    app.live.publish(Topic::User(max));
+
+    assert_eq!(anonymous.next().await, json!({ "type": "resync" }));
+    assert_eq!(own.next().await, json!({ "type": "resync" }));
+}
+
+#[tokio::test]
+async fn an_idle_socket_gets_heartbeats() {
+    let app = app().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+
+    tokio::time::pause();
+    tokio::time::advance(PING_EVERY).await;
+    tokio::time::resume();
+
+    assert_eq!(ws.next().await, json!({ "type": "heartbeat" }));
 }

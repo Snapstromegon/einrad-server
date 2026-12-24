@@ -3,7 +3,11 @@
 //! The client sends [`LiveSubscribe`]s with the topics it wants and gets
 //! [`LiveMessage`]s. Anyone may connect. Whether a viewer may see a topic
 //! is looked up again for **every** event, so a changed role, a deleted user,
-//! an expired login or an unpublished start list apply to the next one.
+//! an expired login or an unpublished start list apply to the next one. If the
+//! lookup itself fails, the viewer gets a `resync` instead of the change.
+//!
+//! Browsers can't see pings, so each one comes with a `heartbeat` message: a
+//! client that misses them knows its connection is dead.
 //!
 //! The login is the `jwt` cookie of the upgrade request: after logging in or
 //! out the client has to reconnect.
@@ -33,7 +37,10 @@ use super::{Event, LiveBus, Topic};
 use crate::{
     http_server::{
         HttpServerOptions,
-        extractor::{auth::Auth, startlist::startlist_visible},
+        extractor::{
+            auth::{self, Auth},
+            startlist::startlist_visible,
+        },
     },
     jwt::JWTConfig,
     player::{IDLE_TIMEOUT, Timing, ws::Heartbeat},
@@ -66,6 +73,8 @@ pub enum LiveMessage {
     },
     /// Events may be missing: refetch everything.
     Resync,
+    /// Sent at every ping; a client that stops getting them reconnects.
+    Heartbeat,
     /// A message was refused; the subscription is as before.
     Error { message: String },
 }
@@ -78,18 +87,20 @@ struct Viewer {
 }
 
 impl Viewer {
-    /// The one audience rule of each topic.
-    async fn may_see(&self, topic: Topic) -> bool {
+    /// The one audience rule of each topic; `None` if it couldn't be looked up.
+    async fn may_see(&self, topic: Topic) -> Option<bool> {
         match topic {
             Topic::Timeplan | Topic::Startlist => {
                 startlist_visible(&self.cookies, &self.jwt, &self.db)
                     .await
                     .inspect_err(|e| error!("Couldn't check access to {topic}: {e}"))
-                    .unwrap_or(false)
+                    .ok()
             }
-            Topic::User(user_id) => Auth::lookup(&self.cookies, &self.jwt, &self.db)
-                .await
-                .is_ok_and(|auth| auth.is_some_and(|auth| auth.user_id == user_id)),
+            Topic::User(user_id) => match Auth::lookup(&self.cookies, &self.jwt, &self.db).await {
+                Ok(auth) => Some(auth.is_some_and(|auth| auth.user_id == user_id)),
+                Err(auth::Error::Database) => None,
+                Err(_) => Some(false),
+            },
         }
     }
 }
@@ -170,17 +181,22 @@ async fn run(mut socket: WebSocket, live: LiveBus, viewer: Viewer) {
         let reply = tokio::select! {
             event = events.recv() => match event {
                 Ok(Event::Changed(topic)) => {
-                    if !topics.contains(&topic) || !viewer.may_see(topic).await {
+                    if !topics.contains(&topic) {
                         continue;
                     }
-                    LiveMessage::Changed { topic }
+                    match viewer.may_see(topic).await {
+                        Some(true) => LiveMessage::Changed { topic },
+                        Some(false) => continue,
+                        // Nothing gets lost and nothing leaks.
+                        None => LiveMessage::Resync,
+                    }
                 }
                 Ok(Event::Resync) | Err(RecvError::Lagged(_)) => LiveMessage::Resync,
                 Err(RecvError::Closed) => return,
             },
             beat = heartbeat.next() => {
                 match timeout(IDLE_TIMEOUT, heartbeat.handle(beat, &mut socket)).await {
-                    Ok(true) => continue,
+                    Ok(true) => LiveMessage::Heartbeat,
                     _ => return,
                 }
             }
