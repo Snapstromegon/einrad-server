@@ -96,6 +96,13 @@ pub struct CliArgs {
     /// Sets this deployment's events apart on a shared NATS server.
     #[clap(long, env = "NATS_SUBJECT_PREFIX")]
     pub nats_subject_prefix: Option<String>,
+    /// Makes this server the rack in the hall (ADR 0044): the base URL of the
+    /// server it pushes its public plan to.
+    #[clap(long, env = "RACK_PUSH_URL")]
+    pub rack_push_url: Option<Url>,
+    /// The secret the rack pushes with; the receiving server needs the same.
+    #[clap(long, env = "RACK_TOKEN")]
+    pub rack_token: Option<String>,
 }
 
 impl std::fmt::Debug for CliArgs {
@@ -122,6 +129,8 @@ impl std::fmt::Debug for CliArgs {
             .field("nats_user", &self.nats_user)
             .field("nats_password", &Redacted(&self.nats_password))
             .field("nats_subject_prefix", &self.nats_subject_prefix)
+            .field("rack_push_url", &Redacted(&self.rack_push_url))
+            .field("rack_token", &Redacted(&self.rack_token))
             .finish()
     }
 }
@@ -135,6 +144,7 @@ pub struct ConfigFile {
     pub auth: AuthConfig,
     pub admin: Option<AdminConfig>,
     pub nats: NatsConfig,
+    pub rack: RackConfig,
 }
 
 /// The sections of the competition file, which older system configs
@@ -162,7 +172,7 @@ impl ConfigFile {
                 "{} belong in the competition file now, not in the system config. \
                  Move them into a file of their own (e.g. competition.toml, see \
                  competition.example.toml) and pass it with --competition or COMPETITION; \
-                 [server], [database], [smtp], [auth], [nats] and [admin] stay \
+                 [server], [database], [smtp], [auth], [nats], [rack] and [admin] stay \
                  in the system config.",
                 moved.join(", ")
             ));
@@ -542,6 +552,26 @@ impl std::fmt::Debug for NatsConfig {
             .field("user", &self.user)
             .field("password", &Redacted(&self.password))
             .field("subject_prefix", &self.subject_prefix)
+            .finish()
+    }
+}
+
+/// `[rack]`: the push from the rack in the hall; see [`crate::rack`].
+#[derive(Default, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RackConfig {
+    /// Set on the rack only.
+    pub push_url: Option<Url>,
+    /// Set on the rack and on the server it pushes to.
+    pub token: Option<String>,
+}
+
+// The URL is hidden too: someone may put credentials into it.
+impl std::fmt::Debug for RackConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RackConfig")
+            .field("push_url", &Redacted(&self.push_url))
+            .field("token", &Redacted(&self.token))
             .finish()
     }
 }
@@ -1274,6 +1304,7 @@ pub struct Settings {
     pub local_player: Option<String>,
     /// Not checked here: a broker must never keep the server from starting.
     pub nats: NatsConfig,
+    pub rack: RackConfig,
     /// The competition file, if one is given or `./competition.toml` exists.
     pub competition_file: Option<PathBuf>,
     /// Whether the competition file replaces the database's competition.
@@ -1299,6 +1330,7 @@ impl std::fmt::Debug for Settings {
             .field("metrics_token", &Redacted(&self.metrics_token))
             .field("local_player", &self.local_player)
             .field("nats", &self.nats)
+            .field("rack", &self.rack)
             .field("competition_file", &self.competition_file)
             .field("replace_competition", &self.replace_competition)
             .field("warnings", &self.warnings)
@@ -1495,6 +1527,10 @@ impl Settings {
                 subject_prefix: non_blank(cli.nats_subject_prefix)
                     .or(non_blank(file.nats.subject_prefix)),
             },
+            rack: RackConfig {
+                push_url: cli.rack_push_url.or(file.rack.push_url),
+                token: non_blank(cli.rack_token).or(non_blank(file.rack.token)),
+            },
             competition_file,
             replace_competition: cli.replace_competition,
             warnings,
@@ -1533,6 +1569,19 @@ mod tests {
         let settings = resolve(cli, &file).unwrap();
         assert_eq!(settings.http_address, "0.0.0.0:2");
         assert_eq!(settings.database_url, "sqlite://file.sqlite");
+    }
+
+    #[test]
+    fn the_rack_token_stays_out_of_debug_output() {
+        let file = ConfigFile::parse(&format!(
+            "{SMTP}\n[rack]\npush_url = \"https://geheim@example.org\"\ntoken = \"geheim\""
+        ))
+        .unwrap();
+        let cli = CliArgs {
+            rack_token: Some("geheim".into()),
+            ..CliArgs::default()
+        };
+        assert!(!format!("{cli:?}{:?}", file.rack).contains("geheim"));
     }
 
     #[test]

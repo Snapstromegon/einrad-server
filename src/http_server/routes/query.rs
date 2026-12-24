@@ -12,6 +12,8 @@ mod get_federation_representatives;
 mod get_kuerfoto_image;
 mod get_photos;
 mod get_playback;
+mod get_rack_settings;
+mod get_rack_status;
 mod get_rider_delete_impact;
 mod get_shown_kuerfotos;
 pub(crate) mod get_song;
@@ -30,7 +32,7 @@ mod list_act_videos;
 mod list_acts;
 mod list_booking_log;
 mod list_bookings;
-mod list_categories;
+pub(crate) mod list_categories;
 mod list_check_ins;
 mod list_club_acts;
 mod list_club_groups;
@@ -59,7 +61,7 @@ mod list_users;
 mod list_video_applications;
 mod list_work_queues;
 pub(crate) mod predict_timeplan;
-mod startlist;
+pub(crate) mod startlist;
 mod whoami;
 
 pub fn get_query_router() -> OpenApiRouter {
@@ -95,6 +97,8 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(export_competition::export_competition))
         .routes(routes!(get_photos::get_photos))
         .routes(routes!(get_playback::get_playback))
+        .routes(routes!(get_rack_settings::get_rack_settings))
+        .routes(routes!(get_rack_status::get_rack_status))
         .routes(routes!(get_video_playback::get_video_playback))
         .routes(routes!(get_rider_delete_impact::get_rider_delete_impact))
         .routes(routes!(list_club_riders::list_club_riders))

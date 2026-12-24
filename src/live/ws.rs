@@ -36,7 +36,7 @@ use utoipa::ToSchema;
 use super::{Event, LiveBus, Topic};
 use crate::{
     http_server::{
-        HttpServerOptions,
+        HttpError, HttpServerOptions,
         extractor::{
             auth::{self, Auth},
             startlist::startlist_visible,
@@ -44,6 +44,7 @@ use crate::{
     },
     jwt::JWTConfig,
     player::{IDLE_TIMEOUT, Playback, Timing, ws::Heartbeat},
+    rack,
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
 };
@@ -109,7 +110,15 @@ impl Viewer {
     async fn may_see(&self, topic: Topic) -> Option<bool> {
         match topic {
             Topic::Timeplan | Topic::Startlist => {
-                startlist_visible(&self.cookies, &self.jwt, &self.db)
+                let visible = async {
+                    let pool = self.db.get().await.clone();
+                    // A published plan of the rack is public here (ADR 0044).
+                    Ok::<_, HttpError>(
+                        rack::publishes_plan(&pool).await?
+                            || startlist_visible(&self.cookies, &self.jwt, &self.db).await?,
+                    )
+                };
+                visible
                     .await
                     .inspect_err(|e| error!("Couldn't check access to {topic}: {e}"))
                     .ok()

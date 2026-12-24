@@ -67,6 +67,7 @@ mod poll_display;
 mod preview_club_mail;
 mod preview_competition_import;
 mod refresh_images;
+mod push_public_plan;
 mod register;
 mod reload_db;
 mod remove_break_image;
@@ -126,6 +127,7 @@ mod set_jury_sessions;
 mod set_official_video_form_url;
 mod set_original_song;
 mod set_photo_hidden;
+mod set_rack_in_charge;
 mod set_single;
 mod set_song_checked;
 mod set_start_numbers_sealed;
@@ -215,6 +217,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(edit_booking::edit_booking))
         .routes(routes!(delete_booking::delete_booking))
         .routes(routes!(set_photo_hidden::set_photo_hidden))
+        .routes(routes!(set_rack_in_charge::set_rack_in_charge))
         .routes(routes!(set_song_checked::set_song_checked))
         .routes(routes!(set_original_song::set_original_song))
         .routes(routes!(renormalize_song::renormalize_song))
@@ -315,6 +318,11 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(send_club_mail::send_club_mail))
         .routes(routes!(preview_club_mail::preview_club_mail))
         .layer(DefaultBodyLimit::max(save_act_song::MAX_REQUEST_SIZE))
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(push_public_plan::push_public_plan))
+                .layer(DefaultBodyLimit::max(push_public_plan::MAX_PLAN_SIZE)),
+        )
         // Image uploads have no limit (ADR 0010): they're scaled down.
         .merge(
             OpenApiRouter::new()

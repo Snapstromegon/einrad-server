@@ -1,15 +1,16 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use crate::act_format::ActFormat;
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
-use axum::{Extension, Json, extract::Query};
+use axum::{Extension, Json, extract::Query, http::StatusCode};
 use tracing::instrument;
 
 use crate::{
     http_server::{
-        ClientError, HttpError,
+        ClientError, HttpError, HttpServerOptions,
         extractor::{auth::Granted, startlist::StartlistAccess},
     },
+    rack,
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
     timeplan::{self, Audience, EntryKind, HallVideo, Slot, Start},
@@ -92,7 +93,7 @@ impl BlockClock {
     }
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct TimeplanAct {
     pub status: TimeplanItemStatus,
     pub id: ActId,
@@ -134,7 +135,7 @@ pub struct TimeplanAct {
 
 /// A break inside a start block, e.g. an extra warm-up. It runs until
 /// "Weiter" ends it; `duration_seconds` is only its plan.
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct TimeplanBreak {
     pub status: TimeplanItemStatus,
     pub id: i64,
@@ -157,7 +158,7 @@ pub struct TimeplanBreak {
 /// A reserved slot of a final, e.g. "3. Finalist (E EM 1)": it runs and is
 /// judged like an act. Planned before the finalists are known; once the
 /// final's placement is published, `act` is the act placed in it.
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct TimeplanFinalist {
     pub status: TimeplanItemStatus,
     pub id: FinalSlotId,
@@ -199,7 +200,7 @@ pub struct TimeplanFinalist {
 }
 
 /// The act placed in a final's slot. Its song plays in the slot.
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct TimeplanFinalistAct {
     pub id: ActId,
     pub name: String,
@@ -214,14 +215,14 @@ pub struct TimeplanFinalistAct {
     pub hall_video: HallVideo,
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub enum TimeplanSlot {
     Act(TimeplanAct),
     Break(TimeplanBreak),
     Finalist(TimeplanFinalist),
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub enum TimeplanEntry {
     /// A start block: acts (of any category) and breaks, or a final's
     /// reserved slots.
@@ -300,7 +301,7 @@ impl TimeplanEntry {
     }
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema, Eq, PartialEq)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema, Eq, PartialEq)]
 pub enum TimeplanItemStatus {
     Planned,
     Started,
@@ -323,7 +324,7 @@ impl TimeplanItemStatus {
     }
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct TimeplanItem {
     /// The timeplan entry's id.
     pub id: i64,
@@ -344,7 +345,7 @@ pub struct TimeplanItem {
     pub timeplan_entry: TimeplanEntry,
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct Timeplan {
     pub offset: i64,
     pub items: Vec<TimeplanItem>,
@@ -359,7 +360,9 @@ pub struct PredictTimeplanQuery {
 }
 
 /// Predicts when each timeplan entry, act and break starts and ends. Before
-/// an admin published the timeplan only the organizer team gets it.
+/// an admin published the timeplan only the organizer team gets it. While the
+/// rack in the hall is in charge, the public timeplan is the one it pushed
+/// (ADR 0044).
 #[utoipa::path(
     get,
     tags=["query", "timeplan"],
@@ -372,10 +375,11 @@ pub struct PredictTimeplanQuery {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn predict_timeplan(
-    _: StartlistAccess,
+    access: Option<StartlistAccess>,
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     internal: Option<Granted<permit::ViewInternalEntries>>,
     Query(query): Query<PredictTimeplanQuery>,
 ) -> Result<Json<Timeplan>, HttpError> {
@@ -385,6 +389,14 @@ pub async fn predict_timeplan(
     } else {
         Audience::Public
     };
+    let forbidden = HttpError::StatusCode(StatusCode::FORBIDDEN);
+    // The rack's times, never ones predicted from this server's older data.
+    if audience == Audience::Public
+        && let Some(shown) = rack::shown(&db, &options.rack).await?
+    {
+        return Ok(Json(shown.plan.ok_or(forbidden)?.timeplan));
+    }
+    access.ok_or(forbidden)?;
     Ok(Json(predict(&db, audience).await?))
 }
 

@@ -253,7 +253,7 @@ pub struct CategoryInfo {
 }
 
 /// Whether an act's video can play in the hall.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HallVideo {
     /// The server has a downloaded copy.

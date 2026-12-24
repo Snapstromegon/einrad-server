@@ -38,7 +38,8 @@ use axum::{
 };
 use einrad_server::ids::{ActId, CategoryId, ClubId, FinalId, HeatId, RiderId, UserId};
 use einrad_server::{
-    config::CompetitionFile,
+    config::{CompetitionFile, RackConfig},
+    rack::Rack,
     http_server::{HttpServerOptions, routes::get_api_router},
     jwt::JWTConfig,
     live::LiveBus,
@@ -75,6 +76,8 @@ pub struct TestApp {
     pub photos: Arc<Photos>,
     pub live: LiveBus,
     pub video_downloads: Arc<VideoDownloads>,
+    pub rack: Arc<Rack>,
+    reloadable: ReloadableSqlite,
 }
 
 /// Directory removed again when dropped.
@@ -234,10 +237,52 @@ impl TestApp {
             .unwrap_or_else(|e| panic!("no final {name}: {e}"))
     }
 
+    /// A server on an existing database, not seeded again, with `rack` as
+    /// its `[rack]` config and `db_url` as the file `reload_db` reopens.
+    pub async fn with_rack(db: SqlitePool, db_url: &str, rack: RackConfig) -> Self {
+        let downloads = VideoDownloads::new(DownloadSettings::default());
+        Self::build_with(
+            db,
+            None,
+            None,
+            None,
+            Some(RELOAD_DB_TOKEN),
+            db_url,
+            downloads,
+            rack,
+        )
+        .await
+    }
+
+    /// The server's router, to serve it on a socket of the test's own.
+    pub fn router(&self) -> Router {
+        self.router.clone()
+    }
+
+    /// Pushes the public plan once, as the rack's loop would.
+    pub async fn push_plan(&self) -> bool {
+        self.rack.push(&self.reloadable).await
+    }
+
+    /// Starts the rack's push loop.
+    pub fn start_pushing(&self) {
+        self.rack.start(self.reloadable.clone(), &self.live);
+    }
+
     /// Another server on the same database, with a live bus of its own.
     pub async fn second_instance(&self) -> Self {
         let downloads = VideoDownloads::new(DownloadSettings::default());
-        Self::build_with(self.db.clone(), None, None, None, None, "", downloads).await
+        Self::build_with(
+            self.db.clone(),
+            None,
+            None,
+            None,
+            None,
+            "",
+            downloads,
+            RackConfig::default(),
+        )
+        .await
     }
 
     /// App without a mail server; sending a mail makes the request fail.
@@ -315,6 +360,7 @@ impl TestApp {
             None,
             "",
             VideoDownloads::new(DownloadSettings::default()),
+            RackConfig::default(),
         )
         .await
     }
@@ -333,6 +379,7 @@ impl TestApp {
             Some(RELOAD_DB_TOKEN),
             &url,
             VideoDownloads::new(DownloadSettings::default()),
+            RackConfig::default(),
         )
         .await
     }
@@ -351,6 +398,7 @@ impl TestApp {
             Some(RELOAD_DB_TOKEN),
             "",
             VideoDownloads::new(DownloadSettings::default()),
+            RackConfig::default(),
         )
         .await
     }
@@ -365,6 +413,7 @@ impl TestApp {
         reload_db_token: Option<&str>,
         db_url: &str,
         video_downloads: Arc<VideoDownloads>,
+        rack: RackConfig,
     ) -> Self {
         let mut validation = Validation::new(Algorithm::HS512);
         validation.validate_aud = false;
@@ -376,6 +425,7 @@ impl TestApp {
             true,
         ));
         let data_dir = TempDir::new();
+        let rack = Arc::new(Rack::new(rack));
         let options = HttpServerOptions {
             bind_address: "127.0.0.1:0".into(),
             base_url: BASE_URL.into(),
@@ -384,6 +434,7 @@ impl TestApp {
             metrics_token: Some(METRICS_TOKEN.into()),
             competition_file_id: competition_file_id.map(Into::into),
             video_downloads: video_downloads.clone(),
+            rack: rack.clone(),
         };
         // What a start does with SMTP from the CLI, environment or file.
         system_settings::apply_configured_smtp(&db, smtp.as_ref())
@@ -411,6 +462,8 @@ impl TestApp {
             photos,
             live,
             video_downloads,
+            rack,
+            reloadable,
         }
     }
 
@@ -427,6 +480,7 @@ impl TestApp {
             Some(RELOAD_DB_TOKEN),
             "",
             VideoDownloads::new(settings),
+            RackConfig::default(),
         )
         .await
     }
