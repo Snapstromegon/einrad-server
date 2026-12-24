@@ -6,7 +6,11 @@ import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
-import { skippedWithoutPlannedFinal, splitHeats } from "../../heats";
+import {
+  skippedWithoutPlannedFinal,
+  splitHeats,
+  splitHeatsText,
+} from "../../heats";
 import {
   SYSTEM_STATUS_CHANGED,
   type SystemStatus,
@@ -753,17 +757,8 @@ export default class CupViewAdminTimeplan extends LitElement {
       }
       ${
         split.length
-          ? html`<span
-              class="kpi warn"
-              title=${`Die Kategorien einer Vorlaufklasse sollten am selben Tag laufen, damit ihre Küren zusammen gewertet werden:\n${split
-                .map(
-                  (heat) =>
-                    `${heat.name}: ${heat.days.map((day) => formatDay(day)).join(", ")}`,
-                )
-                .join("\n")}`}
-              ><b>${split.length}</b>
-              ${split.length === 1 ? "Vorlaufklasse" : "Vorlaufklassen"} an mehreren
-              Tagen</span
+          ? html`<span class="kpi warn" title=${splitHeatsText(split).title}
+              ><b>${split.length}</b> ${splitHeatsText(split).label}</span
             >`
           : nothing
       }

@@ -1,4 +1,4 @@
-import { dayKey } from "./utils";
+import { dayKey, formatDay } from "./utils";
 
 /** A heat as far as the timeplan cares: its name and categories. */
 export interface HeatCategories {
@@ -58,6 +58,17 @@ export const splitHeats = (
     days,
   );
 };
+
+/** The words of the warning about split heats, behind their count. */
+export const splitHeatsText = (split: HeatOnSeveralDays[]) => ({
+  label: `${split.length === 1 ? "Vorlaufklasse" : "Vorlaufklassen"} an mehreren Tagen`,
+  title: `Die Kategorien einer Vorlaufklasse sollten am selben Tag laufen, damit ihre Küren zusammen gewertet werden:\n${split
+    .map(
+      (heat) =>
+        `${heat.name}: ${heat.days.map((day) => formatDay(day)).join(", ")}`,
+    )
+    .join("\n")}`,
+});
 
 /** A heat as far as skipping its Vorlauf cares. */
 export interface HeatSkip {

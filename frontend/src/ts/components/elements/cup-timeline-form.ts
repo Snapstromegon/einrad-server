@@ -99,10 +99,32 @@ export default class CupTimelineForm extends LitElement {
   /** What the new entry is; only its inputs show. */
   @state() private what = CUSTOM;
 
+  /** What had the focus when saving began: disabling it took the focus. */
+  private focused?: HTMLElement;
+
   /** A fresh form starts over, like its inputs. */
   override willUpdate(changed: PropertyValues<this>) {
     if (changed.has("behind") || (changed.has("clip") && !this.clip)) {
       this.what = CUSTOM;
+    }
+    if (changed.has("busy") && this.busy) {
+      this.focused = this.shadowRoot?.activeElement as HTMLElement | undefined;
+    }
+  }
+
+  /** Keyboard users carry on where they were, unless they have moved on. */
+  override updated(changed: PropertyValues<this>) {
+    const focused = this.focused;
+    if (!changed.has("busy") || this.busy || !focused) {
+      return;
+    }
+    this.focused = undefined;
+    if (document.activeElement === document.body) {
+      focused.focus();
+      // Gone or disabled now: stay in the panel.
+      if (document.activeElement === document.body) {
+        this.focus();
+      }
     }
   }
 

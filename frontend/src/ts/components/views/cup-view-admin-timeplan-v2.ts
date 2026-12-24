@@ -22,7 +22,7 @@ import {
   levelOf,
   levelZoom,
 } from "../../timeline";
-import { splitHeats } from "../../heats";
+import { splitHeats, splitHeatsText } from "../../heats";
 import {
   entryOf,
   type Intent,
@@ -469,14 +469,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     if (!split.length) {
       return nothing;
     }
-    const days = split
-      .map((h) => `${h.name}: ${h.days.map((d) => formatDay(d)).join(", ")}`)
-      .join("\n");
-    return html`<span
-      class="chip warn"
-      title="Die Kategorien einer Vorlaufklasse sollten am selben Tag laufen, damit ihre Küren zusammen gewertet werden:\n${days}"
-      >${split.length} ${split.length === 1 ? "Vorlaufklasse" : "Vorlaufklassen"} an
-      mehreren Tagen</span
+    const { label, title } = splitHeatsText(split);
+    return html`<span class="chip warn" title=${title}
+      >${split.length} ${label}</span
     >`;
   }
 
