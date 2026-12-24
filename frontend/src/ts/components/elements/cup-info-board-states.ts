@@ -97,9 +97,11 @@ export default class CupInfoBoardStates extends LitElement {
       .seconds {
         width: 5em;
       }
-      .preview {
+      .preview-column {
         flex: 1 1 18rem;
         max-width: 40rem;
+      }
+      .preview {
         aspect-ratio: 16 / 9;
         container-type: size;
         border: 1px solid var(--color-border);
@@ -143,6 +145,8 @@ export default class CupInfoBoardStates extends LitElement {
   @state() private draft: Draft | null = null;
   @state() private error = "";
   @state() private busy = false;
+  /** Whether the preview's Siegerehrung shows a photo or has none yet. */
+  @state() private previewPhoto = false;
   /** Fixed while editing, so the preview's countdown runs. */
   private previewEnd = new Date();
 
@@ -259,6 +263,10 @@ export default class CupInfoBoardStates extends LitElement {
 
   private onShowName(e: Event) {
     this.change({ showName: (e.target as HTMLInputElement).checked });
+  }
+
+  private onPreviewPhoto(e: Event) {
+    this.previewPhoto = (e.target as HTMLInputElement).checked;
   }
 
   private onShowSidebar(e: Event) {
@@ -438,27 +446,41 @@ export default class CupInfoBoardStates extends LitElement {
           </button>
         </div>
       </form>
-      <div class="preview" aria-label="Vorschau des Info-Boards">
+      <div class="preview-column">
         ${
-          draft.showSidebar
-            ? html`<div class="sidebar">
-                <span>Titel</span><span>Logo, Fotos</span><span>Zeitplan</span>
-              </div>`
+          draft.chosen.includes("award")
+            ? html`<label>
+                <input
+                  type="checkbox"
+                  .checked=${this.previewPhoto}
+                  @change=${this.onPreviewPhoto}
+                />
+                Vorschau mit Beispiel-Foto
+              </label>`
             : nothing
         }
-        <div class="main">
-          <cup-board-state
-            .state=${{
-              mode: draft.mode,
-              rotation_seconds: draft.seconds,
-              blocks: draftBlocks(draft),
-              show_name: draft.showName,
-            }}
-            label="Mittagspause"
-            .countdownEnd=${this.previewEnd}
-            .nextItem=${"Einzel U15"}
-            .kuerfotos=${SAMPLE_PHOTOS}
-          ></cup-board-state>
+        <div class="preview" aria-label="Vorschau des Info-Boards">
+          ${
+            draft.showSidebar
+              ? html`<div class="sidebar">
+                  <span>Titel</span><span>Logo, Fotos</span><span>Zeitplan</span>
+                </div>`
+              : nothing
+          }
+          <div class="main">
+            <cup-board-state
+              .state=${{
+                mode: draft.mode,
+                rotation_seconds: draft.seconds,
+                blocks: draftBlocks(draft),
+                show_name: draft.showName,
+              }}
+              label="Mittagspause"
+              .countdownEnd=${this.previewEnd}
+              .nextItem=${"Einzel U15"}
+              .kuerfotos=${this.previewPhoto ? SAMPLE_PHOTOS : []}
+            ></cup-board-state>
+          </div>
         </div>
       </div>
     </div>`;
