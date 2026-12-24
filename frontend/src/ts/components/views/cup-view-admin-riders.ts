@@ -183,6 +183,10 @@ export default class CupViewAdminRiders extends LitElement {
       }
       return this.loaded;
     }
+    // Without the permission the times stay as `list_riders` delivered them.
+    if (!can(this.user, "check_in")) {
+      return true;
+    }
     try {
       this.checkIns = checkInMap(await unwrap(client.listCheckIns({ signal })));
       this.pollError = null;
