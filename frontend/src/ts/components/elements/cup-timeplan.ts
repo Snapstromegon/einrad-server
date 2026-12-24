@@ -2,7 +2,8 @@ import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
-import { PollController, unwrap } from "../../api";
+import { unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client } from "../../apiClient";
 import type { schemas } from "../../apiClient";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -419,8 +420,11 @@ export default class CupTimeplan extends LitElement {
   private actsById = new Map<string, Act>();
 
   // Keeps the element's own acts reasonably fresh on display screens.
-  actsPoll = new PollController(this, 60_000, (signal) =>
-    this.fetchActs(signal),
+  actsPoll = new LivePoll(
+    this,
+    () => (this.acts === undefined ? ["startlist"] : []),
+    (signal) => this.fetchActs(signal),
+    60_000,
   );
 
   override firstUpdated() {

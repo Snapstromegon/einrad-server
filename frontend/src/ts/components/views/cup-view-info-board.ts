@@ -3,6 +3,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { pairingUrl } from "../../displays";
 import { client, type schemas } from "../../apiClient";
 import { displayColors, lightColors } from "../../styles/theme";
@@ -443,11 +444,29 @@ export default class CupViewInfoBoard extends LitElement {
   /** The video the hall shows, if one plays. */
   @state() videoPlayback: HallPlayback | null = null;
 
-  poll = new PollController(this, 1000, (signal) => this.refresh(signal));
   /** On its own, so the video goes on even if the timeplan doesn't load. */
   videoPoll = new PollController(this, 1000, (signal) =>
     this.refreshVideo(signal),
   );
+  poll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    (signal, changed) => {
+      if (changed.has("startlist")) {
+        this.actsLoadedFor = undefined;
+      }
+      return this.refresh(signal);
+    },
+    1000,
+    // Predicted times move with the clock, without an event.
+    { slowMs: 10_000 },
+  );
+  // The status also changes with the clock alone, e.g. when judging ends.
+  clock = new PollController(this, 1000, () => {
+    if (this.predictedTimeplan) {
+      this.status = timeplanStatus(this.predictedTimeplan);
+    }
+  });
   /** A paired display polls the server too, so it is seen and can be unpaired. */
   displayPoll = new PollController(this, 2000, (signal) =>
     this.refreshDisplay(signal),
@@ -479,7 +498,12 @@ export default class CupViewInfoBoard extends LitElement {
       client.pollDisplay({ signal }),
     );
     if (status.state === "paired") {
+      const newlyPaired = this.access === "pairing";
       this.access = "granted";
+      // The slow poll would leave the board empty for a while.
+      if (newlyPaired) {
+        this.poll.request();
+      }
       return;
     }
     if (this.access !== "pairing") {

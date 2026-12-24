@@ -2,7 +2,8 @@ import { consume } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, PollController, unwrap } from "../../api";
+import { errorMessage, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
 import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
 import { type User, userContext } from "../../contexts/user";
@@ -399,8 +400,13 @@ export default class CupViewAdminActsOverview extends LitElement {
 
   // Registers itself with the host; keeps acts and check-ins current. A poll
   // that hangs is aborted, so its failure shows up as "Abgleich gestört".
-  readonly poll = new PollController(this, 10_000, (signal) =>
-    this.refresh(signal),
+  // Check-ins, songs and videos send no events, so the interval stays.
+  readonly poll = new LivePoll(
+    this,
+    () => ["startlist", "timeplan"],
+    (signal) => this.refresh(signal),
+    10_000,
+    { slowMs: 10_000 },
   );
 
   constructor() {

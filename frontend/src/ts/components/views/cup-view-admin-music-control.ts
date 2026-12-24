@@ -5,6 +5,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
+import { LivePoll } from "../../live-socket";
 import { client } from "../../apiClient";
 import type { schemas } from "../../apiClient";
 import { type User, userContext } from "../../contexts/user";
@@ -650,7 +651,14 @@ export default class CupViewAdminMusicControl extends LitElement {
   /** The load whose timeplan is shown. */
   private timeplanSeq = 0;
 
-  poll = new PollController(this, 3000, (signal) => this.load(signal));
+  // Check-ins and songs send no events, so the interval stays.
+  poll = new LivePoll(
+    this,
+    () => ["timeplan"],
+    (signal) => this.load(signal),
+    3000,
+    { slowMs: 3000 },
+  );
   // Ticks the phase timer.
   clock = new PollController(this, 1000, () => {
     this.now = Date.now();
