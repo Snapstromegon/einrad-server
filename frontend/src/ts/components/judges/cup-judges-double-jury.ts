@@ -1,4 +1,4 @@
-import { html, css, LitElement, nothing } from "lit";
+import { html, css, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { schemas } from "../../apiClient";
 import {
@@ -25,6 +25,7 @@ import {
 import { formatWeekday } from "../../jury-seats";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import type CupBanner from "../ui/cup-banner.js";
 import "../ui/cup-banner.js";
 import type CupDialog from "../ui/cup-dialog.js";
 import "../ui/cup-dialog.js";
@@ -100,9 +101,18 @@ export default class CupJudgesDoubleJury extends LitElement {
   @state() private draft?: DoubleJuryDraft;
 
   @query("cup-dialog") private dialog?: CupDialog;
+  @query("cup-banner") private banner?: CupBanner;
 
   override willUpdate() {
     this.draft ??= draftFor(this.units, this.editId);
+  }
+
+  /** A failed save shows why, also the same reason a second time. */
+  override async updated(changed: PropertyValues) {
+    if (changed.get("saving") && !this.saving && this.error) {
+      await this.banner?.updateComplete;
+      this.banner?.scrollIntoView({ block: "nearest" });
+    }
   }
 
   close = () => {

@@ -2,6 +2,7 @@ import { consume } from "@lit/context";
 import { Task } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import { isLinked } from "../../linked-judge";
 import { errorMessage, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
@@ -255,11 +256,6 @@ export default class CupViewAdminJudges extends LitElement {
   }
 
   /**
-   * A task's content. While it reloads after a change, the last data stays,
-   * so the page doesn't shrink and lose its scroll position; only the first
-   * load shows a placeholder.
-   */
-  /**
    * The Juryplan: the seat table (per Durchgang the seats T, P, A and their
    * judges), with the publish and print controls.
    */
@@ -343,24 +339,24 @@ export default class CupViewAdminJudges extends LitElement {
     </section>`;
   }
 
-  /**
-   * The needed judges per task of a Durchgang of a split unit: the unit's
-   * count shows as placeholder, a value overrides it.
-   */
   private renderDoubleJury() {
     const units = this.units.value;
     if (!this.doubleJury || !units) {
       return nothing;
     }
-    return html`<cup-judges-double-jury
-      class="no-print"
-      .units=${units}
-      .editId=${this.doubleJury.id}
-      .saving=${this.saving}
-      .error=${this.error}
-      @save=${this.onDoubleSave}
-      @closed=${this.onDoubleClosed}
-    ></cup-judges-double-jury>`;
+    // Keyed: asking for another one replaces the draft.
+    return keyed(
+      this.doubleJury.id,
+      html`<cup-judges-double-jury
+        class="no-print"
+        .units=${units}
+        .editId=${this.doubleJury.id}
+        .saving=${this.saving}
+        .error=${this.error}
+        @save=${this.onDoubleSave}
+        @closed=${this.onDoubleClosed}
+      ></cup-judges-double-jury>`,
+    );
   }
 
   /** Jury unit × task: trained (and untrained) judges against needed. */
@@ -878,10 +874,13 @@ export default class CupViewAdminJudges extends LitElement {
       this.error = `${action} fehlgeschlagen: ${errorMessage(error)}`;
       // A refusal usually means the view was stale: show the current plan.
       void Promise.all([this.units.run(), this.judges.run()]);
-      // The banner is at the top; the refusal may come from further down.
-      void this.updateComplete.then(() =>
-        this.errorBanner?.scrollIntoView?.({ block: "nearest" }),
-      );
+      // The banner is at the top; the refusal may come from further down. The
+      // double jury dialog shows and scrolls to its own.
+      if (!this.doubleJury) {
+        void this.updateComplete.then(() =>
+          this.errorBanner?.scrollIntoView?.({ block: "nearest" }),
+        );
+      }
       return undefined;
     } finally {
       this.saving = false;

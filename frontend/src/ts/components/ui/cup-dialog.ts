@@ -86,7 +86,8 @@ export default class CupDialog extends LitElement {
   }
 
   private onToggle(e: Event) {
-    if ((e as ToggleEvent).newState === "closed") {
+    // A replaced dialog's toggle may still be queued: it is not news.
+    if ((e as ToggleEvent).newState === "closed" && this.isConnected) {
       this.dispatchEvent(new CustomEvent("closed"));
     }
   }

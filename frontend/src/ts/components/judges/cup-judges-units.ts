@@ -179,6 +179,13 @@ export default class CupJudgesUnits extends LitElement {
 
   @query("cup-dialog") private dialog?: CupDialog;
 
+  override willUpdate() {
+    // The edited unit can vanish in a reload; the edit buttons must come back.
+    if (this.editing && !this.units.some((u) => u.id === this.editing)) {
+      this.editing = null;
+    }
+  }
+
   override render() {
     return html`${this.renderMergeDialog()} ${this.renderUnits()}`;
   }
@@ -706,5 +713,11 @@ export default class CupJudgesUnits extends LitElement {
       await unwrap(client.editJuryUnit({ body: draft }));
       this.editing = null;
     }, "Speichern");
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "cup-judges-units": CupJudgesUnits;
   }
 }
