@@ -1,4 +1,6 @@
-use crate::ids::{CategoryId, FinalId};
+use std::sync::Arc;
+
+use crate::ids::{CategoryId, FinalId, InfoBoardStateId};
 use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -8,6 +10,8 @@ use utoipa::ToSchema;
 use crate::{
     finals,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
+    info_board::DEFAULT_ENTRY_STATE,
+    player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
     timeplan::{EntryFields, EntryKind, load},
@@ -37,9 +41,10 @@ pub struct EditTimeplanEntryBody {
     /// Einfahrzeit.
     #[serde(default)]
     einfahrzeit_seconds: Option<i64>,
-    /// Custom entries only: the break image next to the clock on the info board.
-    #[serde(default = "crate::utils::default_true")]
-    show_photos: bool,
+    /// Custom entries only: what the info board shows. Without one the entry
+    /// keeps its state (a new custom entry gets "Siegerehrung").
+    #[serde(default)]
+    info_board_state_id: Option<InfoBoardStateId>,
     /// Custom entries only: an internal timeplan entry, only for the
     /// organizer team.
     #[serde(default)]
@@ -61,10 +66,11 @@ pub struct EditTimeplanEntryBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, live))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn edit_timeplan_entry(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(player_hub): Extension<Arc<PlayerHub>>,
     Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<EditTimeplanEntryBody>,
@@ -77,14 +83,23 @@ pub async fn edit_timeplan_entry(
         body.duration_seconds,
         body.einfahrzeit_seconds,
     )
-    .and_then(|fields| {
-        fields
-            .with_photos(body.show_photos)
-            .with_internal(body.internal)
-    })
+    .and_then(|fields| fields.with_internal(body.internal))
     .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    if let Some(state) = body.info_board_state_id {
+        let known = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM info_board_states WHERE id = ?) as "known!: bool""#,
+            state
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !known {
+            return Err(HttpError::BadRequestMessage(
+                "Diesen Info-Board-Zustand gibt es nicht.".into(),
+            ));
+        }
+    }
     if let Some(final_id) = fields.final_id {
         finals::check_plannable(&mut tx, final_id, Some(body.id))
             .await
@@ -123,7 +138,11 @@ pub async fn edit_timeplan_entry(
             final_id = $5,
             kind = $6,
             einfahrzeit_seconds = $7,
-            show_photos = $8,
+            info_board_state_id = CASE WHEN $6 = 'custom' THEN COALESCE(
+                $8,
+                info_board_state_id,
+                (SELECT id FROM info_board_states WHERE name = $11)
+            ) END,
             internal = $9
         WHERE id = $10
         "#,
@@ -134,9 +153,10 @@ pub async fn edit_timeplan_entry(
         fields.final_id,
         fields.kind,
         fields.einfahrzeit_seconds,
-        fields.show_photos,
+        body.info_board_state_id,
         fields.internal,
         body.id,
+        DEFAULT_ENTRY_STATE,
     )
     .execute(&mut *tx)
     .await?;
@@ -151,6 +171,8 @@ pub async fn edit_timeplan_entry(
     }
     tx.commit().await?;
     live.publish(Topic::Timeplan);
+    // The new state may not show Kürfotos.
+    player_hub.drop_stale_award_screen().await?;
 
     Ok(Json(EditTimeplanEntryResponse {}))
 }

@@ -65,7 +65,6 @@ export default class CupApp extends LitElement {
       load: loadAdmin(() => import("./views/cup-view-admin-awards.js")),
       render: () =>
         admin(() => html`<cup-view-admin-awards></cup-view-admin-awards>`, {
-          fullscreen: true,
           keep: true,
         }),
     },

@@ -6,34 +6,7 @@ import {
   test,
   vi,
 } from "vite-plus/test";
-import { boardAction, SLIDE_MS, Slideshow } from "../src/ts/kuerfotos.ts";
-import { awardPicture, breakImage } from "../src/ts/utils.ts";
-
-describe("awardPicture", () => {
-  test("is the break image instead of random photos", () => {
-    expect(awardPicture({ show_photos: true })).toBe(breakImage());
-  });
-
-  test("is nothing for an entry with the clock alone", () => {
-    expect(awardPicture({ show_photos: false })).toBeUndefined();
-  });
-});
-
-describe("boardAction", () => {
-  test("offers to show the photos of an act that has some", () => {
-    expect(boardAction("a", null, true, 2)).toBe("show");
-    expect(boardAction("a", "b", true, 1)).toBe("show");
-    expect(boardAction("a", null, true, 0)).toBeUndefined();
-  });
-
-  test("is blocked outside an award entry", () => {
-    expect(boardAction("a", null, false, 1)).toBe("blocked");
-  });
-
-  test("hides the shown act, also without photos left", () => {
-    expect(boardAction("a", "a", true, 0)).toBe("hide");
-  });
-});
+import { SLIDE_MS, Slideshow } from "../src/ts/kuerfotos.ts";
 
 describe("Slideshow", () => {
   let shown;
@@ -124,5 +97,29 @@ describe("Slideshow", () => {
     late("a");
     await vi.advanceTimersByTimeAsync(0);
     expect(shown).toEqual([undefined]);
+  });
+
+  test("goes on after a stop with the photo shown", async () => {
+    await set("a", "b");
+    slideshow.stop();
+    await next();
+    expect(shown).toEqual(["a"]);
+    slideshow.resume();
+    await next();
+    expect(shown).toEqual(["a", "b"]);
+  });
+
+  test("loads the first photo again if stopped before it was there", async () => {
+    slideshow.set(["a"]);
+    slideshow.stop();
+    slideshow.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown).toEqual(["a"]);
+  });
+
+  test("has nothing to go on with before it has photos", async () => {
+    slideshow.resume();
+    await next();
+    expect(shown).toEqual([]);
   });
 });

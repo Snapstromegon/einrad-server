@@ -11,7 +11,7 @@ export default class CupCountdown extends LitElement {
     }
 
     #wrapper {
-      font-size: 10vh;
+      font-size: 10cqh;
       font-variant-numeric: tabular-nums;
       font-family: "Mona Sans";
     }
@@ -48,10 +48,13 @@ export default class CupCountdown extends LitElement {
     return Math.floor((this.secondsRemaining % 3600) / 60);
   }
 
+  get hours() {
+    return Math.floor(this.secondsRemaining / 3600);
+  }
+
   override render() {
-    console.log(this.secondsRemaining, this.time);
     return html`<div id="wrapper">
-      ${this.minutes.toString().padStart(2, "0")}:${this.seconds
+      ${this.hours ? `${this.hours}:` : ""}${this.minutes.toString().padStart(2, "0")}:${this.seconds
         .toString()
         .padStart(2, "0")}
     </div>`;

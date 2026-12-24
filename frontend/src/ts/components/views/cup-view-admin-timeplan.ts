@@ -38,6 +38,7 @@ import {
   INTERNAL_ENTRY_TITLE,
   RERUN_LABEL,
 } from "../../utils";
+import { DEFAULT_BREAK_STATE, DEFAULT_ENTRY_STATE } from "../../info-board";
 
 type Act = schemas.Act;
 type Category = schemas.Category;
@@ -76,8 +77,8 @@ interface EntryDraft {
   label: string;
   /** Custom entries only: "m:ss" or plain seconds. */
   duration: string;
-  /** Custom entries only: the break image next to the clock on the info board. */
-  showPhotos: boolean;
+  /** Custom entries only: the info board state, by id. */
+  state: string;
   /** Custom entries only: an internal timeplan entry, for the orga team. */
   internal: boolean;
 }
@@ -102,6 +103,8 @@ interface BreakDraft {
   label: string;
   /** "m:ss" or plain seconds. */
   duration: string;
+  /** The info board state, by id. */
+  state: string;
 }
 
 interface WarmupEdit {
@@ -131,6 +134,7 @@ interface Data {
   categories: Map<string, Category>;
   finals: Map<string, Final>;
   heats: Heat[];
+  states: schemas.InfoBoardStateListEntry[];
   acts: Map<string, Act>;
   actCounts: Map<string, number>;
   /** Acts no category matches; no block ever calls them. */
@@ -254,7 +258,7 @@ const applyCarryOver = async (carry: ReturnType<typeof carryOver>) => {
         duration_seconds: entry.duration_seconds ?? null,
         kind: entry.kind,
         einfahrzeit_seconds: entry.einfahrzeit_seconds ?? null,
-        show_photos: entry.show_photos,
+        // Omitted, the info board state stays.
         internal: entry.internal,
       },
     }),
@@ -512,12 +516,13 @@ export default class CupViewAdminTimeplan extends LitElement {
     // The next run aborts a hanging one through `signal`, e.g. the next poll
     // after the PollController gave up on it.
     task: async (_args, { signal }): Promise<Data> => {
-      const [entries, categories, finals, heats, acts, prediction] =
+      const [entries, categories, finals, heats, states, acts, prediction] =
         await Promise.all([
           unwrap(client.listTimeplan({ signal })),
           unwrap(client.listCategories({ signal })),
           unwrap(client.listFinals({ signal })),
           unwrap(client.listHeats({ signal })),
+          unwrap(client.listInfoBoardStates({ signal })),
           unwrap(client.listActs({ signal })),
           // The prediction fails while the timeplan is incomplete; the list
           // is still shown then.
@@ -551,6 +556,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         categories: new Map(categories.map((c) => [c.name, c])),
         finals: new Map(finals.map((f) => [f.id, f])),
         heats,
+        states,
         acts: new Map(allActs.map((act) => [act.id, act])),
         actCounts,
         uncategorized,
@@ -1079,6 +1085,41 @@ export default class CupViewAdminTimeplan extends LitElement {
     >`;
   }
 
+  /** Names an entry's info board state, unless it is the usual one. */
+  private renderStateChip(data: Data, id: string | null | undefined) {
+    const name = data.states.find((s) => s.id === id)?.name;
+    return name && name !== DEFAULT_ENTRY_STATE
+      ? html`<span class="chip" title="Zustand des Info-Boards">${name}</span>`
+      : nothing;
+  }
+
+  private renderStateSelect(
+    data: Data,
+    selected: string,
+    onChange: (e: Event) => void,
+  ) {
+    return html`<select
+      class="inline"
+      aria-label="Zustand des Info-Boards"
+      title="Was das Info-Board währenddessen zeigt"
+      data-field="state"
+      @change=${onChange}
+    >
+      ${repeat(
+        data.states,
+        (s) => s.id,
+        (s) =>
+          html`<option value=${s.id} ?selected=${s.id === selected}>
+            ${s.name}
+          </option>`,
+      )}
+    </select>`;
+  }
+
+  private stateId(name: string) {
+    return this.current?.states.find((s) => s.name === name)?.id ?? "";
+  }
+
   private renderEntry(data: Data, entry: Entry) {
     if (entry.kind === "custom") {
       return html`${entry.label ?? ""}
@@ -1091,15 +1132,7 @@ export default class CupViewAdminTimeplan extends LitElement {
             >`
           : nothing
       }
-      ${
-        entry.show_photos
-          ? nothing
-          : html`<span
-              class="chip"
-              title="Das Info-Board zeigt währenddessen nur die Uhr, außer von Hand gezeigten Kürfotos"
-              >nur Uhr</span
-            >`
-      }`;
+      ${this.renderStateChip(data, entry.info_board_state_id)}`;
     }
     const block = blockOf(data.predictions.get(entry.id));
     const open = this.expanded.has(entry.id);
@@ -1403,11 +1436,11 @@ export default class CupViewAdminTimeplan extends LitElement {
     const rows = repeat(block.slots, slotKey, (slot, index) => {
       const editRow =
         draft && draft.id === null && draft.index === index
-          ? this.renderBreakDraft(draft)
+          ? this.renderBreakDraft(data, draft)
           : nothing;
       const row =
         draft && "Break" in slot && draft.id === slot.Break.id
-          ? this.renderBreakDraft(draft)
+          ? this.renderBreakDraft(data, draft)
           : this.renderSlot(data, entry, block, slot, index, {
               locked: index < locked || !editable,
               last: index === block.slots.length - 1,
@@ -1478,7 +1511,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           ${rows}
           ${
             draft && draft.id === null && draft.index >= block.slots.length
-              ? this.renderBreakDraft(draft)
+              ? this.renderBreakDraft(data, draft)
               : nothing
           }
           ${
@@ -1866,7 +1899,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       </button>`;
   }
 
-  private renderBreakDraft(draft: BreakDraft) {
+  private renderBreakDraft(data: Data, draft: BreakDraft) {
     const durationInvalid = !parseDuration(draft.duration);
     return html`<li class="break-edit" @keydown=${this.onBreakKeydown}>
       <span class="material-icon" aria-hidden="true">more_time</span>
@@ -1889,6 +1922,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         .value=${draft.duration}
         @input=${this.onBreakInput}
       />
+      ${this.renderStateSelect(data, draft.state, this.onBreakInput)}
       <button
         class="icon-btn ok"
         title="Speichern (Enter)"
@@ -2020,18 +2054,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           />
           ${
             custom
-              ? html`<label
-                  class="flag"
-                  title="Das Info-Board zeigt währenddessen neben der Uhr Fotos"
-                >
-                  <input
-                    type="checkbox"
-                    data-field="showPhotos"
-                    .checked=${draft.showPhotos}
-                    @change=${this.onDraftToggle}
-                  />
-                  Fotos
-                </label>
+              ? html`${this.renderStateSelect(data, draft.state, this.onDraftInput)}
                 <label
                   class="flag"
                   title=${INTERNAL_ENTRY_TITLE}
@@ -2147,7 +2170,7 @@ export default class CupViewAdminTimeplan extends LitElement {
         category: "",
         label: "",
         duration: "",
-        showPhotos: true,
+        state: this.stateId(DEFAULT_ENTRY_STATE),
         internal: false,
       },
       earliestChanged: true,
@@ -2186,7 +2209,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           entry.duration_seconds === undefined
             ? ""
             : formatDuration(entry.duration_seconds),
-        showPhotos: entry.show_photos,
+        state: entry.info_board_state_id ?? this.stateId(DEFAULT_ENTRY_STATE),
         internal: entry.internal,
       },
       earliestChanged: false,
@@ -2306,13 +2329,13 @@ export default class CupViewAdminTimeplan extends LitElement {
     };
   }
 
-  /** The checkboxes of a custom entry: photos and internal. */
+  /** The checkbox of a custom entry: internal. */
   private onDraftToggle(e: Event) {
     if (!this.editing) {
       return;
     }
     const target = e.currentTarget as HTMLInputElement;
-    const field = target.dataset.field as "showPhotos" | "internal";
+    const field = target.dataset.field as "internal";
     this.editing = {
       ...this.editing,
       draft: { ...this.editing.draft, [field]: target.checked },
@@ -2377,7 +2400,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       duration_seconds: custom ? parseDuration(draft.duration) : null,
       // Edited in the block's warm-up row only.
       einfahrzeit_seconds: original?.einfahrzeit_seconds ?? null,
-      show_photos: !custom || draft.showPhotos,
+      info_board_state_id: custom ? draft.state : null,
       internal: custom && draft.internal,
     };
     this.busy = true;
@@ -2822,6 +2845,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       index,
       label: "Einfahrzeit",
       duration: "5:00",
+      state: this.stateId(DEFAULT_BREAK_STATE),
     };
     this.focusBreakDraft();
   }
@@ -2839,6 +2863,7 @@ export default class CupViewAdminTimeplan extends LitElement {
       index,
       label: slot.Break.label,
       duration: formatDuration(slot.Break.duration_seconds),
+      state: slot.Break.info_board.id,
     };
     this.focusBreakDraft();
   }
@@ -2898,7 +2923,12 @@ export default class CupViewAdminTimeplan extends LitElement {
       return;
     }
     const pause = {
-      Break: { id: draft.id, label, duration_seconds: duration },
+      Break: {
+        id: draft.id,
+        label,
+        duration_seconds: duration,
+        info_board_state_id: draft.state,
+      },
     };
     const slots = block.slots.map((slot) =>
       "Break" in slot && slot.Break.id === draft.id ? pause : slotInput(slot),

@@ -1,4 +1,4 @@
-use crate::ids::{CategoryId, FinalId};
+use crate::ids::{CategoryId, FinalId, InfoBoardStateId};
 use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,7 @@ use utoipa::ToSchema;
 use crate::{
     finals,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
+    info_board::DEFAULT_ENTRY_STATE,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
     timeplan::{EntryFields, EntryKind, entry_ids, set_entry_order},
@@ -39,9 +40,10 @@ pub struct AddTimeplanEntryBody {
     /// Einfahrzeit.
     #[serde(default)]
     einfahrzeit_seconds: Option<i64>,
-    /// Custom entries only: the break image next to the clock on the info board.
-    #[serde(default = "crate::utils::default_true")]
-    show_photos: bool,
+    /// Custom entries only: what the info board shows. Without one:
+    /// "Siegerehrung".
+    #[serde(default)]
+    info_board_state_id: Option<InfoBoardStateId>,
     /// Custom entries only: an internal timeplan entry, only for the
     /// organizer team.
     #[serde(default)]
@@ -82,14 +84,23 @@ pub async fn add_timeplan_entry(
         body.duration_seconds,
         body.einfahrzeit_seconds,
     )
-    .and_then(|fields| {
-        fields
-            .with_photos(body.show_photos)
-            .with_internal(body.internal)
-    })
+    .and_then(|fields| fields.with_internal(body.internal))
     .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    if let Some(state) = body.info_board_state_id {
+        let known = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM info_board_states WHERE id = ?) as "known!: bool""#,
+            state
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !known {
+            return Err(HttpError::BadRequestMessage(
+                "Diesen Info-Board-Zustand gibt es nicht.".into(),
+            ));
+        }
+    }
     if let Some(final_id) = fields.final_id {
         finals::check_plannable(&mut tx, final_id, None)
             .await
@@ -106,11 +117,17 @@ pub async fn add_timeplan_entry(
             final_id,
             kind,
             einfahrzeit_seconds,
-            show_photos,
+            info_board_state_id,
             internal,
             position
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT COALESCE(MAX(position), 0) + 1 FROM timeplan))
+        VALUES (
+            $1, $2, $3, $4, $5, $6, $7,
+            CASE WHEN $6 = 'custom'
+                THEN COALESCE($8, (SELECT id FROM info_board_states WHERE name = $10))
+            END,
+            $9, (SELECT COALESCE(MAX(position), 0) + 1 FROM timeplan)
+        )
         RETURNING id as "id!"
         "#,
         body.earliest_start_time,
@@ -120,8 +137,9 @@ pub async fn add_timeplan_entry(
         fields.final_id,
         fields.kind,
         fields.einfahrzeit_seconds,
-        fields.show_photos,
+        body.info_board_state_id,
         fields.internal,
+        DEFAULT_ENTRY_STATE,
     )
     .fetch_one(&mut *tx)
     .await?;

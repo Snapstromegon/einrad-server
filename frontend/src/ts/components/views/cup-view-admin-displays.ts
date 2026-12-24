@@ -1,5 +1,6 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { consume } from "@lit/context";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, unwrap } from "../../api";
 import { LivePoll } from "../../live-socket";
@@ -7,14 +8,18 @@ import { client, type schemas } from "../../apiClient";
 import { isPin } from "../../displays";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { formatDate, formatDateTime } from "../../utils";
+import "../elements/cup-info-board-states.js";
 
 type Display = schemas.Display;
 
 /**
  * Anzeigen (Admin, `control_music`): the paired displays with their state, and
  * the field to pair a board by the PIN it shows. The board's QR code opens
- * this view with `?pin=` filled in.
+ * this view with `?pin=` filled in. With `manage_competition` also the info
+ * board states.
  */
 @customElement("cup-view-admin-displays")
 export default class CupViewAdminDisplays extends LitElement {
@@ -44,6 +49,9 @@ export default class CupViewAdminDisplays extends LitElement {
       }
     `,
   ];
+
+  @consume({ context: userContext, subscribe: true })
+  user: User | null = null;
 
   @state() displays?: Display[];
   @state() error: string | null = null;
@@ -326,6 +334,11 @@ export default class CupViewAdminDisplays extends LitElement {
           : nothing
       }
       ${this.displays ? this.renderList(this.displays) : html`<p class="empty">Lädt…</p>`}
+      ${
+        can(this.user, "manage_competition")
+          ? html`<cup-info-board-states></cup-info-board-states>`
+          : nothing
+      }
     </div>`;
   }
 }

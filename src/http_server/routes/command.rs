@@ -11,6 +11,7 @@ mod add_timeplan_entry;
 mod assign_judge;
 mod clear_act_song;
 mod combine_blocks;
+mod create_award_groups;
 mod create_booking;
 mod create_club;
 mod create_club_group;
@@ -18,6 +19,7 @@ mod create_competition;
 mod create_db_backup;
 mod decide_video_application;
 mod delete_all_video_downloads;
+mod delete_award_group;
 mod delete_booking;
 mod delete_category;
 mod delete_club_group;
@@ -28,6 +30,7 @@ mod delete_federation_representative;
 mod delete_federation_representative_group;
 mod delete_final;
 mod delete_heat;
+mod delete_info_board_state;
 mod delete_nextcloud_profile;
 mod delete_rider;
 mod delete_timeplan_entry;
@@ -57,6 +60,7 @@ mod link_kuerfoto_url;
 mod link_pair;
 mod login;
 mod logout;
+mod move_award_group;
 mod move_category_down;
 mod move_category_up;
 mod move_judge_registrations;
@@ -92,9 +96,11 @@ mod retry_kuerfoto;
 mod retry_video_download;
 mod revoke_display;
 mod save_act_song;
+mod save_award_group;
 mod save_double_jury;
 mod save_federation_representative;
 mod save_federation_representative_group;
+mod save_info_board_state;
 mod save_nextcloud_profile;
 mod save_video_application;
 mod save_video_share_root;
@@ -106,6 +112,7 @@ mod set_act_music_started;
 mod set_act_order;
 mod set_act_withdrawn;
 mod set_assignment_absent;
+mod set_award_place;
 mod set_block_order;
 mod set_block_warmup;
 mod set_break_image;
@@ -135,6 +142,7 @@ mod set_video_downloads;
 pub mod set_video_form_pdf;
 mod set_video_playback;
 mod set_video_size_limits;
+mod show_award;
 mod substitute_reserve;
 mod test_nextcloud_profile;
 mod test_video_share_root;
@@ -182,7 +190,14 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(add_heat::add_heat))
         .routes(routes!(edit_heat::edit_heat))
         .routes(routes!(delete_heat::delete_heat))
+        .routes(routes!(delete_info_board_state::delete_info_board_state))
         .routes(routes!(set_final_placement::set_final_placement))
+        .routes(routes!(create_award_groups::create_award_groups))
+        .routes(routes!(save_award_group::save_award_group))
+        .routes(routes!(move_award_group::move_award_group))
+        .routes(routes!(delete_award_group::delete_award_group))
+        .routes(routes!(set_award_place::set_award_place))
+        .routes(routes!(show_award::show_award))
         .routes(routes!(set_final_published::set_final_published))
         .routes(routes!(set_heat_skip::set_heat_skip))
         .routes(routes!(edit_category::edit_category))
@@ -259,6 +274,7 @@ pub fn get_command_router() -> OpenApiRouter {
         ))
         .routes(routes!(save_nextcloud_profile::save_nextcloud_profile))
         .routes(routes!(delete_nextcloud_profile::delete_nextcloud_profile))
+        .routes(routes!(save_info_board_state::save_info_board_state))
         .routes(routes!(save_video_share_root::save_video_share_root))
         .routes(routes!(delete_video_share_root::delete_video_share_root))
         .routes(routes!(test_nextcloud_profile::test_nextcloud_profile))

@@ -4,6 +4,8 @@ mod check_db_backup;
 mod export_competition;
 mod get_act;
 mod get_act_song_download;
+mod get_award_screen;
+mod get_awards;
 mod get_club;
 mod get_club_mail_options;
 mod get_competition_images;
@@ -13,7 +15,6 @@ mod get_kuerfoto_image;
 mod get_photos;
 mod get_playback;
 mod get_rider_delete_impact;
-mod get_shown_kuerfotos;
 pub(crate) mod get_song;
 mod get_startlist_csv;
 mod get_structure;
@@ -45,6 +46,7 @@ mod list_displays;
 mod list_finals;
 mod list_groups;
 mod list_heats;
+mod list_info_board_states;
 mod list_judges;
 mod list_jury_plan;
 mod list_jury_units;
@@ -66,7 +68,8 @@ pub fn get_query_router() -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(get_kuerfoto_image::get_kuerfoto_image))
         .routes(routes!(list_kuerfotos::list_kuerfotos))
-        .routes(routes!(get_shown_kuerfotos::get_shown_kuerfotos))
+        .routes(routes!(get_awards::get_awards))
+        .routes(routes!(get_award_screen::get_award_screen))
         .routes(routes!(list_photos::list_photos))
         .routes(routes!(get_act::get_act))
         .routes(routes!(get_song::get_song))
@@ -115,6 +118,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(list_categories::list_categories))
         .routes(routes!(list_finals::list_finals))
         .routes(routes!(list_heats::list_heats))
+        .routes(routes!(list_info_board_states::list_info_board_states))
         .routes(routes!(list_timeplan::list_timeplan))
         .routes(routes!(startlist::startlist))
         .routes(routes!(get_startlist_csv::get_startlist_csv))

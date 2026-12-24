@@ -22,6 +22,7 @@ use crate::{
     colors::HexColor,
     competition::Features,
     images::{self, ImageUrl},
+    info_board::{BoardBlock, BoardMode},
     logo::SvgLogo,
     photos::PhotosSettings,
     redacted::Redacted,
@@ -139,11 +140,12 @@ pub struct ConfigFile {
 
 /// The sections of the competition file, which older system configs
 /// contained.
-const COMPETITION_SECTIONS: [&str; 5] = [
+const COMPETITION_SECTIONS: [&str; 6] = [
     "competition",
     "categories",
     "finals",
     "timeplan",
+    "info_board_states",
     "jury_categories",
 ];
 
@@ -221,6 +223,9 @@ pub struct CompetitionFile {
     pub heats: Vec<HeatConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finals: Vec<FinalConfig>,
+    /// Without any, the database keeps its states.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub info_board_states: Vec<InfoBoardStateConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timeplan: Vec<TimeplanEntryConfig>,
 }
@@ -237,6 +242,8 @@ struct CompetitionFileInput {
     heats: Vec<HeatConfig>,
     #[serde(default)]
     finals: Vec<FinalInput>,
+    #[serde(default)]
+    info_board_states: Vec<InfoBoardStateConfig>,
     #[serde(default)]
     timeplan: Vec<TimeplanEntryConfig>,
     /// Older files only; rejected with a message (JURY-1).
@@ -451,7 +458,12 @@ impl TryFrom<CompetitionFileInput> for CompetitionFile {
                 .into_iter()
                 .map(FinalInput::into_config)
                 .collect::<Result<_, _>>()?,
-            timeplan: input.timeplan,
+            info_board_states: input.info_board_states,
+            timeplan: input
+                .timeplan
+                .into_iter()
+                .map(TimeplanEntryConfig::convert_show_photos)
+                .collect(),
         })
     }
 }
@@ -689,6 +701,18 @@ pub struct CompetitionConfig {
         skip_serializing_if = "is_true"
     )]
     pub finals_get_certificates: bool,
+    /// Whether the info board's ceremony screen shows the Kürfotos.
+    #[serde(
+        default = "crate::utils::default_true",
+        skip_serializing_if = "is_true"
+    )]
+    pub award_show_photos: bool,
+    /// Whether it shows place, names, club and act name.
+    #[serde(
+        default = "crate::utils::default_true",
+        skip_serializing_if = "is_true"
+    )]
+    pub award_show_details: bool,
 }
 
 /// A sponsor of the competition file (#291). The image is an inline `svg` or
@@ -1145,12 +1169,13 @@ pub struct TimeplanEntryConfig {
     /// Start blocks: the warm-up time (Einfahrzeit) before the block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub einfahrzeit_minutes: Option<f64>,
-    /// Custom entries: photos next to the clock on the info board.
-    #[serde(
-        default = "crate::utils::default_true",
-        skip_serializing_if = "is_true"
-    )]
-    pub show_photos: bool,
+    /// Custom entries: the name of the info board state shown meanwhile;
+    /// without one "Siegerehrung".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_board_state: Option<String>,
+    /// Older files only: `false` is the state "Nur Uhr".
+    #[serde(default, skip_serializing)]
+    pub show_photos: Option<bool>,
     /// Custom entries: an internal timeplan entry, only for the organizer
     /// team.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1170,6 +1195,40 @@ fn is_false(value: &bool) -> bool {
 
 fn is_true(value: &bool) -> bool {
     *value
+}
+
+impl TimeplanEntryConfig {
+    /// As given, else a start block with a category or final, else a custom
+    /// entry.
+    pub fn entry_kind(&self) -> EntryKind {
+        EntryKind::derive(
+            self.kind,
+            self.category.is_some() || self.final_name.is_some(),
+        )
+    }
+
+    /// Start blocks have no state; the old switch meant nothing there.
+    fn convert_show_photos(mut self) -> Self {
+        if self.show_photos.take() == Some(false) && self.entry_kind() == EntryKind::Custom {
+            self.info_board_state
+                .get_or_insert_with(|| "Nur Uhr".into());
+        }
+        self
+    }
+}
+
+/// An info board state (ADR 0041).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InfoBoardStateConfig {
+    /// Unique; `[[timeplan]] info_board_state = …` refers to it.
+    pub name: String,
+    pub mode: BoardMode,
+    /// Only, and always, for `mode = "rotation"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_seconds: Option<i64>,
+    /// In order.
+    pub blocks: Vec<BoardBlock>,
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -1874,15 +1933,18 @@ music_upload_end = 2027-01-20T23:59:59+01:00";
         assert!(!unset.trophy_winners_get_medal);
         assert!(unset.replacements_get_medal);
         assert!(unset.finals_get_certificates);
+        assert!(unset.award_show_photos && unset.award_show_details);
 
         let winner = competition(&format!(
             "{VALID_DATES}\ntrophy_places = 1\ntrophy_winners_get_medal = true\n\
-             replacements_get_medal = false\nfinals_get_certificates = false"
+             replacements_get_medal = false\nfinals_get_certificates = false\n\
+             award_show_photos = false\naward_show_details = false"
         ));
         assert_eq!(winner.trophy_places, 1);
         assert!(winner.trophy_winners_get_medal);
         assert!(!winner.replacements_get_medal);
         assert!(!winner.finals_get_certificates);
+        assert!(!winner.award_show_photos && !winner.award_show_details);
         winner.validate().unwrap();
 
         let err = competition(&format!("{VALID_DATES}\ntrophy_places = 2"))

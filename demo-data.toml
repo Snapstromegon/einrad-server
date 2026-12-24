@@ -1466,6 +1466,25 @@ act_duration_minutes = 5
 judge_duration_minutes = 3
 slots = [{ heat = "GG15+", count = 1 }]
 
+# The info board states besides the two defaults, "Siegerehrung" and
+# "Countdown". "Bild + Uhr" and "Nur Uhr" are built in, "Pause mit Fotos" is
+# an own one.
+[[info_board_states]]
+name = "Bild + Uhr"
+mode = "together"
+blocks = ["break_image", "clock"]
+
+[[info_board_states]]
+name = "Nur Uhr"
+mode = "together"
+blocks = ["clock"]
+
+[[info_board_states]]
+name = "Pause mit Fotos"
+mode = "rotation"
+rotation_seconds = 15
+blocks = ["random_photos", "countdown", "next_item"]
+
 # Timeplan entries can also carry their live state: started_at and ended_at.
 [[timeplan]]
 category = "EMU11"
@@ -1546,6 +1565,7 @@ category = "EW70+"
 [[timeplan]]
 label = "Mittagspause"
 duration_minutes = 45
+info_board_state = "Pause mit Fotos"
 earliest_start = 2027-06-05T13:00:00+02:00
 
 # Only the organizer team sees it; the info board shows a break.
@@ -1638,8 +1658,6 @@ final = "GG15+"
 [[timeplan]]
 label = "Siegerehrung"
 duration_minutes = 45
-# The info board shows only the label and the clock.
-show_photos = false
 
 # The demo judges register for the Vorlauf of the heats ("heat: <name>") and
 # for the finals ("final: <name>"); see competition.example.toml for the jury

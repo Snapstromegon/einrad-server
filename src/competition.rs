@@ -81,6 +81,10 @@ pub struct Competition {
     pub replacements_get_medal: bool,
     /// Whether the riders of the single and pair finals get a certificate.
     pub finals_get_certificates: bool,
+    /// Whether the info board's ceremony screen shows the Kürfotos.
+    pub award_show_photos: bool,
+    /// Whether it shows place, names, club and act name.
+    pub award_show_details: bool,
 }
 
 /// Features that are still being refined, as a competition sets them: on,
@@ -241,7 +245,9 @@ impl Competition {
                 trophy_places,
                 trophy_winners_get_medal as "trophy_winners_get_medal: bool",
                 replacements_get_medal as "replacements_get_medal: bool",
-                finals_get_certificates as "finals_get_certificates: bool"
+                finals_get_certificates as "finals_get_certificates: bool",
+                award_show_photos as "award_show_photos: bool",
+                award_show_details as "award_show_details: bool"
             FROM competition
             ORDER BY start_date DESC
             LIMIT 1
@@ -304,6 +310,8 @@ impl Competition {
                 trophy_winners_get_medal: row.trophy_winners_get_medal,
                 replacements_get_medal: row.replacements_get_medal,
                 finals_get_certificates: row.finals_get_certificates,
+                award_show_photos: row.award_show_photos,
+                award_show_details: row.award_show_details,
             }
         }))
     }
@@ -365,6 +373,8 @@ impl From<&CompetitionConfig> for Competition {
             trophy_winners_get_medal: config.trophy_winners_get_medal,
             replacements_get_medal: config.replacements_get_medal,
             finals_get_certificates: config.finals_get_certificates,
+            award_show_photos: config.award_show_photos,
+            award_show_details: config.award_show_details,
         }
     }
 }
@@ -424,6 +434,8 @@ impl From<&Competition> for CompetitionConfig {
             trophy_winners_get_medal: competition.trophy_winners_get_medal,
             replacements_get_medal: competition.replacements_get_medal,
             finals_get_certificates: competition.finals_get_certificates,
+            award_show_photos: competition.award_show_photos,
+            award_show_details: competition.award_show_details,
         }
     }
 }
@@ -446,10 +458,10 @@ pub async fn upsert_competition(
             jury_min_age, jury_deployments_per_two_acts, jury_missing_deployment_fee,
             jury_registration_end, feature_jury_registration, feature_moderation_input,
             feature_hall_video, photos_source, photos_user, photos_password, trophy_places, trophy_winners_get_medal,
-            replacements_get_medal, finals_get_certificates
+            replacements_get_medal, finals_get_certificates, award_show_photos, award_show_details
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?
+            ?, ?, ?, ?, ?, ?, ?
         )
         ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
@@ -484,7 +496,9 @@ pub async fn upsert_competition(
             trophy_places = excluded.trophy_places,
             trophy_winners_get_medal = excluded.trophy_winners_get_medal,
             replacements_get_medal = excluded.replacements_get_medal,
-            finals_get_certificates = excluded.finals_get_certificates
+            finals_get_certificates = excluded.finals_get_certificates,
+            award_show_photos = excluded.award_show_photos,
+            award_show_details = excluded.award_show_details
         "#,
         config.id,
         config.name,
@@ -520,6 +534,8 @@ pub async fn upsert_competition(
         config.trophy_winners_get_medal,
         config.replacements_get_medal,
         config.finals_get_certificates,
+        config.award_show_photos,
+        config.award_show_details,
     )
     .execute(db)
     .await?;

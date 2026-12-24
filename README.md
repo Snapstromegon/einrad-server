@@ -169,7 +169,8 @@ still contains competition sections is rejected.
 - `[[categories]]`, `[[finals]]` and `[[timeplan]]`. A final reserves slots for
   the best riders of the heats ("1. Finalist (U11–U15)") before the results are
   known; a `[[timeplan]]` entry with `final = "…"` plans it. Custom entries
-  can leave out the picture on the info board (`show_photos = false`) or be
+  choose what the info board shows (`info_board_state = "…"`, the states are
+  `[[info_board_states]]` or edited under "Anzeigen", ADR 0041) and can be
   internal (`internal = true`, see [Info board](#info-board-moderation-screen-and-photos)).
 - `[competition.jury]`: the clubs' jury obligation (minimum age of judges,
   Einsätze per two Küren, fee per missing Einsatz, optional judge deadline).
@@ -273,7 +274,7 @@ never open another club's registration: that stays with the club contact.
 |---|---|
 | Veranstalter (`organizer`) | Everything about the competition, including granting roles, but nothing only for the system |
 | Systemadmin (`system_admin`) | Everything, including what is only for the system: creating or importing the first competition, backups and reloading the database, the System view. Only a Systemadmin grants or takes this role; the last one stays |
-| Juryleitung | Jury units, judges, the jury plan, finals placements, the medals, the moderation screen |
+| Juryleitung | Jury units, judges, the jury plan, finals placements, the places of the award ceremony, the medals, the moderation screen |
 | Kasse | Payments, with the clubs, their contacts and riders |
 | Check-in | The check-in desk with birthdates and club balances, the medals |
 | Musiksteuerung | The music control, players, award ceremonies, choosing whether an act plays its original song, the moderation screen and checking riders in at the start |
@@ -373,10 +374,12 @@ Event day setup:
 - **Info board** (`/info-board`, public): the big screen in the hall. After an
   act it shows the newest photo, in breaks random recent ones, and a QR code
   to the photos if `[competition] photos_url` is set. During a custom
-  timeplan entry it shows the entry's name and the clock, with the break image
-  unless the entry turns it off ("Fotos" in the admin timeplan). There the
-  music control can show an act's Kürfotos by hand ("Fotos zeigen" on the
-  Siegerehrung page), each for 5 s in a loop.
+  timeplan entry and a break inside a start block it shows the entry's label
+  and the blocks of its **info board state**, chosen in the admin timeplan:
+  clock, countdown, next item, random photos, break image and ceremony,
+  together or one after the other. Veranstalter edit the states under
+  "Anzeigen", with a preview. While the state has the ceremony block, the
+  music control leads the board through the award ceremony (see below).
 - **Internal timeplan entries** ("intern" in the admin timeplan): custom
   entries only the organizer team sees, e.g. a jury meeting. Veranstalter, Systemadmin,
   Juryleitung, Moderation and Musiksteuerung see them, marked "intern";
@@ -396,11 +399,17 @@ Event day setup:
   as a big timer, the current act with its riders, description and progress
   (the act time from the music start, and the song's waveform while it plays),
   what comes next, and the timeplan. It has no controls.
-- **Award ceremony** (`/admin-awards`, "Siegerehrung"): queues act songs
-  found by name, rider, club, category or song, and plays them on demand on
-  the player chosen in the music control, or else in its own browser. The
-  queue is kept on the server until it restarts, so every open view sees the
-  same.
+- **Award ceremony** (`/admin-awards`, "Siegerehrung"): the award groups,
+  taken over from the categories and the single and pair finals that have
+  acts, or added by hand. Places are entered by hand, ties included
+  (Veranstalter, Systemadmin, Musiksteuerung, Juryleitung). "Weiter" (not for
+  the Juryleitung) takes the info board through a group: its title, third,
+  second and first place, each with its Kürfotos, the place, the names, club
+  and act name, then "Siegerehrung" again. Any step can be picked directly.
+  Two event settings turn off the photos or the details; a place reaches no
+  board or public page before it is shown. The songs of the groups' acts and
+  any other act's are played on demand, on the player chosen in the music
+  control or else in the page's own browser. All of it is in the database.
 
 ## Demo data
 

@@ -1,4 +1,4 @@
-use crate::ids::{ActId, HeatId};
+use crate::ids::{ActId, HeatId, InfoBoardStateId};
 use crate::live::{LiveBus, Topic};
 use std::{collections::HashSet, sync::Arc};
 
@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
+    info_board::DEFAULT_BREAK_STATE,
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
@@ -28,12 +29,16 @@ pub enum BlockSlotInput {
     Finalist { heat_id: HeatId, number: i64 },
     /// A planned rerun, from this block or any other. `id` is its slot's.
     Rerun { id: i64 },
-    /// A break. With `id`: an existing break of this block, whose label and
-    /// duration change, also while it runs. Without: a new break.
+    /// A break. With `id`: an existing break of this block, whose label,
+    /// duration and state change, also while it runs. Without: a new break.
     Break {
         id: Option<i64>,
         label: String,
         duration_seconds: i64,
+        /// What the info board shows. Without one an existing break keeps its
+        /// state, a new one gets "Countdown".
+        #[serde(default)]
+        info_board_state_id: Option<InfoBoardStateId>,
     },
 }
 
@@ -209,9 +214,23 @@ pub async fn set_block_order(
         if let BlockSlotInput::Break {
             label,
             duration_seconds,
+            info_board_state_id,
             ..
         } = input
         {
+            if let Some(state) = info_board_state_id {
+                let known = sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM info_board_states WHERE id = ?) as "known!: bool""#,
+                    state
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                if !known {
+                    return Err(HttpError::BadRequestMessage(
+                        "Diesen Info-Board-Zustand gibt es nicht.".into(),
+                    ));
+                }
+            }
             if label.trim().is_empty() {
                 return Err(invalid("Eine Pause braucht eine Bezeichnung."));
             }
@@ -336,13 +355,17 @@ pub async fn set_block_order(
                 id: Some(id),
                 label,
                 duration_seconds,
+                info_board_state_id,
             } => {
                 let label = label.trim();
                 sqlx::query!(
-                    "UPDATE timeplan_slots SET position = ?, label = ?, duration_seconds = ? WHERE id = ?",
+                    "UPDATE timeplan_slots SET position = ?, label = ?, duration_seconds = ?,
+                        info_board_state_id = COALESCE(?, info_board_state_id)
+                    WHERE id = ?",
                     position,
                     label,
                     duration_seconds,
+                    info_board_state_id,
                     id
                 )
                 .execute(&mut *tx)
@@ -352,14 +375,18 @@ pub async fn set_block_order(
                 id: None,
                 label,
                 duration_seconds,
+                info_board_state_id,
             } => {
                 let label = label.trim();
                 sqlx::query!(
-                    "INSERT INTO timeplan_slots (timeplan_id, position, label, duration_seconds) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO timeplan_slots (timeplan_id, position, label, duration_seconds, info_board_state_id)
+                    VALUES (?, ?, ?, ?, COALESCE(?, (SELECT id FROM info_board_states WHERE name = ?)))",
                     block.id,
                     position,
                     label,
-                    duration_seconds
+                    duration_seconds,
+                    info_board_state_id,
+                    DEFAULT_BREAK_STATE
                 )
                 .execute(&mut *tx)
                 .await?;

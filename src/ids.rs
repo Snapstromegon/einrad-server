@@ -75,8 +75,10 @@ macro_rules! typed_ids {
 }
 
 typed_ids! {
-    ActId, BookingId, CategoryId, ClubId, ClubMailId, DisplayId, FinalId, FinalSlotId, HeatId, JudgeId,
+    ActId, BookingId, CategoryId, ClubId, ClubMailId, DisplayId, FinalId, FinalSlotId, HeatId, InfoBoardStateId, JudgeId,
     DoubleJuryId, JuryAssignmentId, JurySessionId, KuerfotoId, PairingCodeId, RiderId, UserId,
+    /// A group of the award ceremony.
+    AwardGroupId,
     /// The ID of a jury unit: the ID of a heat (its Vorlauf) or of a final.
     JuryUnitId,
     /// A connected music player (not stored in the database).

@@ -310,7 +310,9 @@ const PUBLISHING: &[(&[&str], &str)] = &[
          reset_block_order combine_blocks set_block_warmup set_act_music_started add_heat
          edit_heat delete_heat set_heat_skip add_final edit_final delete_final
          set_final_placement set_final_published schedule_rerun remove_rerun set_video_playback
-         link_kuerfoto_from_source link_kuerfoto_url retry_kuerfoto unlink_kuerfoto",
+         link_kuerfoto_from_source link_kuerfoto_url retry_kuerfoto unlink_kuerfoto
+         show_award set_award_place save_award_group delete_award_group save_info_board_state
+         delete_info_board_state",
     ),
     (
         BOTH,
@@ -337,14 +339,16 @@ const PUBLISHING: &[(&[&str], &str)] = &[
 
 /// Commands that change nothing a topic stands for.
 const SILENT: &str = "
-    add_club_judge add_sponsor assign_judge clear_act_song create_booking create_club
+    add_club_judge add_sponsor assign_judge clear_act_song create_award_groups
+    create_booking create_club
     create_db_backup delete_all_video_downloads delete_booking delete_club_judge
     delete_db_backups delete_federation_representative
     delete_federation_representative_group delete_nextcloud_profile
     delete_video_application_pdf delete_video_download delete_video_share_root
     dissolve_double_jury edit_booking
     edit_club_judge edit_jury_session edit_jury_unit edit_video_qualification_settings
-    image_support import_federation_representative_preset login logout move_judge_registrations
+    image_support import_federation_representative_preset login logout move_award_group
+    move_judge_registrations
     pair_display preview_club_mail preview_competition_import refresh_images
     register remove_break_image remove_competition_logo remove_sponsor
     renormalize_all_songs renormalize_song reorder_sponsors request_pairing_code

@@ -1,6 +1,7 @@
 pub mod act_format;
 pub mod act_type;
 pub mod admin_user;
+pub mod awards;
 pub mod bookings;
 pub mod club_mails;
 pub mod colors;
@@ -23,6 +24,7 @@ pub mod http_server;
 pub mod ids;
 pub mod image_fetch;
 pub mod images;
+pub mod info_board;
 pub mod jury;
 pub mod jury_sessions;
 pub mod jwt;
