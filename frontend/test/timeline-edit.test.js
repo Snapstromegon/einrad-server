@@ -85,8 +85,13 @@ describe("moving entries", () => {
       [5, DAY2],
       [4, null],
     ]);
-    // It drops its own start only once it has moved.
-    assert.equal(planned.steps.at(-1).command, "editTimeplanEntry");
+    // Going up, the later day's start must not travel into the day before.
+    assert.deepEqual(commands(planned), [
+      ["edit", 5],
+      ["edit", 4],
+      ["moveUp", 4],
+      ["moveUp", 4],
+    ]);
   });
 
   test("the first entry keeps its start until it has moved away", () => {
@@ -97,6 +102,18 @@ describe("moving entries", () => {
       ["moveDown", 1],
       ["edit", 1],
     ]);
+  });
+
+  test("going down, a later day's start is taken on after the moves", () => {
+    const planned = plan(
+      { type: "move", id: 2, before: 5, opens: true },
+      data([...three(), entry(5, { earliest_start_time: DAY2 })]),
+    );
+    assert.deepEqual(commands(planned), [
+      ["moveDown", 2],
+      ["edit", 2],
+    ]);
+    assert.equal(planned.steps.at(-1).body.earliest_start_time, DAY2);
   });
 
   test("in front of a day's first entry it ends the day before", () => {

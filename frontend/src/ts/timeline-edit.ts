@@ -235,26 +235,32 @@ const move = (
   if (fixed(data, entry)) {
     return { refusal: FIXED };
   }
-  const restart: Step = {
-    command: "editTimeplanEntry",
-    body: { ...entryBody(entry), earliest_start_time: start },
-  };
-  const command = to > from ? "moveTimeplanDown" : "moveTimeplanUp";
-  const steps: Step[] = handed
+  const down = to > from;
+  const moves: Step[] = Array.from({ length: Math.abs(to - from) }, () => ({
+    command: down ? "moveTimeplanDown" : "moveTimeplanUp",
+    body: { id },
+  }));
+  const handOver: Step[] = handed
     ? [{ command: "editTimeplanEntry", body: entryBody(handed) }]
     : [];
-  // A start is gained before the moves and dropped after them, so that the
-  // first entry never is without one in between.
-  if (start && start !== own) {
-    steps.push(restart);
-  }
-  for (let i = Math.abs(to - from); i > 0; i--) {
-    steps.push({ command, body: { id } });
-  }
-  if (!start && own) {
-    steps.push(restart);
-  }
-  return { steps };
+  const restart: Step[] =
+    start === own
+      ? []
+      : [
+          {
+            command: "editTimeplanEntry",
+            body: { ...entryBody(entry), earliest_start_time: start },
+          },
+        ];
+  // Each command stands on its own, so no step may leave a later day's start in
+  // an earlier day, or the first entry without one: going down the entry takes
+  // its new start after the moves, going up before them.
+  return {
+    steps: [
+      ...handOver,
+      ...(down ? [...moves, ...restart] : [...restart, ...moves]),
+    ],
+  };
 };
 
 const blockWith = (data: Loaded, id: number): ActsEntry | undefined =>
