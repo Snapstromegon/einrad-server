@@ -26,6 +26,11 @@ export default class CupPhotoSource extends LitElement {
     iconStyles,
     adminStyles,
     css`
+      :host {
+        display: block;
+        margin-top: 0.5rem;
+      }
+
       .fields {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));

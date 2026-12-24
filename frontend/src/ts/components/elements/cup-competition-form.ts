@@ -24,7 +24,8 @@ import { SYSTEM_STATUS_CHANGED } from "../../contexts/systemStatus";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { darkColors, displayColors, lightColors } from "../../styles/theme";
-import CupPhotoSource from "./cup-photo-source.js";
+import "./cup-photo-source.js";
+import type CupPhotoSource from "./cup-photo-source.js";
 
 type Settings = schemas.CompetitionSettings;
 type Competition = schemas.Competition;
