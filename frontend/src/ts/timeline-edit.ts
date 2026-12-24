@@ -14,6 +14,8 @@ import {
   slotStart,
 } from "./utils";
 
+const HOUR = 3_600_000;
+
 type Entry = schemas.TimeplanListEntry;
 type Slot = schemas.TimeplanSlot;
 type SlotInput = schemas.BlockSlotInput;
@@ -221,7 +223,11 @@ const move = (
     handed ? { ...entry, earliest_start_time: null } : entry,
     rest.slice(0, to),
     behind,
-    !!opens,
+    !!opens &&
+      opensDay(
+        entries,
+        entries.findIndex((e) => e.id === behind?.id),
+      ),
   );
   if (from === to && start === own) {
     return { steps: [] };
@@ -354,13 +360,12 @@ export const dropAt = (
     if (!next && !previous) {
       return undefined;
     }
-    // Between two days the pointer's day says which one is meant.
-    const boundary =
-      next &&
-      previous &&
-      dayKey(new Date(next.start)) !== dayKey(new Date(previous.start));
+    // Whether the pointer is in the next one's part of the axis, which starts
+    // at its full hour, behind what comes before. Not by the date: a day may
+    // run past midnight.
     const opens =
-      !!boundary && dayKey(new Date(time)) === dayKey(new Date(next.start));
+      !!next &&
+      time >= Math.max(previous?.end ?? 0, next.start - (next.start % HOUR));
     return {
       intent: {
         type: "move",
@@ -368,7 +373,7 @@ export const dropAt = (
         before: next ? entryOf(next) : null,
         opens,
       },
-      at: next && (!boundary || opens) ? next.start : (previous?.end ?? 0),
+      at: opens ? next.start : (previous?.end ?? next?.start ?? 0),
     };
   }
   const target = clips.find(

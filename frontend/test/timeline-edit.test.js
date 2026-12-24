@@ -113,6 +113,20 @@ describe("moving entries", () => {
     assert.deepEqual(starts(last), [[3, DAY2]]);
   });
 
+  test("a later start on the same day is not taken over", () => {
+    const entries = [
+      ...three(),
+      entry(4, {
+        earliest_start_time: new Date(2027, 1, 12, 14).toISOString(),
+      }),
+    ];
+    const planned = plan(
+      { type: "move", id: 2, before: 4, opens: true },
+      data(entries),
+    );
+    assert.deepEqual(commands(planned), [["moveDown", 2]]);
+  });
+
   test("a day's first entry moved to the day before drops its start", () => {
     // Behind its successor's place nothing changes, but the day does.
     const entries = [
@@ -277,7 +291,7 @@ describe("dropping", () => {
     assert.equal(drop({ clip: "block:1" }, 79).before, null);
   });
 
-  test("between two days the pointer's day decides", () => {
+  test("between two days the pointer's place on the axis decides", () => {
     const day = (d, h) => new Date(2027, 1, d, h).getTime();
     const list = [
       { key: "entry:1", start: day(12, 9), end: day(12, 10), parts: [] },
@@ -289,6 +303,15 @@ describe("dropping", () => {
     assert.equal(at(day(12, 11)).at, day(12, 10));
     assert.equal(at(day(13, 9)).intent.opens, true);
     assert.equal(at(day(13, 9)).at, day(13, 9));
+    // The day before may run past midnight.
+    list[0] = {
+      key: "entry:1",
+      start: day(12, 23),
+      end: day(13, 1),
+      parts: [],
+    };
+    assert.equal(at(day(13, 0)).intent.opens, false);
+    assert.equal(at(day(13, 9)).intent.opens, true);
   });
 
   test("a start lands within the block under the pointer", () => {
