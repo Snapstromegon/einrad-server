@@ -2493,10 +2493,10 @@ async fn assert_nothing_sent(controller: &mut Ws, player: &mut Ws) {
     controller
         .send(json!({ "type": "volume", "volume": 0.7 }))
         .await;
-    assert_eq!(
-        player.next().await,
-        json!({ "type": "volume", "volume": 0.7 })
-    );
+    let message = player
+        .wait_for("the volume", |m| m["type"] != "prefetch")
+        .await;
+    assert_eq!(message, json!({ "type": "volume", "volume": 0.7 }));
 }
 
 #[tokio::test]
@@ -2571,16 +2571,19 @@ async fn what_a_returning_player_plays_beats_the_stored_song() {
 
 #[tokio::test]
 async fn a_restored_player_that_stays_away_is_removed_and_deselected() {
-    let mut restarted = Restarted::new("playing", Duration::from_millis(300)).await;
-    let state = restarted
-        .controller
-        .wait_state("state without Tonpult", |s| {
-            find_player(s, "Tonpult").is_none()
-        })
-        .await;
-    assert!(state["active_player"].is_null(), "{state}");
-    assert_eq!(state["cue"], original_song(restarted.anna, "Anna"));
-    assert_eq!(state["volume"], 0.4);
+    let restarted = Restarted::new("playing", Duration::from_millis(300)).await;
+    let deadline = Instant::now() + TIMEOUT;
+    let state = loop {
+        let state = restarted.app.player_hub.subscribe().0;
+        if state.players.is_empty() {
+            break state;
+        }
+        assert!(Instant::now() < deadline, "{state:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(state.active_player, None);
+    assert_eq!(state.cue.map(|song| song.act_id), Some(restarted.anna));
+    assert_eq!(state.volume, 0.4);
 }
 
 #[tokio::test]
@@ -2849,4 +2852,131 @@ async fn the_server_player_is_known_again_and_comes_back_stopped() {
     assert!(messages.contains(&ToPlayer::Active { active: true }));
     assert!(messages.contains(&ToPlayer::Clear), "{messages:?}");
     assert!(!messages.contains(&ToPlayer::Play), "{messages:?}");
+}
+
+#[tokio::test]
+async fn a_change_is_stored_without_anyone_asking() {
+    let db = common::in_memory_migrated().await;
+    let app = server(&db, LONG).await;
+    app.player_hub
+        .command(ControllerMessage::Volume { volume: 0.3 })
+        .await
+        .unwrap();
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let volume: f64 = sqlx::query_scalar("SELECT volume FROM hub")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        if volume == 0.3 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still {volume}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn reloading_the_database_keeps_the_players_and_stops_no_music() {
+    let dir = common::TempDir::new();
+    let url = format!("sqlite://{}?mode=rwc", dir.0.join("db.sqlite").display());
+    let db = einrad_server::reloadable_sqlite::connect(&url)
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations").run(&db).await.unwrap();
+    let app = TestApp::with_db_dir(db, &dir.0).await;
+    app.player_hub.restore().await.unwrap();
+    let admin = app.create_admin().await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut control, "Tonpult").await;
+    select(&mut control, &id).await;
+    for expected in ["active", "volume", "clear"] {
+        tonpult.wait_for(expected, |m| m["type"] == expected).await;
+    }
+    tonpult.send(status("playing", 5.0)).await;
+    control
+        .wait_state("state playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+    app.player_hub.store().await.unwrap();
+    // As if a copy from another server had come in.
+    let copy = einrad_server::reloadable_sqlite::connect(&url)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE players SET name = 'Anderer Server'")
+        .execute(&copy)
+        .await
+        .unwrap();
+
+    let response = app
+        .post("/api/command/reload_db", json!({}), Some(&admin))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM players WHERE active")
+            .fetch_all(&copy)
+            .await
+            .unwrap();
+        if names == ["Tonpult"] {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still {names:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_nothing_sent(&mut control, &mut tonpult).await;
+}
+
+#[tokio::test]
+async fn a_queue_song_that_ran_out_during_the_restart_is_marked_played() {
+    let db = common::in_memory_migrated().await;
+    let old = server(&db, LONG).await;
+    let admin = old.create_admin().await;
+    let anna = acts_with_songs(&old, &admin, &["Anna"]).await[0];
+    let address = old.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut control, "Tonpult").await;
+    select(&mut control, &id).await;
+    control
+        .send(json!({ "type": "queue_add", "act_id": anna }))
+        .await;
+    let state = control
+        .wait_state("state with the entry", |s| !s["queue"][0].is_null())
+        .await;
+    control
+        .send(json!({ "type": "queue_play", "id": state["queue"][0]["id"] }))
+        .await;
+    tonpult.wait_for("the play", |m| m["type"] == "play").await;
+    tonpult.send(playing("playing", 10.0, anna)).await;
+    control
+        .wait_state("state playing", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "playing"
+        })
+        .await;
+    old.player_hub.store().await.unwrap();
+    sqlx::query("UPDATE players SET position_at = datetime('now', '-1 hour')")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let app = server(&db, LONG).await;
+    let address = app.serve().await;
+    let query = format!("mode=player&name=Tonpult&id={}", id.as_str().unwrap());
+    let mut again = Ws::connect(address, &player_path(&query), &admin).await;
+    again.send(playing("ended", 180.0, anna)).await;
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let state: String = sqlx::query_scalar("SELECT state FROM award_queue_entries")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        if state == "played" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still {state}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }

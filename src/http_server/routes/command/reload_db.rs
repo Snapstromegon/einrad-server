@@ -76,8 +76,9 @@ pub async fn reload_db(
 
     db.reload().await?;
     live.publish(Event::Resync);
-    player_hub.load_queue().await?;
+    // First: whatever else fails, the file gets this server's players.
     player_hub.database_replaced().await;
+    player_hub.load_queue().await?;
 
     Ok(Json(ReloadDBResponse {}))
 }

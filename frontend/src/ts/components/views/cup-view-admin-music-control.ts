@@ -2087,7 +2087,7 @@ export default class CupViewAdminMusicControl extends LitElement {
         </button>
         <button
           class="btn"
-          ?disabled=${!reachable || !cue}
+          ?disabled=${!reachable || (!cue && !playing)}
           title="Anhalten und zurück an den Anfang"
           @click=${this.remoteStop}
         >

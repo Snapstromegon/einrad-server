@@ -10,8 +10,9 @@
 //!
 //! A player that loses its connection stays for [`RECONNECT_GRACE`], marked
 //! disconnected, and comes back with the same id (`?id=`): it keeps its
-//! active status and gets the volume and the cue again. Commands sent while it
-//! is away are lost. A controller can remove it before that.
+//! active status and gets the volume and the cue again. While it is away,
+//! playback commands are refused; the volume and the cue are kept for it. A
+//! controller can remove it before that.
 //!
 //! Players, the selection, the loaded songs and the volume are stored, so a
 //! restarted server knows them again (ADR 0045). The hub acts first and
@@ -985,7 +986,8 @@ impl PlayerHub {
         let restored = std::mem::take(&mut player.restored);
         if inner.active == Some(id) {
             self.track_music_start(&mut inner, id, was_playing);
-            if changed_state
+            // A restored state may say what the player says, unhandled.
+            if (changed_state || restored)
                 && let Some(state) = QueueState::from_playback(reported)
                 && let Some(song) = inner
                     .cue
