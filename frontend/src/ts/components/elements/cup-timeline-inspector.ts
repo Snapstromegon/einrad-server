@@ -140,7 +140,9 @@ export default class CupTimelineInspector extends LitElement {
     return html`${
       performer
         ? html`<p><b>${performer.riders}</b></p>
-        <p class="muted">${performer.club}</p>`
+        <p class="muted">
+            ${performer.club} · ${performer.category}
+          </p>`
         : nothing
     }
       <p>

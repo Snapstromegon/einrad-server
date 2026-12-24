@@ -16,7 +16,10 @@ import "./cup-timeline-block.js";
 import type {
   default as CupTimelineBlock,
   Performer,
+  TimelineSelect,
 } from "./cup-timeline-block.js";
+
+const isEmpty = (clip: Clip) => clip.kind === "block" && !clip.parts.length;
 
 const weekday = (time: number) =>
   new Date(time).toLocaleDateString("de-DE", { weekday: "short" });
@@ -74,6 +77,59 @@ export default class CupTimeline extends LitElement {
 
       :host([vertical]) .lane {
         inset: 0 0 0 ${RULER.vertical}px;
+      }
+
+      /* Start blocks without anything to run: listed by name where they sit. */
+      .empties {
+        position: absolute;
+        bottom: 6px;
+        left: calc(var(--s) * var(--z) * 1px);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        z-index: 1;
+      }
+
+      :host([vertical]) .empties {
+        bottom: auto;
+        left: auto;
+        right: 2px;
+        top: calc(var(--s) * var(--z) * 1px);
+        width: 6rem;
+      }
+
+      .empties button {
+        font: inherit;
+        font-size: 12px;
+        line-height: 18px;
+        height: 20px;
+        padding: 0 4px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        max-width: 8rem;
+        border: 1px dashed var(--color-border-strong);
+        border-radius: 4px;
+        background: var(--color-surface);
+        color: var(--color-text-muted);
+        cursor: pointer;
+      }
+
+      .empties button[aria-current="true"] {
+        outline: 3px solid var(--color-focus);
+      }
+
+      .lane.with-empties {
+        bottom: calc(6px + var(--empties) * 22px);
+      }
+
+      .lane.with-empties + .empty-marks .empties {
+        bottom: 4px;
+      }
+
+      :host([vertical]) .lane.with-empties {
+        bottom: 0;
+        right: calc(6rem + 4px);
       }
 
       .tick {
@@ -189,6 +245,9 @@ export default class CupTimeline extends LitElement {
   @queryAll("cup-timeline-block")
   private blocks!: NodeListOf<CupTimelineBlock>;
 
+  @queryAll(".empties button")
+  private emptyButtons!: NodeListOf<HTMLButtonElement>;
+
   override firstUpdated() {
     new ResizeObserver(() => this.requestUpdate()).observe(this);
   }
@@ -301,10 +360,14 @@ export default class CupTimeline extends LitElement {
   };
 
   /** Every clip head and part, in the order they show. */
+  /** Every clip head and part, then the empty blocks. */
   private stops() {
-    return [...this.blocks].flatMap((block) => [
-      ...(block.shadowRoot?.querySelectorAll("button") ?? []),
-    ]);
+    return [
+      ...[...this.blocks].flatMap((block) => [
+        ...(block.shadowRoot?.querySelectorAll("button") ?? []),
+      ]),
+      ...this.emptyButtons,
+    ];
   }
 
   private onKeyDown(e: KeyboardEvent) {
@@ -335,6 +398,38 @@ export default class CupTimeline extends LitElement {
     }
   }
 
+  private onEmpty(e: Event) {
+    this.dispatchEvent(
+      new CustomEvent<TimelineSelect>("timeline-select", {
+        detail: { clip: (e.currentTarget as HTMLElement).dataset.clip ?? "" },
+      }),
+    );
+  }
+
+  private renderEmpty(clip: Clip) {
+    const label = `${clip.title}: keine Küren, ${formatTime(new Date(clip.start))}`;
+    return html`<button
+      data-clip=${clip.key}
+      title=${label}
+      aria-label=${label}
+      aria-current=${this.selected?.clip === clip.key}
+      @click=${this.onEmpty}
+    >
+      ∅ ${clip.title}
+    </button>`;
+  }
+
+  /** Puts the focus on a clip's head, or on one of its parts. */
+  focusStop(clip: string, part?: string) {
+    const block = [...this.blocks].find((b) => b.clip.key === clip);
+    if (!block) {
+      [...this.emptyButtons].find((b) => b.dataset.clip === clip)?.focus();
+      return;
+    }
+    const index = block.clip.parts.findIndex((p) => p.item.id === part);
+    block.shadowRoot?.querySelectorAll("button")[index + 1]?.focus();
+  }
+
   private renderTicks() {
     const step = tickStep(this.zoom || 1, this.vertical ? 24 : 64);
     return this.axis.days.flatMap((day) => {
@@ -361,6 +456,10 @@ export default class CupTimeline extends LitElement {
     const today = this.axis.days.find(
       (day) => this.now >= day.start && this.now <= day.end,
     );
+    const filled = this.clips.filter((clip) => !isEmpty(clip));
+    const stacks = [
+      ...Map.groupBy(this.clips.filter(isEmpty), (clip) => clip.start).values(),
+    ];
     return html`<div
       class="scroll"
       @wheel=${this.onWheel}
@@ -374,9 +473,12 @@ export default class CupTimeline extends LitElement {
         style="--length:${this.axis.length};--z:${this.zoom || 1}"
       >
         ${this.renderTicks()}
-        <div class="lane">
+        <div
+          class="lane ${stacks.length ? "with-empties" : ""}"
+          style="--empties:${Math.max(0, ...stacks.map((s) => s.length))}"
+        >
           ${repeat(
-            this.clips,
+            filled,
             (clip) => clip.key,
             (clip) =>
               Math.abs(clip.start - clip.planned.start) >= 60_000
@@ -388,7 +490,7 @@ export default class CupTimeline extends LitElement {
                 : nothing,
           )}
           ${repeat(
-            this.clips,
+            filled,
             (clip) => clip.key,
             (clip) =>
               html`<cup-timeline-block
@@ -402,6 +504,23 @@ export default class CupTimeline extends LitElement {
                 .performers=${this.performers}
                 .itemId=${this.selected?.clip === clip.key ? this.selected.part : undefined}
               ></cup-timeline-block>`,
+          )}
+        </div>
+        <div class="empty-marks">
+          ${repeat(
+            stacks,
+            (stack) => stack[0].key,
+            (stack) =>
+              html`<div
+                class="empties"
+                style="--s:${minuteOf(this.axis, stack[0].start)}"
+              >
+                ${repeat(
+                  stack,
+                  (clip) => clip.key,
+                  (clip) => this.renderEmpty(clip),
+                )}
+              </div>`,
           )}
         </div>
         ${

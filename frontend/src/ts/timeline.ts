@@ -84,6 +84,7 @@ const statusOfParts = (parts: Part[]): Status =>
 /**
  * The clips of a stream, in start order. Start blocks without anything to run
  * ("empty", "skipped") show as clips of no length; merged ones don't show.
+ * What runs longer than planned reaches to `now`.
  */
 export const clips = (
   flow: Flow,
@@ -91,7 +92,14 @@ export const clips = (
     categoryId: string | null | undefined,
     finalId: string | null | undefined,
   ) => Discipline,
+  now: number,
 ): Clip[] => {
+  const predicted = (item: FlowItem) => {
+    const span = spanOf(item.predicted_start, item.predicted_end);
+    return item.status === "Started"
+      ? { ...span, end: Math.max(span.end, now) }
+      : span;
+  };
   const items = flow.streams.find((s) => s.main)?.items ?? [];
   const byBlock = Map.groupBy(
     items.filter((i) => i.kind !== "entry"),
@@ -101,7 +109,7 @@ export const clips = (
   const entries: Clip[] = items
     .filter((i) => i.kind === "entry")
     .map((item) => {
-      const span = spanOf(item.predicted_start, item.predicted_end);
+      const span = predicted(item);
       return {
         key: item.id,
         id: item.block_id,
@@ -121,7 +129,7 @@ export const clips = (
     .map((block) => {
       const list = byBlock.get(block.id) ?? [];
       const parts: Part[] = list.map((item) => {
-        const span = spanOf(item.predicted_start, item.predicted_end);
+        const span = predicted(item);
         const judged = item.judged_until ? time(item.judged_until) : span.end;
         return {
           item,
@@ -174,13 +182,13 @@ export const clips = (
           start: plannedStart,
           end: Math.max(
             plannedStart,
-            // `judged_until` is predicted: its judging time, after the plan.
-            ...list.map(
-              (i) =>
-                time(i.planned_end) +
-                (i.judged_until
-                  ? time(i.judged_until) - time(i.predicted_end)
-                  : 0),
+            // As long after its planned start as after the predicted one.
+            ...list.map((i) =>
+              i.judged_until
+                ? time(i.planned_start) +
+                  time(i.judged_until) -
+                  time(i.predicted_start)
+                : time(i.planned_end),
             ),
           ),
         },

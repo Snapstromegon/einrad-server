@@ -15,6 +15,7 @@ import { formatTime, RERUN_LABEL } from "../../utils";
 export interface Performer {
   riders: string;
   club: string;
+  category: string;
   video: boolean;
 }
 
@@ -372,6 +373,7 @@ export default class CupTimelineBlock extends LitElement {
     const label = [
       name,
       riders,
+      performer?.category,
       item.rerun ? RERUN_LABEL : "",
       `${formatTime(item.predicted_start)} Uhr`,
       stateNames[part.status],

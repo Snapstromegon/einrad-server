@@ -73,7 +73,7 @@ describe("clips", () => {
   ];
 
   test("a block spans its warm-up to its last judging", () => {
-    const [first, second] = clips(flow(items, [block(1)]), byCategory);
+    const [first, second] = clips(flow(items, [block(1)]), byCategory, 0);
     assert.equal(first.key, "block:1");
     assert.equal(first.start, at(12, "10:00"));
     assert.equal(first.end, at(12, "10:20"));
@@ -84,15 +84,29 @@ describe("clips", () => {
   });
 
   test("judging ends where the next part starts", () => {
-    const [first] = clips(flow(items, [block(1)]), byCategory);
+    const [first] = clips(flow(items, [block(1)]), byCategory, 0);
     assert.equal(first.parts[1].shownEnd, at(12, "10:13"));
     assert.equal(first.parts[2].shownEnd, at(12, "10:20"));
+  });
+
+  test("what overruns reaches to now", () => {
+    const now = at(12, "10:45");
+    const running = [
+      item("warmup:1", "warm_up", 1, "10:00", "10:10", { status: "Started" }),
+      item("entry:2", "entry", 2, "10:20", "10:30", { status: "Started" }),
+    ];
+    const list = clips(flow(running, [block(1)]), byCategory, now);
+    assert.equal(list[0].end, now);
+    assert.equal(list[1].end, now);
+    // The plan stays as it was.
+    assert.equal(list[0].planned.end, at(12, "10:10"));
   });
 
   test("an empty block has no length, a merged one does not show", () => {
     const list = clips(
       flow([], [block(1), block(3, { merged_into: 1 })]),
       byCategory,
+      0,
     );
     assert.equal(list.length, 1);
     assert.equal(list[0].start, list[0].end);

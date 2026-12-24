@@ -3,7 +3,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
-import { client } from "../../apiClient";
+import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { disciplineStyles } from "../../styles/timeline";
@@ -32,13 +32,13 @@ import "../elements/cup-timeline.js";
 import "../elements/cup-timeline-inspector.js";
 import type CupTimeline from "../elements/cup-timeline.js";
 import type {
-  default as CupTimelineBlock,
   Performer,
   TimelineSelect,
 } from "../elements/cup-timeline-block.js";
 
 interface Data {
-  clips: Clip[];
+  flow: schemas.TimeplanFlow;
+  discipline: Parameters<typeof clips>[1];
   /** Delay in seconds. */
   delay: number;
   performers: Map<string, Performer>;
@@ -188,7 +188,8 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           finalId ? byFinal.get(finalId) : byCategory.get(categoryId ?? ""),
         );
       this.last = {
-        clips: clips(flow, discipline),
+        flow,
+        discipline,
         delay: flow.delay_seconds,
         performers: new Map(
           acts.map((act) => [
@@ -196,6 +197,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
             {
               riders: actParticipantsLabel(act),
               club: actClubNames(act).join(", "),
+              category: act.category ?? "",
               video: act.act_format === "video",
             },
           ]),
@@ -205,17 +207,25 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     },
   });
 
-  poll = new PollController(this, 10_000, () => {
+  poll = new PollController(this, 20_000, () => this.data.run());
+
+  /** The now line and what overruns move between the polls. */
+  clock = new PollController(this, 5000, () => {
     this.now = Date.now();
-    return this.data.run();
   });
+
+  /** The clips of the loaded timeplan as of now. */
+  private get clips(): Clip[] {
+    const data = this.current;
+    return data ? clips(data.flow, data.discipline, this.now) : [];
+  }
 
   private get current() {
     return this.data.value ?? this.last;
   }
 
-  private axisOf(data: Data): Axis {
-    return axis(data.clips, (time) => dayKey(new Date(time)), this.now);
+  private axisOf(list: Clip[]): Axis {
+    return axis(list, (time) => dayKey(new Date(time)), this.now);
   }
 
   /** The day shown in the middle, or today, or the first. */
@@ -237,11 +247,10 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
 
   private setLevel(level: Level) {
     const timeline = this.timeline;
-    const data = this.current;
-    if (!timeline || !data) {
+    if (!timeline || !this.current) {
       return;
     }
-    const on = this.axisOf(data);
+    const on = this.axisOf(this.clips);
     const today = on.days.find(
       (day) => this.now >= day.start && this.now <= day.end,
     );
@@ -290,9 +299,8 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   }
 
   private onDay(e: Event) {
-    const data = this.current;
     const key = (e.currentTarget as HTMLElement).dataset.day;
-    const day = data && this.axisOf(data).days.find((d) => d.key === key);
+    const day = this.axisOf(this.clips).days.find((d) => d.key === key);
     if (day) {
       this.timeline?.scrollToTime(day.start);
     }
@@ -312,15 +320,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   private onClose() {
     const selected = this.selected;
     this.selected = undefined;
-    const block = [
-      ...(this.timeline?.shadowRoot?.querySelectorAll<CupTimelineBlock>(
-        "cup-timeline-block",
-      ) ?? []),
-    ].find((b) => b.clip.key === selected?.clip);
-    const index = block?.clip.parts.findIndex(
-      (p) => p.item.id === selected?.part,
-    );
-    block?.shadowRoot?.querySelectorAll("button")[(index ?? -1) + 1]?.focus();
+    if (selected) {
+      this.timeline?.focusStop(selected.clip, selected.part);
+    }
   }
 
   private onKeyDown(e: KeyboardEvent) {
@@ -333,8 +335,8 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     this.data.run();
   }
 
-  private renderToolbar(data: Data, on: Axis) {
-    const running = data.clips.some((clip) => clip.status === "running");
+  private renderToolbar(data: Data, list: Clip[], on: Axis) {
+    const running = list.some((clip) => clip.status === "running");
     const whole = on.days.length > 1;
     const level = levelOf(
       this.zoom,
@@ -409,16 +411,17 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   }
 
   private renderTimeline(data: Data) {
-    if (!data.clips.length) {
+    const list = this.clips;
+    if (!list.length) {
       return html`<p class="empty">Der Zeitplan ist noch leer.</p>`;
     }
-    const on = this.axisOf(data);
-    const clip = data.clips.find((c) => c.key === this.selected?.clip);
-    return html`${this.renderToolbar(data, on)}
+    const on = this.axisOf(list);
+    const clip = list.find((c) => c.key === this.selected?.clip);
+    return html`${this.renderToolbar(data, list, on)}
       <div class="main">
         <cup-timeline
           ?vertical=${this.vertical}
-          .clips=${data.clips}
+          .clips=${list}
           .axis=${on}
           .performers=${data.performers}
           .now=${this.now}
