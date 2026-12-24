@@ -29,6 +29,20 @@ export default class CupKuerfotoSlideshow extends LitElement {
       height: 100%;
       min-height: 0;
       object-fit: contain;
+      /* Each photo is a new element, which fades in. */
+      animation: fade 0.5s;
+    }
+
+    @keyframes fade {
+      from {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      img {
+        animation: none;
+      }
     }
 
     ::slotted(*) {
@@ -44,7 +58,7 @@ export default class CupKuerfotoSlideshow extends LitElement {
 
   /** Moved within the page, it is disconnected and connected again. */
   override connectedCallback() {
-    super.connectedCallback();
+    super.connectedCallback?.();
     this.slideshow.resume();
   }
 

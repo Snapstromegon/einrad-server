@@ -37,18 +37,6 @@ export const takenDuring = (modified: string, ranges: TimeRange[]) => {
   return ranges.some(({ from, to }) => at >= from && at <= to);
 };
 
-/**
- * What an award queue entry offers for its act's Kürfotos on the info board;
- * `blocked`: only while the info board shows the ceremony.
- */
-export const boardAction = (
-  actId: string,
-  shown: string | null | undefined,
-  atAward: boolean,
-  photos: number,
-) =>
-  shown === actId ? "hide" : !photos ? undefined : atAward ? "show" : "blocked";
-
 /** How long the info board shows each Kürfoto, in ms. */
 export const SLIDE_MS = 5000;
 

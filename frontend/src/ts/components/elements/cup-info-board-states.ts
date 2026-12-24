@@ -8,7 +8,6 @@ import { BLOCK_LABELS } from "../../info-board";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { lightColors } from "../../styles/theme";
-import { competitionLogo } from "../../utils";
 import "./cup-board-state.js";
 
 type State = schemas.InfoBoardStateListEntry;
@@ -27,8 +26,6 @@ interface Draft {
 }
 
 const allBlocks = Object.keys(BLOCK_LABELS) as Block[];
-/** What the preview's Siegerehrung shows in place of an act's photos. */
-const SAMPLE_PHOTOS = [competitionLogo()];
 
 /**
  * The info board states (ADR 0041): list, edit and delete them, with a
@@ -367,7 +364,6 @@ export default class CupInfoBoardStates extends LitElement {
             label="Mittagspause"
             .countdownEnd=${this.previewEnd}
             .nextItem=${"Einzel U15"}
-            .kuerfotos=${SAMPLE_PHOTOS}
           ></cup-board-state>
         </div>
       </div>

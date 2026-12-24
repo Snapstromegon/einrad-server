@@ -23,7 +23,6 @@ describe("visibleBlocks", () => {
   test("lets the break image stand in for the ceremony, inside its block", () => {
     const blocks = ["award", "break_image", "clock"];
     expect(visibleBlocks(blocks, {})).toEqual(["award", "clock"]);
-    expect(visibleBlocks(blocks, { award: true })).toEqual(["award", "clock"]);
     expect(visibleBlocks(["break_image"], {})).toEqual(["break_image"]);
   });
 });

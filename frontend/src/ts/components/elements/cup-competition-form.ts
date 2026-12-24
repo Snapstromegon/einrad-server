@@ -552,6 +552,29 @@ export default class CupCompetitionForm extends LitElement {
         </fieldset>
 
         <fieldset>
+          <legend>Siegerehrung auf dem Info-Board</legend>
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="award_show_photos"
+              .checked=${c.award_show_photos}
+            />
+            Fotos zeigen</label
+          >
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="award_show_details"
+              .checked=${c.award_show_details}
+            />
+            Platz und Namen zeigen</label
+          >
+          <p class="muted small">
+            Ohne beides erscheint nur der Titel der Gruppe.
+          </p>
+        </fieldset>
+
+        <fieldset>
           <legend>Fotos</legend>
           <div class="fields">
             <label
@@ -869,6 +892,8 @@ export default class CupCompetitionForm extends LitElement {
       trophy_winners_get_medal: form.has("trophy_winners_get_medal"),
       replacements_get_medal: form.has("replacements_get_medal"),
       finals_get_certificates: form.has("finals_get_certificates"),
+      award_show_photos: form.has("award_show_photos"),
+      award_show_details: form.has("award_show_details"),
     };
     const source = text("photos_source");
     const photos = source
