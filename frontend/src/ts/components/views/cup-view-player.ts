@@ -16,6 +16,7 @@ import {
   playbackTones,
   newPlayerId,
   playerSocketUrl,
+  ACCESS_LOST,
   REPLACED,
   type Song,
   SongCache,
@@ -638,6 +639,16 @@ export default class CupViewPlayer extends LitElement {
             ${playing ? "Die Musik läuft weiter." : "Nichts wird gespielt."}
           </small></span
         >
+        ${
+          // Refused although the page sees the role: it was back before the
+          // page noticed it was gone.
+          this.socket.refused?.code === ACCESS_LOST &&
+          can(this.user, "control_music")
+            ? html`<button class="btn" @click=${this.takeOver}>
+                Erneut verbinden
+              </button>`
+            : nothing
+        }
       </div>`;
     }
     if (this.active) {

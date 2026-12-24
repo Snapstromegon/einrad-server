@@ -716,7 +716,7 @@ export default class CupViewAdminMusicControl extends LitElement {
 
   /** Loads timeplan, acts and check-ins; unchanged data isn't re-rendered. */
   private async load(signal?: AbortSignal) {
-    // The admin shell shows "Kein Zugriff" instead; don't poll in vain.
+    // The user context arrives after the element connects; `updated` loads then.
     if (!can(this.user, "control_music")) {
       return;
     }
