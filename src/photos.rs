@@ -126,22 +126,17 @@ impl PhotosSettings {
     /// neither reaches another server nor gets lost.
     pub fn keep_password(mut self, stored: Option<&Self>) -> Result<Password, PasswordMoved> {
         let kept = |settings| Ok(Password::Settled(settings));
-        let Some(stored) = stored.filter(|_| self.password.is_none()) else {
-            return kept(self);
-        };
-        let Ok(Source::WebDav {
-            folder: old,
-            auth: Some(Auth::Basic(_, password)),
-            preview: old_preview,
-        }) = Source::parse(stored)
+        let Some(stored) =
+            stored.filter(|stored| stored.password.is_some() && self.password.is_none())
         else {
             return kept(self);
         };
-        if password.is_empty() {
+        // A local folder has none to lose.
+        let old = Source::parse(stored);
+        if matches!(old, Ok(Source::Local(_))) {
             return kept(self);
         }
-        let old_is_share = matches!(old_preview, Preview::Share { .. });
-        let same = match Source::parse(&self) {
+        match Source::parse(&self) {
             Ok(Source::WebDav {
                 preview: Preview::Share { .. },
                 ..
@@ -149,16 +144,17 @@ impl PhotosSettings {
                 if source_key(&stored.source) != source_key(&self.source) {
                     return Ok(Password::NoneForShare(self));
                 }
-                true
             }
             Ok(Source::WebDav { folder, .. }) => {
-                !old_is_share && folder.origin() == old.origin() && self.user == stored.user
+                let same = self.user == stored.user
+                    && matches!(old, Ok(Source::WebDav { folder: old, preview, .. })
+                        if !matches!(preview, Preview::Share { .. }) && folder.origin() == old.origin());
+                if !same {
+                    return Err(PasswordMoved);
+                }
             }
             // A local folder needs none; an invalid source is refused anyway.
             _ => return kept(self),
-        };
-        if !same {
-            return Err(PasswordMoved);
         }
         self.password.clone_from(&stored.password);
         kept(self)

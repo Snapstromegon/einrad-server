@@ -494,6 +494,16 @@ async fn another_folder_of_the_same_account_keeps_the_password() {
 }
 
 #[tokio::test]
+async fn a_password_without_a_user_survives_an_unchanged_save() {
+    let s = setup().await;
+    let typed = folder(&s.url, "Musik", Value::Null, json!("geheim"));
+    save(&s, &s.organizer, typed, Value::Null).await;
+    let unchanged = folder(&s.url, "Musik", Value::Null, Value::Null);
+    save(&s, &s.organizer, unchanged, Value::Null).await;
+    assert_eq!(stored(&s).await.1.as_deref(), Some("geheim"));
+}
+
+#[tokio::test]
 async fn another_server_or_user_needs_the_password_again() {
     let s = setup().await;
     let typed = folder(&s.url, "Fotos%20S%C3%BCd", json!("anna"), json!("geheim"));
