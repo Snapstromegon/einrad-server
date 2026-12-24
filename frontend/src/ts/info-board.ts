@@ -65,6 +65,19 @@ export const visibleBlocks = (
 };
 
 /**
+ * The visible blocks plus the random photos, which stay mounted without any
+ * so they are asked again. Always in the state's order: moving a block's node
+ * would stop the ceremony's slideshow.
+ */
+export const mountedBlocks = (
+  blocks: readonly Block[],
+  visible: readonly Block[],
+): Block[] =>
+  [...new Set([...blocks, ...visible])].filter(
+    (block) => visible.includes(block) || block === "random_photos",
+  );
+
+/**
  * The block a rotation shows after `current`: the next of `visible` in the
  * state's order, also if `current` just lost its content.
  */

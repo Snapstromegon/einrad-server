@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  mountedBlocks,
   nextBlock,
   nextItemName,
   runningBoardState,
@@ -24,6 +25,27 @@ describe("visibleBlocks", () => {
     expect(visibleBlocks(blocks, {})).toEqual(["award", "clock"]);
     expect(visibleBlocks(blocks, { award: true })).toEqual(["award", "clock"]);
     expect(visibleBlocks(["break_image"], {})).toEqual(["break_image"]);
+  });
+});
+
+describe("mountedBlocks", () => {
+  test("keeps the order when a random photo comes or goes", () => {
+    const blocks = ["random_photos", "award", "next_item"];
+    expect(mountedBlocks(blocks, ["award"])).toEqual([
+      "random_photos",
+      "award",
+    ]);
+    expect(mountedBlocks(blocks, ["random_photos", "award"])).toEqual([
+      "random_photos",
+      "award",
+    ]);
+  });
+
+  test("has the clock that stands in for missing photos", () => {
+    expect(mountedBlocks(["random_photos"], ["clock"])).toEqual([
+      "random_photos",
+      "clock",
+    ]);
   });
 });
 

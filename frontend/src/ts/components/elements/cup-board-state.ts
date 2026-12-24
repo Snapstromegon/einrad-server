@@ -3,7 +3,12 @@ import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { schemas } from "../../apiClient";
-import { nextBlock, PICTURE_BLOCKS, visibleBlocks } from "../../info-board";
+import {
+  mountedBlocks,
+  nextBlock,
+  PICTURE_BLOCKS,
+  visibleBlocks,
+} from "../../info-board";
 import { breakImage } from "../../utils";
 import "./cup-clock.js";
 import "./cup-countdown.js";
@@ -236,11 +241,7 @@ export default class CupBoardState extends LitElement {
   override render() {
     const blocks = this.state?.blocks ?? [];
     const visible = this.visible();
-    // Random photos stay mounted without any, so they are asked again.
-    const mounted: Block[] =
-      blocks.includes("random_photos") && !visible.includes("random_photos")
-        ? [...visible, "random_photos"]
-        : visible;
+    const mounted = mountedBlocks(blocks, visible);
     if (this.state?.mode === "rotation") {
       return html`<div class="rotation">
           ${this.renderBlocks(mounted, visible)}
