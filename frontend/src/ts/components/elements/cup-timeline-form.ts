@@ -247,7 +247,6 @@ export default class CupTimelineForm extends LitElement {
       label: type === "category" || type === "final" ? null : label,
       duration_seconds: seconds ?? null,
       earliest_start_time: earliest ? new Date(earliest).toISOString() : null,
-      show_photos: true,
       internal: what === CUSTOM && !!this.input(form, "internal")?.checked,
     };
     this.send({ type: "add", after: this.behind, entry });

@@ -11,7 +11,6 @@ const entry = (id, more = {}) => ({
   label: `E${id}`,
   duration_seconds: 600,
   internal: false,
-  show_photos: true,
   earliest_start_time: null,
   ...more,
 });
@@ -234,15 +233,13 @@ describe("moving entries", () => {
 
 describe("editing entries", () => {
   test("sends every field back as loaded, but the changed ones", () => {
-    const entries = [
-      entry(1, { show_photos: false, earliest_start_time: DAY1 }),
-    ];
+    const entries = [entry(1, { internal: true, earliest_start_time: DAY1 })];
     const [step] = plan(
       { type: "edit", id: 1, changes: { label: "Neu" } },
       data(entries),
     ).steps;
     assert.equal(step.body.label, "Neu");
-    assert.equal(step.body.show_photos, false);
+    assert.equal(step.body.internal, true);
     assert.equal(step.body.earliest_start_time, DAY1);
     assert.equal(step.body.duration_seconds, 600);
   });

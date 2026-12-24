@@ -93,7 +93,10 @@ export const flowId = (slot: Slot) => {
     : `finalist:${slot.Finalist.heat_id}:${slot.Finalist.number}`;
 };
 
-/** Every field of an entry: `edit_timeplan_entry` overwrites them all. */
+/**
+ * Every field of an entry `edit_timeplan_entry` overwrites; left out, the info
+ * board state stays.
+ */
 const entryBody = (entry: Entry): schemas.EditTimeplanEntryBody => ({
   id: entry.id,
   earliest_start_time: entry.earliest_start_time ?? null,
@@ -103,7 +106,6 @@ const entryBody = (entry: Entry): schemas.EditTimeplanEntryBody => ({
   duration_seconds: entry.duration_seconds ?? null,
   kind: entry.kind,
   einfahrzeit_seconds: entry.einfahrzeit_seconds ?? null,
-  show_photos: entry.show_photos,
   internal: entry.internal,
 });
 
