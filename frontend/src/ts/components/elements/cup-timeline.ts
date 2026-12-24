@@ -1,5 +1,11 @@
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
-import { customElement, property, query, queryAll } from "lit/decorators.js";
+import {
+  customElement,
+  property,
+  query,
+  queryAll,
+  state,
+} from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { resetStyles } from "../../styles/base";
 import {
@@ -9,6 +15,7 @@ import {
   minuteOf,
   scrollAfterZoom,
   tickStep,
+  cluster,
   timeAt,
 } from "../../timeline";
 import { formatTime } from "../../utils";
@@ -79,18 +86,26 @@ export default class CupTimeline extends LitElement {
         inset: 0 0 0 ${RULER.vertical}px;
       }
 
-      /* Start blocks without anything to run: listed by name where they sit. */
+      /* What overruns stays visible over what the plan puts after it. */
+      cup-timeline-block[status="running"] {
+        z-index: 1;
+      }
+
+      /* Start blocks without anything to run: named where they sit. Those too
+         close to each other show as one, which opens into the names. */
       .empties {
         position: absolute;
         bottom: 6px;
         left: calc(var(--s) * var(--z) * 1px);
         display: flex;
-        flex-direction: column;
+        flex-direction: column-reverse;
         gap: 2px;
+        width: 4.5rem;
         z-index: 1;
       }
 
       :host([vertical]) .empties {
+        flex-direction: column;
         bottom: auto;
         left: auto;
         right: 2px;
@@ -103,11 +118,11 @@ export default class CupTimeline extends LitElement {
         font-size: 12px;
         line-height: 18px;
         height: 20px;
+        flex: none;
         padding: 0 4px;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
-        max-width: 8rem;
         border: 1px dashed var(--color-border-strong);
         border-radius: 4px;
         background: var(--color-surface);
@@ -120,11 +135,7 @@ export default class CupTimeline extends LitElement {
       }
 
       .lane.with-empties {
-        bottom: calc(6px + var(--empties) * 22px);
-      }
-
-      .lane.with-empties + .empty-marks .empties {
-        bottom: 4px;
+        bottom: 30px;
       }
 
       :host([vertical]) .lane.with-empties {
@@ -244,6 +255,9 @@ export default class CupTimeline extends LitElement {
   /** The selected clip's key and part's id. */
   @property({ attribute: false }) selected?: { clip: string; part?: string };
   @property({ type: Boolean, reflect: true }) vertical = false;
+
+  /** The opened group of empty blocks: its first one's key. */
+  @state() private open = "";
 
   /** Pixels per minute. */
   private zoom = 0;
@@ -408,6 +422,24 @@ export default class CupTimeline extends LitElement {
     }
   }
 
+  private onGroup(e: Event) {
+    const key = (e.currentTarget as HTMLElement).dataset.group ?? "";
+    this.open = this.open === key ? "" : key;
+  }
+
+  private renderGroup(stack: Clip[]) {
+    const label = `${stack.length} Blöcke ohne Küren: ${stack.map((c) => c.title).join(", ")}`;
+    return html`<button
+      data-group=${stack[0].key}
+      title=${label}
+      aria-label=${label}
+      aria-expanded=${this.open === stack[0].key}
+      @click=${this.onGroup}
+    >
+      ∅ ${stack.length} leer
+    </button>`;
+  }
+
   private onEmpty(e: Event) {
     this.dispatchEvent(
       new CustomEvent<TimelineSelect>("timeline-select", {
@@ -433,7 +465,12 @@ export default class CupTimeline extends LitElement {
   focusStop(clip: string, part?: string) {
     const block = [...this.blocks].find((b) => b.clip.key === clip);
     if (!block) {
-      [...this.emptyButtons].find((b) => b.dataset.clip === clip)?.focus();
+      // In a closed group the block has no button of its own.
+      const buttons = [...this.emptyButtons];
+      (
+        buttons.find((b) => b.dataset.clip === clip) ??
+        buttons.find((b) => b.dataset.group === clip)
+      )?.focus();
       return;
     }
     const index = block.clip.parts.findIndex((p) => p.item.id === part);
@@ -467,9 +504,11 @@ export default class CupTimeline extends LitElement {
       (day) => this.now >= day.start && this.now <= day.end,
     );
     const filled = this.clips.filter((clip) => !isEmpty(clip));
-    const stacks = [
-      ...Map.groupBy(this.clips.filter(isEmpty), (clip) => clip.start).values(),
-    ];
+    const stacks = cluster(
+      this.clips.filter(isEmpty),
+      (start) => minuteOf(this.axis, start) * (this.zoom || 1),
+      this.vertical ? 22 : 76,
+    );
     return html`<div
       class="scroll"
       @wheel=${this.onWheel}
@@ -485,7 +524,6 @@ export default class CupTimeline extends LitElement {
         ${this.renderTicks()}
         <div
           class="lane ${stacks.length ? "with-empties" : ""}"
-          style="--empties:${Math.max(0, ...stacks.map((s) => s.length))}"
         >
           ${repeat(
             filled,
@@ -525,8 +563,9 @@ export default class CupTimeline extends LitElement {
                 class="empties"
                 style="--s:${minuteOf(this.axis, stack[0].start)}"
               >
+                ${stack.length > 1 ? this.renderGroup(stack) : nothing}
                 ${repeat(
-                  stack,
+                  stack.length > 1 && this.open !== stack[0].key ? [] : stack,
                   (clip) => clip.key,
                   (clip) => this.renderEmpty(clip),
                 )}

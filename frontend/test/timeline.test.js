@@ -4,6 +4,7 @@ import {
   axis,
   clampZoom,
   clips,
+  cluster,
   disciplineOf,
   lateness,
   levelOf,
@@ -178,5 +179,22 @@ describe("labels", () => {
     assert.equal(lateness(at(12, "10:12"), at(12, "10:00")), "+12 min");
     assert.equal(lateness(at(12, "09:57"), at(12, "10:00")), "−3 min");
     assert.equal(lateness(at(12, "10:00") + 20_000, at(12, "10:00")), "");
+  });
+});
+
+describe("empty blocks", () => {
+  test("group when they would cover each other", () => {
+    const starts = (groups) => groups.map((g) => g.map((i) => i.start));
+    const items = [0, 0, 10, 40, 45].map((start) => ({ start }));
+    assert.deepEqual(starts(cluster(items, (t) => t * 2, 30)), [
+      [0, 0, 10],
+      [40, 45],
+    ]);
+    assert.deepEqual(starts(cluster(items, (t) => t * 8, 30)), [
+      [0, 0],
+      [10],
+      [40],
+      [45],
+    ]);
   });
 });
