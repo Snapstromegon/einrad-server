@@ -1,6 +1,6 @@
 import { css, html, LitElement } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { unwrap } from "../../api";
+import { PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { kuerfotoStore } from "../../kuerfoto-store";
 import { actRanges, type TimeRange } from "../../kuerfotos";
@@ -93,15 +93,15 @@ export default class CupKuerfotoPicker extends LitElement {
 
   @query("dialog") private dialog!: HTMLDialogElement;
 
+  /** The act may start or end while its picker is open; as often as the grid. */
+  private timeplanPoll = new PollController(this, 5000, async (signal) => {
+    const timeplan = await unwrap(client.predictTimeplan({ signal }));
+    this.ranges = actRanges(timeplan, this.actId);
+  });
+
   override firstUpdated() {
     this.dialog.showModal();
-    // Only for the highlight: the photos show without it.
-    unwrap(client.predictTimeplan()).then(
-      (timeplan) => {
-        this.ranges = actRanges(timeplan, this.actId);
-      },
-      (error) => console.error(error),
-    );
+    void this.timeplanPoll.runNow();
   }
 
   override render() {
