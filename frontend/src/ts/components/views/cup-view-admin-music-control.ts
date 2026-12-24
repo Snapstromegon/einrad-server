@@ -716,7 +716,7 @@ export default class CupViewAdminMusicControl extends LitElement {
 
   /** Loads timeplan, acts and check-ins; unchanged data isn't re-rendered. */
   private async load(signal?: AbortSignal) {
-    // The user context arrives after the element connects; `updated` loads then.
+    // The page stays open without the role so its song plays on; no polling then.
     if (!can(this.user, "control_music")) {
       return;
     }
