@@ -1,9 +1,12 @@
+import { consume } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, unwrap } from "../../api";
 import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import {
@@ -60,6 +63,9 @@ const conflictReason = (act: Act, acts: Act[]) => {
 
 @customElement("cup-view-admin-riders")
 export default class CupViewAdminRiders extends LitElement {
+  @consume({ context: userContext, subscribe: true })
+  user: User | null = null;
+
   static override styles = [
     resetStyles,
     iconStyles,
