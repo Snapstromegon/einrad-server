@@ -550,6 +550,8 @@ async fn seats_are_numbered_per_task_and_per_session() {
                     { "id": f.session, "category_ids": [emu17] },
                     { "id": null, "category_ids": [emu23] },
                 ],
+                "keep_assignment_ids": [],
+                "delete_assignment_ids": [],
             }),
             Some(&f.admin),
         )
@@ -634,6 +636,8 @@ impl Fixture {
                         { "id": self.session, "category_ids": [emu17] },
                         { "id": null, "category_ids": [emu23] },
                     ],
+                    "keep_assignment_ids": [],
+                    "delete_assignment_ids": [],
                 }),
                 Some(&self.admin),
             )
@@ -1056,12 +1060,22 @@ impl Fixture {
     /// Saves the split of the unit: groups of (existing Durchgang or new,
     /// categories), keeping these assignments.
     async fn save_split(&self, groups: Value, keep: Vec<Value>) -> common::TestResponse {
+        self.save_split_deleting(groups, keep, vec![]).await
+    }
+
+    async fn save_split_deleting(
+        &self,
+        groups: Value,
+        keep: Vec<Value>,
+        delete: Vec<Value>,
+    ) -> common::TestResponse {
         self.app
             .post(
                 "/api/command/set_jury_sessions",
                 json!({
                     "kind": self.unit["kind"], "id": self.unit["id"],
                     "sessions": groups, "keep_assignment_ids": keep,
+                    "delete_assignment_ids": delete,
                 }),
                 Some(&self.admin),
             )
@@ -1201,7 +1215,7 @@ async fn a_merge_that_leaves_no_free_seat_is_refused() {
     let before = assignments_state(&f.app).await;
     let sessions_before = texts(&f.app.db, "SELECT hex(id) FROM jury_sessions ORDER BY 1").await;
 
-    let response = f.save_split(merged.clone(), vec![id]).await;
+    let response = f.save_split(merged.clone(), vec![id.clone()]).await;
     assert_eq!(response.status, REFUSED, "{:?}", response.body);
     assert_eq!(message(&response), MERGE_NO_SEATS);
     assert_eq!(assignments_state(&f.app).await, before);
@@ -1211,7 +1225,7 @@ async fn a_merge_that_leaves_no_free_seat_is_refused() {
     );
 
     // Not kept, it merges and Anna's assignment is deleted.
-    let response = f.save_split(merged, vec![]).await;
+    let response = f.save_split_deleting(merged, vec![], vec![id]).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(f.seat_of(&anna, &f.session).await, None);
     assert_eq!(plan(&f.app, &f.admin).await.len(), 2);

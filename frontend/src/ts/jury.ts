@@ -660,13 +660,15 @@ export interface MergeRow {
   target_index: number;
   /** The judge already sits in the target (a kept Durchgang). */
   in_target: boolean;
+  /** Marked as missing: the history can't move, only be deleted. */
+  absent: boolean;
 }
 
 /**
  * The Einteilungen of every Durchgang a split removes (an id not listed in
  * `body.sessions`), each with its target: the listed group receiving most of
- * the removed Durchgang's categories, the earliest on a tie. Empty for a
- * pure split.
+ * the removed Durchgang's categories, the earliest on a tie. Absences are
+ * listed too, as they are deleted. Empty for a pure split.
  */
 export const mergeRows = (
   unit: SplitUnit,
@@ -685,8 +687,6 @@ export const mergeRows = (
     club_name: string;
   }[],
 ): MergeRow[] => {
-  // The history of absences goes with the removed Durchgang, it isn't kept.
-  assignments = present(assignments);
   const kept = new Set(body.sessions.map((s) => s.id).filter(Boolean));
   const byId = new Map(judges.map((j) => [j.id, j]));
   const rows: MergeRow[] = [];
@@ -706,7 +706,7 @@ export const mergeRows = (
       }
     });
     const inTarget = new Set(
-      assignments
+      present(assignments)
         .filter((a) => a.session_id === body.sessions[target]?.id)
         .map((a) => a.judge_id),
     );
@@ -722,6 +722,7 @@ export const mergeRows = (
         from,
         target_index: target,
         in_target: inTarget.has(a.judge_id),
+        absent: a.absent ?? false,
       });
     }
   }
@@ -731,8 +732,8 @@ export const mergeRows = (
 export type KeepState = Map<string, { ticked: boolean; disabled: boolean }>;
 
 /**
- * Walks the rows in order and blocks a judge who already sits in the target
- * or whose earlier row (same target) is ticked; a blocked row is unticked
+ * Walks the rows in order and blocks an absence, a judge who already sits in
+ * the target or whose earlier row (same target) is ticked; a blocked row is unticked
  * and disabled, a freed one is ticked again.
  */
 const settle = (rows: MergeRow[], state: KeepState): KeepState => {
@@ -741,7 +742,7 @@ const settle = (rows: MergeRow[], state: KeepState): KeepState => {
   for (const row of rows) {
     const key = `${row.target_index}:${row.judge_id}`;
     const before = state.get(row.assignment_id);
-    const blocked = row.in_target || claimed.has(key);
+    const blocked = row.absent || row.in_target || claimed.has(key);
     const ticked = blocked
       ? false
       : (before?.ticked ?? true) || !!before?.disabled;
@@ -774,6 +775,26 @@ export const toggleKeep = (
 /** The ids of the ticked Einteilungen, for `keep_assignment_ids`. */
 export const keepIds = (map: KeepState): string[] =>
   [...map].filter(([, state]) => state.ticked).map(([id]) => id);
+
+/** The ids of the unticked Einteilungen, for `delete_assignment_ids`. */
+export const deleteIds = (map: KeepState): string[] =>
+  [...map].filter(([, state]) => !state.ticked).map(([id]) => id);
+
+/**
+ * Why a split or merge can't be saved yet: without the judges and the plan it
+ * isn't known which Einteilungen a merge touches.
+ */
+export const splitBlocker = (
+  judgesData: unknown,
+  failed: boolean,
+): string | null => {
+  if (judgesData !== undefined) {
+    return null;
+  }
+  return failed
+    ? "Speichern nicht möglich: Die JurorInnen wurden nicht geladen. Bitte die Seite neu laden."
+    : "Speichern erst möglich, wenn die JurorInnen geladen sind; sie werden noch geladen.";
+};
 
 /** "2 Einteilungen werden übernommen, 1 wird gelöscht." */
 export const mergeSummary = (rows: MergeRow[], map: KeepState): string => {

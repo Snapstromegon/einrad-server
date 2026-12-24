@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
   canSplit,
+  deleteIds,
+  splitBlocker,
   showsNeeded,
   initialKeep,
   keepIds,
@@ -574,5 +576,49 @@ describe("jury sessions: ride warnings", () => {
       [`EMU23, EMU30: Max Müller fährt in Einzel W Expert 1 (${time})`],
     );
     assert.deepEqual(rideWarningLines(unit, b, assignments, judges, rides), []);
+  });
+});
+
+describe("jury sessions: saving a split", () => {
+  test("blocked while the judges are not loaded, and says why", () => {
+    assert.match(splitBlocker(undefined, false), /werden noch geladen/);
+    assert.match(splitBlocker(undefined, true), /nicht geladen/);
+  });
+
+  test("possible once loaded, also with no judges at all", () => {
+    assert.equal(splitBlocker([[], [], { assignments: [] }], false), null);
+  });
+
+  test("an absence in a removed Durchgang is listed, to be deleted", () => {
+    const unit = unitOf(session("s1", ["A"]), session("s2", ["B"]));
+    const body = { sessions: [{ id: "s1", category_ids: ["A", "B"] }] };
+    const rows = mergeRows(
+      unit,
+      body,
+      [
+        {
+          id: "a",
+          judge_id: "j",
+          session_id: "s2",
+          task: "technical",
+          absent: true,
+        },
+      ],
+      [],
+    );
+    const keep = initialKeep(rows);
+    assert.deepEqual(keep.get("a"), { ticked: false, disabled: true });
+    assert.deepEqual(deleteIds(keep), ["a"]);
+    assert.deepEqual(keepIds(toggleKeep(keep, rows, "a")), []);
+  });
+
+  test("a merge names what it deletes, blocked rows too", () => {
+    const keep = new Map([
+      ["a", { ticked: true, disabled: false }],
+      ["b", { ticked: false, disabled: false }],
+      ["c", { ticked: false, disabled: true }],
+    ]);
+    assert.deepEqual(deleteIds(keep), ["b", "c"]);
+    assert.deepEqual(keepIds(keep), ["a"]);
   });
 });

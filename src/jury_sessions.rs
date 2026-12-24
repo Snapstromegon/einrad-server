@@ -592,6 +592,7 @@ struct RemovedAssignment {
     task: JudgeTask,
     seat: i64,
     reserve: bool,
+    absent: bool,
 }
 
 fn refuse(message: &str) -> HttpError {
@@ -650,8 +651,10 @@ async fn shown_seat_name(
 /// assignments and overrides, an entry without one is new, the unit's
 /// sessions that are not listed are removed. Of a removed session's
 /// assignments only those in `keep` survive, in the listed session that
-/// receives most of its categories (a tie: the earliest in the list); the
-/// rest is deleted. A kept assignment keeps its seat if that is free in its
+/// receives most of its categories (a tie: the earliest in the list); those
+/// in `delete` are deleted, and unless the two name exactly the removed
+/// sessions' assignments (absent ones only in `delete`) the save is refused.
+/// A kept assignment keeps its seat if that is free in its
 /// target (within the target's count), else gets the lowest free one; with
 /// none within the count the save is refused (ADR 0020).
 pub async fn set_sessions(
@@ -660,6 +663,7 @@ pub async fn set_sessions(
     unit: JuryUnitId,
     sessions: Vec<SessionSplit>,
     keep: Vec<JuryAssignmentId>,
+    delete: Vec<JuryAssignmentId>,
 ) -> Result<SplitResult, HttpError> {
     if jury::unit_is_registrable(conn, kind, unit).await?.is_none() {
         return Err(not_found());
@@ -741,14 +745,14 @@ pub async fn set_sessions(
         target_of.insert(*session, listed[best].0);
     }
 
-    // The assignments of the removed sessions, and the ones kept.
+    // The assignments of the removed sessions, and what happens to each.
     let mut of_removed: HashMap<JuryAssignmentId, RemovedAssignment> = HashMap::new();
     for session in &removed {
         for row in sqlx::query!(
             r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId",
                 task as "task!: JudgeTask", seat as "seat!: i64",
-                reserve as "reserve!: bool"
-            FROM jury_assignments WHERE session_id = ? AND NOT absent"#,
+                reserve as "reserve!: bool", absent as "absent!: bool"
+            FROM jury_assignments WHERE session_id = ?"#,
             session
         )
         .fetch_all(&mut *conn)
@@ -762,14 +766,24 @@ pub async fn set_sessions(
                     task: row.task,
                     seat: row.seat,
                     reserve: row.reserve,
+                    absent: row.absent,
                 },
             );
         }
     }
     let keep: HashSet<JuryAssignmentId> = keep.into_iter().collect();
-    if keep.iter().any(|id| !of_removed.contains_key(id)) {
-        return Err(refuse(
-            "Diese Einteilung gehört nicht zu einem zusammengelegten Durchgang.",
+    let delete: HashSet<JuryAssignmentId> = delete.into_iter().collect();
+    // The two lists name exactly these, so nothing is deleted unasked, also
+    // not what a colleague seated meanwhile. An absence can't be kept.
+    if keep.len() + delete.len() != of_removed.len()
+        || of_removed
+            .keys()
+            .any(|id| !keep.contains(id) && !delete.contains(id))
+        || keep.iter().any(|id| of_removed[id].absent)
+    {
+        return Err(HttpError::Conflict(
+            "Die Einteilungen dieser Durchgänge haben sich geändert. Bitte noch einmal speichern."
+                .to_string(),
         ));
     }
 
@@ -839,7 +853,7 @@ pub async fn set_sessions(
         moved: 0,
         deleted: 0,
     };
-    for id in of_removed.keys().filter(|id| !keep.contains(id)) {
+    for id in &delete {
         sqlx::query!("DELETE FROM jury_assignments WHERE id = ?", id)
             .execute(&mut *conn)
             .await?;
@@ -917,13 +931,6 @@ pub async fn set_sessions(
         result.moved += 1;
     }
     for session in &removed {
-        // The history of absences goes with its Durchgang.
-        sqlx::query!(
-            "DELETE FROM jury_assignments WHERE session_id = ? AND absent",
-            session
-        )
-        .execute(&mut *conn)
-        .await?;
         sqlx::query!("DELETE FROM jury_sessions WHERE id = ?", session)
             .execute(&mut *conn)
             .await?;

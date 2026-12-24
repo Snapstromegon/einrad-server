@@ -18,7 +18,7 @@ This refines ADR 0016. A jury unit (the Vorlauf of a heat, or a final) was judge
 
 **A session is named by its categories**: their names joined by ", " (for example `EMU23, EMU30`). A unit with a single session shows no label, so unsplit units read as before. The order of a unit's sessions is derived, never stored: a final's by category `order`, then name (a final has no per-category timeplan position); a heat's by its categories' first timeplan block, then category `order`, then name.
 
-**Re-merging.** When sessions are merged the jury lead keeps individual assignments, not whole sessions: the merge lists every assignment of the sessions being merged, the ticked ones move to the merged session, the others are deleted. A judge may not end up twice in the target.
+**Re-merging.** When sessions are merged the jury lead keeps individual assignments, not whole sessions: the merge lists every assignment of the sessions being merged, the ticked ones move to the merged session, the others are deleted. Absences of the removed sessions are listed as to be deleted. The client names both sets; if they are not exactly the current assignments (someone changed the plan meanwhile, or the client never loaded it), the server refuses and writes nothing. A judge may not end up twice in the target.
 
 **Migration.** Every existing heat and final gets one session holding all its categories, and the existing assignments move into it; session and assignment ids are minted as UUIDv7 in SQL (ADR 0018), the random bits from the database's random source. The down migration merges the sessions: for a judge in several sessions of a unit the assignment of the oldest session wins and the others are dropped.
 

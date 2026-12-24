@@ -18,6 +18,7 @@ import {
   showsNeeded,
   coverage,
   closedReason,
+  deleteIds,
   registrationNote,
   deploymentNote,
   initialKeep,
@@ -38,6 +39,7 @@ import {
   sessionNumber,
   shownUnits,
   MAX_SESSION_NUMBER,
+  splitBlocker,
   splitBody,
   TASKS,
   toggleKeep,
@@ -730,6 +732,7 @@ export default class CupViewAdminJudges extends LitElement {
         >`,
       );
     const invalid = this.invalidChoice.size > 0;
+    const blocker = this.splitBlocker();
     return html`<div class="no-print">${toggle}</div>
       <div class="split-panel no-print">
         <small class="muted"
@@ -745,11 +748,16 @@ export default class CupViewAdminJudges extends LitElement {
             >`
             : nothing
         }
+        ${
+          blocker
+            ? html`<small class="text-warn" role="alert">${blocker}</small>`
+            : nothing
+        }
         <div>
           <button
             class="btn small primary"
             data-unit=${unit.id}
-            ?disabled=${this.saving || invalid}
+            ?disabled=${this.saving || invalid || blocker !== null}
             @click=${this.onSplitSave}
           >
             Speichern
@@ -781,7 +789,11 @@ export default class CupViewAdminJudges extends LitElement {
             ${row.from}${
               state?.disabled
                 ? html`<br /><small class="muted"
-                      >Schon im verbleibenden Durchgang eingeteilt</small
+                      >${
+                        row.absent
+                          ? "Als fehlend vermerkt; der Vermerk wird gelöscht"
+                          : "Schon im verbleibenden Durchgang eingeteilt"
+                      }</small
                     >`
                 : nothing
             }</span
@@ -1630,34 +1642,40 @@ export default class CupViewAdminJudges extends LitElement {
     this.invalidChoice = invalid;
   }
 
+  private splitBlocker() {
+    return splitBlocker(
+      this.judges.value,
+      this.judges.status === TaskStatus.ERROR,
+    );
+  }
+
   private async onSplitSave() {
     const unit = this.units.value?.find((u) => u.id === this.splitting);
-    const plan = this.judges.value?.[2];
-    if (!unit) {
+    const data = this.judges.value;
+    if (!unit || !data) {
       return;
     }
+    const [judges, , plan] = data;
     const body = splitBody(unit, this.choice);
-    const rows = mergeRows(
-      unit,
-      body,
-      plan?.assignments ?? [],
-      this.judges.value?.[0] ?? [],
-    );
+    const rows = mergeRows(unit, body, plan.assignments, judges);
     if (rows.length) {
       this.merging = { body, rows, keep: initialKeep(rows) };
       return;
     }
-    await this.postSplit(body, []);
+    await this.postSplit(body, [], []);
   }
 
   private async postSplit(
     body: SessionSplitBody,
     keep_assignment_ids: string[],
+    delete_assignment_ids: string[],
   ) {
     const result = await this.change(
       () =>
         unwrap(
-          client.setJurySessions({ body: { ...body, keep_assignment_ids } }),
+          client.setJurySessions({
+            body: { ...body, keep_assignment_ids, delete_assignment_ids },
+          }),
         ),
       "Durchgänge speichern",
     );
@@ -1688,7 +1706,11 @@ export default class CupViewAdminJudges extends LitElement {
       return;
     }
     this.closeMerge();
-    await this.postSplit(merging.body, keepIds(merging.keep));
+    await this.postSplit(
+      merging.body,
+      keepIds(merging.keep),
+      deleteIds(merging.keep),
+    );
   }
 
   /** `popover="auto"`: Escape and the backdrop cancel, the safe answer. */
@@ -1831,12 +1853,13 @@ export default class CupViewAdminJudges extends LitElement {
       return result;
     } catch (error) {
       this.error = `${action} fehlgeschlagen: ${errorMessage(error)}`;
-      // A refusal usually means the view was stale: show the current plan.
-      void Promise.all([this.units.run(), this.judges.run()]);
       // The banner is at the top; the refusal may come from further down.
       void this.updateComplete.then(() =>
-        this.errorBanner?.scrollIntoView?.({ block: "nearest" }),
+        this.errorBanner?.scrollIntoView?.({ block: "center" }),
       );
+      // A refusal usually means the view was stale: show the current plan
+      // before the next save is possible.
+      await Promise.all([this.units.run(), this.judges.run()]);
       return undefined;
     } finally {
       this.saving = false;

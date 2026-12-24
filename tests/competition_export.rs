@@ -223,7 +223,10 @@ async fn split(app: &TestApp, admin: &str, unit: &Value, groups: &[&[&str]]) {
     let response = app
         .post(
             "/api/command/set_jury_sessions",
-            json!({ "kind": unit["kind"], "id": unit["id"], "sessions": sessions }),
+            json!({
+                "kind": unit["kind"], "id": unit["id"], "sessions": sessions,
+                "keep_assignment_ids": [], "delete_assignment_ids": [],
+            }),
             Some(admin),
         )
         .await;

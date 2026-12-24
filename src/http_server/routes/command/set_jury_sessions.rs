@@ -23,14 +23,17 @@ pub struct SetJurySessionsBody {
     /// unit's Durchgänge that are not listed are removed (merged).
     pub sessions: Vec<SessionSplit>,
     /// The assignments of the removed Durchgänge to keep. They move to the
-    /// listed Durchgang that receives most of the removed one's categories;
-    /// all others are deleted.
-    #[serde(default)]
+    /// listed Durchgang that receives most of the removed one's categories.
     pub keep_assignment_ids: Vec<JuryAssignmentId>,
+    /// The assignments of the removed Durchgänge to delete. Each of their
+    /// assignments is in exactly one of the two lists; an absent one can only
+    /// be deleted.
+    pub delete_assignment_ids: Vec<JuryAssignmentId>,
 }
 
 /// Split a jury unit into Durchgänge (jury sessions) or merge them again,
-/// in one step. A merge that would seat a judge twice in a Double jury is
+/// in one step. A merge that would seat a judge twice in a Double jury, or
+/// that doesn't say for every assignment whether to keep or delete it, is
 /// refused (409). Jury lead.
 #[utoipa::path(
     post,
@@ -66,6 +69,7 @@ pub async fn set_jury_sessions(
         body.id,
         body.sessions,
         body.keep_assignment_ids,
+        body.delete_assignment_ids,
     )
     .await?;
     transaction.commit().await?;
