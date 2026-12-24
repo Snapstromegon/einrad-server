@@ -268,6 +268,8 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
             s.name,
             s.mode as "mode!: BoardMode",
             s.rotation_seconds,
+            s.show_name as "show_name!: bool",
+            s.show_sidebar as "show_sidebar!: bool",
             b.block as "block!: BoardBlock"
         FROM info_board_states s
         JOIN info_board_state_blocks b ON b.state_id = s.id
@@ -286,6 +288,8 @@ pub async fn export(conn: &mut sqlx::SqliteConnection) -> sqlx::Result<Option<Ex
                 mode: row.mode,
                 rotation_seconds: row.rotation_seconds,
                 blocks: Vec::new(),
+                show_name: row.show_name,
+                show_sidebar: row.show_sidebar,
             });
         }
         if let Some(state) = info_board_states.last_mut() {

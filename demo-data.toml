@@ -1484,6 +1484,7 @@ name = "Pause mit Fotos"
 mode = "rotation"
 rotation_seconds = 15
 blocks = ["random_photos", "countdown", "next_item"]
+show_sidebar = false
 
 # Timeplan entries can also carry their live state: started_at and ended_at.
 [[timeplan]]

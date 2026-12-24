@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  editorOrder,
+  moveBlock,
   mountedBlocks,
   nextBlock,
   nextItemName,
@@ -110,5 +112,53 @@ describe("the running entry", () => {
     expect(
       nextItemName({ items: [custom(1, "Started", "Ehrung")] }),
     ).toBeUndefined();
+  });
+});
+
+describe("the editor's order of all blocks", () => {
+  const all = [
+    "clock",
+    "countdown",
+    "next_item",
+    "random_photos",
+    "award",
+    "break_image",
+  ];
+
+  test("is the fixed one for a state saved in that order", () => {
+    expect(editorOrder([])).toEqual(all);
+    expect(editorOrder(["countdown", "award"])).toEqual(all);
+  });
+
+  test("only swaps the chosen ones into their saved order", () => {
+    expect(editorOrder(["break_image", "clock"])).toEqual([
+      "break_image",
+      "countdown",
+      "next_item",
+      "random_photos",
+      "award",
+      "clock",
+    ]);
+  });
+
+  test("moves a chosen block past the unchosen ones to the next chosen", () => {
+    const chosen = ["clock", "next_item", "award"];
+    expect(moveBlock(all, chosen, "next_item", -1)).toEqual([
+      "next_item",
+      "countdown",
+      "clock",
+      "random_photos",
+      "award",
+      "break_image",
+    ]);
+    expect(moveBlock(all, chosen, "next_item", 1)).toEqual([
+      "clock",
+      "countdown",
+      "award",
+      "random_photos",
+      "next_item",
+      "break_image",
+    ]);
+    expect(moveBlock(all, chosen, "award", 1)).toEqual(all);
   });
 });

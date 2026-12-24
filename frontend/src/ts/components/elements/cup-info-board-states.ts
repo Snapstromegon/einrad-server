@@ -4,11 +4,10 @@ import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
-import { BLOCK_LABELS } from "../../info-board";
+import { BLOCK_LABELS, editorOrder, moveBlock } from "../../info-board";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
-import { lightColors } from "../../styles/theme";
-import { competitionLogo } from "../../utils";
+import { displayColors, lightColors } from "../../styles/theme";
 import "./cup-board-state.js";
 
 type State = schemas.InfoBoardStateListEntry;
@@ -23,12 +22,31 @@ interface Draft {
   mode: schemas.BoardMode;
   /** Kept while the mode is "together". */
   seconds: number;
-  blocks: Block[];
+  /** All blocks, as the editor lists them. */
+  order: Block[];
+  /** The ticked ones. */
+  chosen: Block[];
+  showName: boolean;
+  showSidebar: boolean;
 }
 
-const allBlocks = Object.keys(BLOCK_LABELS) as Block[];
-/** What the preview's Siegerehrung shows in place of an act's photos. */
-const SAMPLE_PHOTOS = [competitionLogo()];
+/** The ticked blocks in the order the board shows them. */
+const draftBlocks = ({ order, chosen }: Draft) =>
+  order.filter((block) => chosen.includes(block));
+
+/**
+ * What the preview's Siegerehrung shows in place of an act's photos: visibly a
+ * sample, so it can't be taken for the break image.
+ */
+const SAMPLE_PHOTOS = [
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" font-family="sans-serif" font-size="36" text-anchor="middle">
+      <rect x="4" y="4" width="392" height="292" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="16 12"/>
+      <text x="200" y="140">Beispiel</text>
+      <text x="200" y="190">Kürfoto</text>
+    </svg>`,
+  )}`,
+];
 
 /**
  * The info board states (ADR 0041): list, edit and delete them, with a
@@ -41,6 +59,7 @@ export default class CupInfoBoardStates extends LitElement {
     iconStyles,
     adminStyles,
     lightColors(".preview"),
+    displayColors(".preview .sidebar"),
     css`
       :host {
         display: block;
@@ -72,6 +91,9 @@ export default class CupInfoBoardStates extends LitElement {
           flex: 1;
         }
       }
+      .unchosen {
+        visibility: hidden;
+      }
       .seconds {
         width: 5em;
       }
@@ -83,11 +105,31 @@ export default class CupInfoBoardStates extends LitElement {
         border: 1px solid var(--color-border);
         background: var(--color-surface);
         color: var(--color-text);
+        display: flex;
+      }
+      .sidebar {
+        flex: 0 0 25%;
+        display: flex;
+        flex-direction: column;
+        gap: 4cqh;
+        padding: 4cqh 2cqh;
+        background: var(--color-surface);
+        color: var(--color-text);
+        font-size: 4cqh;
+        text-align: center;
 
-        div {
-          height: 100%;
-          padding: 5cqh;
+        span {
+          border: 1px dashed;
+          padding: 3cqh 0;
         }
+        span:last-child {
+          flex: 1;
+        }
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        padding: 5cqh;
       }
       .actions {
         display: flex;
@@ -148,7 +190,10 @@ export default class CupInfoBoardStates extends LitElement {
       name: "",
       mode: "together",
       seconds: 10,
-      blocks: ["clock"],
+      order: editorOrder(["clock"]),
+      chosen: ["clock"],
+      showName: true,
+      showSidebar: true,
     });
   }
 
@@ -162,7 +207,10 @@ export default class CupInfoBoardStates extends LitElement {
         name: found.name,
         mode: found.mode,
         seconds: found.rotation_seconds ?? 10,
-        blocks: found.blocks,
+        order: editorOrder(found.blocks),
+        chosen: found.blocks,
+        showName: found.show_name,
+        showSidebar: found.show_sidebar,
       });
     }
   }
@@ -201,21 +249,30 @@ export default class CupInfoBoardStates extends LitElement {
   private onToggle(e: Event) {
     const input = e.target as HTMLInputElement;
     const block = input.dataset.block as Block;
-    const blocks = this.draft?.blocks ?? [];
+    const chosen = this.draft?.chosen ?? [];
     this.change({
-      blocks: input.checked
-        ? [...blocks, block]
-        : blocks.filter((b) => b !== block),
+      chosen: input.checked
+        ? [...chosen, block]
+        : chosen.filter((b) => b !== block),
     });
+  }
+
+  private onShowName(e: Event) {
+    this.change({ showName: (e.target as HTMLInputElement).checked });
+  }
+
+  private onShowSidebar(e: Event) {
+    this.change({ showSidebar: (e.target as HTMLInputElement).checked });
   }
 
   private onMove(e: Event) {
     const { block, by } = (e.currentTarget as HTMLElement).dataset;
-    const blocks = [...(this.draft?.blocks ?? [])];
-    const from = blocks.indexOf(block as Block);
-    const [moved] = blocks.splice(from, 1);
-    blocks.splice(from + Number(by), 0, moved!);
-    this.change({ blocks });
+    if (this.draft) {
+      const { order, chosen } = this.draft;
+      this.change({
+        order: moveBlock(order, chosen, block as Block, Number(by)),
+      });
+    }
   }
 
   private onCancel() {
@@ -237,7 +294,9 @@ export default class CupInfoBoardStates extends LitElement {
               mode: draft.mode,
               rotation_seconds:
                 draft.mode === "rotation" ? draft.seconds : null,
-              blocks: draft.blocks,
+              blocks: draftBlocks(draft),
+              show_name: draft.showName,
+              show_sidebar: draft.showSidebar,
             },
           }),
         ),
@@ -248,18 +307,14 @@ export default class CupInfoBoardStates extends LitElement {
   }
 
   private renderBlockChoice(draft: Draft) {
-    // The chosen ones first, in their order.
-    const blocks = [
-      ...draft.blocks,
-      ...allBlocks.filter((b) => !draft.blocks.includes(b)),
-    ];
+    const chosen = draftBlocks(draft);
     return html`<fieldset>
       <legend>Bausteine</legend>
       ${repeat(
-        blocks,
+        draft.order,
         (block) => block,
         (block) => {
-          const index = draft.blocks.indexOf(block);
+          const index = chosen.indexOf(block);
           return html`<div class="block">
             <label>
               <input
@@ -269,43 +324,70 @@ export default class CupInfoBoardStates extends LitElement {
                 @change=${this.onToggle}
               />
               ${BLOCK_LABELS[block]}
+              ${
+                block === "break_image"
+                  ? html`<small>(mit Siegerehrung nur, wenn diese kein Foto zeigt)</small>`
+                  : nothing
+              }
             </label>
-            ${
-              index < 0
-                ? nothing
-                : html`<button
-                      type="button"
-                      class="icon-btn"
-                      data-block=${block}
-                      data-by="-1"
-                      aria-label="${BLOCK_LABELS[block]} nach oben"
-                      ?disabled=${index === 0}
-                      @click=${this.onMove}
-                    >
-                      arrow_upward
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-btn"
-                      data-block=${block}
-                      data-by="1"
-                      aria-label="${BLOCK_LABELS[block]} nach unten"
-                      ?disabled=${index === draft.blocks.length - 1}
-                      @click=${this.onMove}
-                    >
-                      arrow_downward
-                    </button>`
-            }
+            <button
+              type="button"
+              class=${classMap({ "icon-btn": true, unchosen: index < 0 })}
+              data-block=${block}
+              data-by="-1"
+              aria-label="${BLOCK_LABELS[block]} nach oben"
+              ?disabled=${index === 0}
+              @click=${this.onMove}
+            >
+              arrow_upward
+            </button>
+            <button
+              type="button"
+              class=${classMap({ "icon-btn": true, unchosen: index < 0 })}
+              data-block=${block}
+              data-by="1"
+              aria-label="${BLOCK_LABELS[block]} nach unten"
+              ?disabled=${index === chosen.length - 1}
+              @click=${this.onMove}
+            >
+              arrow_downward
+            </button>
           </div>`;
         },
       )}
     </fieldset>`;
   }
 
+  private renderExtras(draft: Draft) {
+    return html`<fieldset>
+      <legend>Außerdem zeigen</legend>
+      <div class="block">
+        <label>
+          <input
+            type="checkbox"
+            .checked=${draft.showName}
+            @change=${this.onShowName}
+          />
+          Name des Eintrags
+        </label>
+      </div>
+      <div class="block">
+        <label>
+          <input
+            type="checkbox"
+            .checked=${draft.showSidebar}
+            @change=${this.onShowSidebar}
+          />
+          Seitenleiste
+        </label>
+      </div>
+    </fieldset>`;
+  }
+
   private renderEditor(draft: Draft) {
     const valid =
       !!draft.name.trim() &&
-      draft.blocks.length > 0 &&
+      draft.chosen.length > 0 &&
       (draft.mode === "together" || draft.seconds > 0);
     return html`<div class="editor">
       <form @submit=${this.onSave}>
@@ -346,7 +428,7 @@ export default class CupInfoBoardStates extends LitElement {
               </label>`
             : nothing
         }
-        ${this.renderBlockChoice(draft)}
+        ${this.renderBlockChoice(draft)} ${this.renderExtras(draft)}
         <div class="actions">
           <button class="btn primary" ?disabled=${this.busy || !valid}>
             Speichern
@@ -357,12 +439,20 @@ export default class CupInfoBoardStates extends LitElement {
         </div>
       </form>
       <div class="preview" aria-label="Vorschau des Info-Boards">
-        <div>
+        ${
+          draft.showSidebar
+            ? html`<div class="sidebar">
+                <span>Titel</span><span>Logo, Fotos</span><span>Zeitplan</span>
+              </div>`
+            : nothing
+        }
+        <div class="main">
           <cup-board-state
             .state=${{
               mode: draft.mode,
               rotation_seconds: draft.seconds,
-              blocks: draft.blocks,
+              blocks: draftBlocks(draft),
+              show_name: draft.showName,
             }}
             label="Mittagspause"
             .countdownEnd=${this.previewEnd}

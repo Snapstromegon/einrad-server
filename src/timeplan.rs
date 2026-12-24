@@ -684,6 +684,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             s.id as "id!: InfoBoardStateId",
             s.mode as "mode!: BoardMode",
             s.rotation_seconds,
+            s.show_name as "show_name!: bool",
+            s.show_sidebar as "show_sidebar!: bool",
             b.block as "block?: BoardBlock"
         FROM info_board_states s
         LEFT JOIN info_board_state_blocks b ON b.state_id = s.id
@@ -698,6 +700,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             mode: row.mode,
             rotation_seconds: row.rotation_seconds,
             blocks: Vec::new(),
+            show_name: row.show_name,
+            show_sidebar: row.show_sidebar,
         });
         state.blocks.extend(row.block);
     }

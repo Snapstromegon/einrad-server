@@ -25,6 +25,11 @@ pub struct SaveInfoBoardStateBody {
     rotation_seconds: Option<i64>,
     /// In order, each once.
     blocks: Vec<BoardBlock>,
+    /// Whether the entry's or break's name shows.
+    #[serde(default = "crate::utils::default_true")]
+    show_name: bool,
+    #[serde(default = "crate::utils::default_true")]
+    show_sidebar: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -88,10 +93,13 @@ pub async fn save_info_board_state(
                 )));
             }
             sqlx::query!(
-                "UPDATE info_board_states SET name = ?, mode = ?, rotation_seconds = ? WHERE id = ?",
+                "UPDATE info_board_states SET name = ?, mode = ?, rotation_seconds = ?,
+                    show_name = ?, show_sidebar = ? WHERE id = ?",
                 name,
                 body.mode,
                 body.rotation_seconds,
+                body.show_name,
+                body.show_sidebar,
                 id
             )
             .execute(&mut *tx)
@@ -104,11 +112,15 @@ pub async fn save_info_board_state(
         None => {
             let id = InfoBoardStateId::new();
             sqlx::query!(
-                "INSERT INTO info_board_states (id, name, mode, rotation_seconds) VALUES (?, ?, ?, ?)",
+                "INSERT INTO info_board_states
+                    (id, name, mode, rotation_seconds, show_name, show_sidebar)
+                    VALUES (?, ?, ?, ?, ?, ?)",
                 id,
                 name,
                 body.mode,
-                body.rotation_seconds
+                body.rotation_seconds,
+                body.show_name,
+                body.show_sidebar
             )
             .execute(&mut *tx)
             .await?;

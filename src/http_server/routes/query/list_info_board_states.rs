@@ -19,6 +19,9 @@ pub struct InfoBoardStateListEntry {
     /// Only for a rotation.
     rotation_seconds: Option<i64>,
     blocks: Vec<BoardBlock>,
+    /// Whether the entry's or break's name shows.
+    show_name: bool,
+    show_sidebar: bool,
     /// A default state: its name stays and it can't be deleted.
     is_default: bool,
 }
@@ -47,6 +50,8 @@ pub async fn list_info_board_states(
             s.name,
             s.mode as "mode!: BoardMode",
             s.rotation_seconds,
+            s.show_name as "show_name!: bool",
+            s.show_sidebar as "show_sidebar!: bool",
             b.block as "block?: BoardBlock"
         FROM info_board_states s
         LEFT JOIN info_board_state_blocks b ON b.state_id = s.id
@@ -65,6 +70,8 @@ pub async fn list_info_board_states(
                 mode: row.mode,
                 rotation_seconds: row.rotation_seconds,
                 blocks: Vec::new(),
+                show_name: row.show_name,
+                show_sidebar: row.show_sidebar,
             });
         }
         if let Some(state) = states.last_mut() {

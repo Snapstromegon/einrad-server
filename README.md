@@ -368,7 +368,8 @@ Event day setup:
   act it shows the newest photo, in breaks random recent ones, and a QR code
   to the photos if `[competition] photos_url` is set. During a custom
   timeplan entry and a break inside a start block it shows the entry's label
-  and the blocks of its **info board state**, chosen in the admin timeplan:
+  and the blocks of its **info board state** (which also says
+  whether the name and the sidebar show), chosen in the admin timeplan:
   clock, countdown, next item, random photos, break image and ceremony,
   together or one after the other. Veranstalter edit the states under
   "Anzeigen", with a preview. While the state has the ceremony block, the

@@ -25,6 +25,33 @@ export const BLOCK_LABELS: Record<Block, string> = {
   break_image: "Pausenbild",
 };
 
+const ALL_BLOCKS = Object.keys(BLOCK_LABELS) as Block[];
+
+/**
+ * The editor's order of all blocks: the unchosen ones at their fixed places,
+ * the places of the chosen ones filled in the saved order.
+ */
+export const editorOrder = (saved: readonly Block[]): Block[] => {
+  const rest = [...saved];
+  return ALL_BLOCKS.map((block) =>
+    saved.includes(block) ? rest.shift()! : block,
+  );
+};
+
+/** Swaps a chosen block with the next chosen one before (-1) or after it. */
+export const moveBlock = (
+  order: readonly Block[],
+  chosen: readonly Block[],
+  block: Block,
+  by: number,
+): Block[] => {
+  const picked = order.filter((b) => chosen.includes(b));
+  const other = picked[picked.indexOf(block) + by];
+  return order.map((b) =>
+    other && b === block ? other : other && b === other ? block : b,
+  );
+};
+
 /** The blocks that fill the picture area; the others are lines of text. */
 export const PICTURE_BLOCKS: ReadonlySet<Block> = new Set([
   "random_photos",
