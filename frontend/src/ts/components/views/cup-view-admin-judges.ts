@@ -77,10 +77,6 @@ export default class CupViewAdminJudges extends LitElement {
         width: 4.5em;
       }
 
-      td.name input {
-        min-width: 14em;
-      }
-
       td input.override {
         width: 4.5em;
       }
