@@ -89,8 +89,8 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// of a tab that is hidden and silent for minutes to once a minute.
 const LOCAL_PLAYBACK_FRESH: Duration = Duration::from_secs(75);
 
-/// How long the hub gathers changes before it stores them, so a dragged
-/// volume slider isn't a write per step.
+/// The hub stores its state once nothing changed for this long, so a dragged
+/// volume slider is written once: a write holds up the reads of commands.
 const STORE_AFTER: Duration = Duration::from_millis(250);
 /// How long it waits to try again after the database failed.
 const STORE_RETRY: Duration = Duration::from_secs(5);
@@ -605,8 +605,16 @@ impl PlayerHub {
         tokio::spawn(async move {
             loop {
                 changed.notified().await;
-                tokio::time::sleep(STORE_AFTER).await;
                 let Some(hub) = hub.upgrade() else { return };
+                let mut before = Self::to_store(&hub.lock());
+                loop {
+                    tokio::time::sleep(STORE_AFTER).await;
+                    let now = Self::to_store(&hub.lock());
+                    if before.covers(&now) {
+                        break;
+                    }
+                    before = now;
+                }
                 if let Err(e) = hub.store().await {
                     warn!("Couldn't store the player state: {e}");
                     tokio::time::sleep(STORE_RETRY).await;
