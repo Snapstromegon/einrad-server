@@ -31,7 +31,6 @@ import {
   songDownloadUrl,
   songUrl,
   videoViewUrl,
-  showDismissable,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
@@ -444,7 +443,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     this.observeHeader();
     this.scrollToAnchoredAct();
     if (this.photoDialog && !this.photoDialog.open) {
-      showDismissable(this.photoDialog);
+      this.photoDialog.showModal();
     }
   }
 
@@ -1308,6 +1307,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (!act) return nothing;
     const label = actParticipantsLabel(act);
     return html`<dialog
+      closedby="any"
       aria-label="Kürfotos"
       @close=${this.onPhotosClosed}
     >

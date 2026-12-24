@@ -6,7 +6,6 @@ import { kuerfotoStore } from "../../kuerfoto-store";
 import { actRanges, type TimeRange } from "../../kuerfotos";
 import { adminStyles, touchStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
-import { showDismissable } from "../../utils";
 import "./cup-photo-grid.js";
 
 type PhotoInfo = schemas.PhotoInfo;
@@ -97,13 +96,14 @@ export default class CupKuerfotoPicker extends LitElement {
   });
 
   override firstUpdated() {
-    showDismissable(this.dialog);
+    this.dialog.showModal();
     void this.timeplanPoll.runNow();
   }
 
   override render() {
     const count = this.selected.length;
     return html`<dialog
+      closedby="any"
       aria-labelledby="title"
       @close=${this.onClose}
     >
