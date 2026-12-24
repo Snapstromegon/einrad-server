@@ -2,7 +2,7 @@ import { consume } from "@lit/context";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { PollController, unwrap } from "../../api";
+import { ApiError, errorMessage, PollController, unwrap } from "../../api";
 import { LivePoll } from "../../live-socket";
 import { pairingUrl } from "../../displays";
 import { client, type schemas } from "../../apiClient";
@@ -437,6 +437,8 @@ export default class CupViewInfoBoard extends LitElement {
   @state() access: "checking" | "granted" | "pairing" = "checking";
   /** The code the pairing screen shows. */
   @state() pairingPin?: string;
+  /** Why the server gives no code, e.g. while the rack in the hall leads. */
+  @state() private pairingRefused?: string;
   private loggedIn = false;
   /** Set once the login is known; the display poll waits for it. */
   private started = false;
@@ -517,10 +519,29 @@ export default class CupViewInfoBoard extends LitElement {
       this.kuerfotos = [];
     }
     this.access = "pairing";
-    this.pairingPin =
-      status.state === "pairing"
-        ? status.pin
-        : (await unwrap(client.requestPairingCode({ signal }))).pin;
+    if (status.state === "pairing") {
+      this.pairingPin = status.pin;
+      return;
+    }
+    // Once refused, ask for a code again only when the server takes changes.
+    if (
+      this.pairingRefused &&
+      (await unwrap(client.getRackStatus({ signal }))).in_charge
+    ) {
+      return;
+    }
+    try {
+      this.pairingPin = (
+        await unwrap(client.requestPairingCode({ signal }))
+      ).pin;
+      this.pairingRefused = undefined;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 409)) {
+        throw error;
+      }
+      this.pairingPin = undefined;
+      this.pairingRefused = errorMessage(error);
+    }
   }
 
   async refreshVideo(signal?: AbortSignal) {
@@ -818,8 +839,10 @@ export default class CupViewInfoBoard extends LitElement {
           : nothing
       }
       <p>
-        Zum Koppeln unter „Anzeigen“ in der Verwaltung den Code eingeben oder
-        den QR-Code scannen.
+        ${
+          this.pairingRefused ??
+          "Zum Koppeln unter „Anzeigen“ in der Verwaltung den Code eingeben oder den QR-Code scannen."
+        }
       </p>
     </div>`;
   }
