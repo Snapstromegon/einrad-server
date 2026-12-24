@@ -16,10 +16,12 @@ export default class CupVideoUpload extends LitElement {
     adminStyles,
     css`
       :host {
-        display: inline-flex;
+        display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 0.25rem;
+        /* Its own line that wraps, also in a table cell that doesn't. */
+        white-space: normal;
       }
 
       progress {

@@ -330,6 +330,11 @@ export default class CupViewAdminActsOverview extends LitElement {
         background: var(--color-primary-soft);
       }
 
+      /* In the centered music column. */
+      cup-video-upload {
+        justify-content: center;
+      }
+
       .reason {
         color: var(--color-warning-strong);
       }
