@@ -1229,6 +1229,11 @@ pub struct InfoBoardStateConfig {
     pub rotation_seconds: Option<i64>,
     /// In order.
     pub blocks: Vec<BoardBlock>,
+    /// Whether the entry's or break's name shows.
+    #[serde(default = "crate::utils::default_true")]
+    pub show_name: bool,
+    #[serde(default = "crate::utils::default_true")]
+    pub show_sidebar: bool,
 }
 
 fn is_zero(value: &f64) -> bool {

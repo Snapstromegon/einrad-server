@@ -227,8 +227,24 @@ async fn the_board_gets_only_what_is_shown_and_what_the_event_shows() {
     assert_eq!(screen["entry"]["photos"], Value::Null);
     assert_eq!(screen["entry"]["place"], 2);
     switch(true, false).await;
+    // Without a photo there is nothing to show: the group's title stands.
+    assert_eq!(ceremony.board().await["entry"], Value::Null);
+    let originals = ceremony.app.data_path().join("photos/original");
+    std::fs::create_dir_all(&originals).unwrap();
+    std::fs::write(originals.join("a.jpg"), b"photo").unwrap();
+    sqlx::query(
+        "INSERT INTO kuerfotos (id, act_id, source_kind, source, original_file, resized_file,
+            status, created_at)
+        VALUES (?, ?, 'url', 'https://example.org/a.jpg', 'a.jpg', 'a.jpg', 'available',
+            '2027-02-13 12:00:00+00:00')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(erika)
+    .execute(&ceremony.app.db)
+    .await
+    .unwrap();
     let screen = ceremony.board().await;
-    assert_eq!(screen["entry"]["photos"], json!([]));
+    assert_eq!(screen["entry"]["photos"].as_array().unwrap().len(), 1);
     assert_eq!(screen["entry"]["place"], Value::Null);
     assert_eq!(screen["entry"]["names"], json!([]));
     assert_eq!(screen["entry"]["clubs"], json!([]));

@@ -78,3 +78,31 @@ async fn existing_rows_keep_what_the_board_shows_and_down_gives_show_photos_back
     assert_eq!(texts(&db, photos).await, ["1", "1", "0"]);
     assert_eq!(texts(&db, next).await, ["timeplan 9", "timeplan_slots 8"]);
 }
+
+/// States made before the switches keep showing name and sidebar, and down
+/// takes only the switches away.
+#[tokio::test]
+async fn existing_states_show_name_and_sidebar() {
+    const STATES_ONLY: i64 = 20261224120000;
+    let db = common::in_memory().await;
+    let migrator = sqlx::migrate!("./migrations");
+    migrator.run_to(STATES_ONLY, &db).await.unwrap();
+    exec(
+        &db,
+        "INSERT INTO info_board_states (id, name, mode) VALUES (x'05', 'Eigener', 'together')",
+    )
+    .await;
+
+    migrator.run(&db).await.unwrap();
+
+    let flags = "SELECT DISTINCT show_name || ' ' || show_sidebar FROM info_board_states";
+    assert_eq!(texts(&db, flags).await, ["1 1"]);
+    let refused = sqlx::query("UPDATE info_board_states SET show_sidebar = 2")
+        .execute(&db)
+        .await;
+    assert!(refused.is_err());
+
+    migrator.undo(&db, STATES_ONLY).await.unwrap();
+    let names = "SELECT name FROM info_board_states WHERE id = x'05'";
+    assert_eq!(texts(&db, names).await, ["Eigener"]);
+}
