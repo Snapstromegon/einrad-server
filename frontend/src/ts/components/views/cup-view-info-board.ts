@@ -4,7 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
 import { pairingUrl } from "../../displays";
-import { nextItemName, plannedEnd, runningBoardState } from "../../info-board";
+import { nextItemName, runningBoardState } from "../../info-board";
 import { client, type schemas } from "../../apiClient";
 import { displayColors, lightColors } from "../../styles/theme";
 import "../elements/cup-timeplan.js";
@@ -20,6 +20,7 @@ import {
   systemStatusContext,
 } from "../../contexts/systemStatus";
 import {
+  plannedEnd,
   actClubNames,
   actParticipantsLabel,
   blockOf,

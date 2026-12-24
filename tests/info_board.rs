@@ -424,6 +424,26 @@ earliest_start = 2027-06-05T09:00:00+02:00
     assert_eq!(entry_blocks(&app, "Ansprache").await, json!(["clock"]));
 }
 
+/// The switch meant nothing on a start block, so it is dropped there.
+#[tokio::test]
+async fn an_old_start_block_with_show_photos_false_still_loads() {
+    let (app, admin) = setup().await;
+    let old = r#"
+[[timeplan]]
+kind = "acts"
+label = "Schaulaufen"
+show_photos = false
+earliest_start = 2027-06-05T09:00:00+02:00
+"#;
+    seed::apply(&app.db, Some(&file_with(old)), true)
+        .await
+        .unwrap();
+
+    let export = app.get("/api/query/export_competition", Some(&admin)).await;
+    let file = export.body.as_str().unwrap();
+    assert!(file.contains("Schaulaufen"), "{file}");
+}
+
 #[tokio::test]
 async fn a_file_naming_an_unknown_state_is_refused() {
     let (app, _) = setup().await;

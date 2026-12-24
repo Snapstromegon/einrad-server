@@ -7,6 +7,7 @@ import { nextBlock, PICTURE_BLOCKS, visibleBlocks } from "../../info-board";
 import { breakImage } from "../../utils";
 import "./cup-clock.js";
 import "./cup-countdown.js";
+import type { CupFotobox } from "./cup-fotobox.js";
 import "./cup-fotobox.js";
 import "./cup-kuerfoto-slideshow.js";
 
@@ -181,7 +182,7 @@ export default class CupBoardState extends LitElement {
   }
 
   private onPhotosLoad(e: Event) {
-    this.noRandomPhotos = (e.target as HTMLElement).hasAttribute("invisible");
+    this.noRandomPhotos = (e.target as CupFotobox).invisible;
   }
 
   /** One per block: a new block needs one here and a label. */

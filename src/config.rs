@@ -1148,8 +1148,18 @@ fn is_true(value: &bool) -> bool {
 }
 
 impl TimeplanEntryConfig {
+    /// As given, else a start block with a category or final, else a custom
+    /// entry.
+    pub fn entry_kind(&self) -> EntryKind {
+        EntryKind::derive(
+            self.kind,
+            self.category.is_some() || self.final_name.is_some(),
+        )
+    }
+
+    /// Start blocks have no state; the old switch meant nothing there.
     fn convert_show_photos(mut self) -> Self {
-        if self.show_photos.take() == Some(false) {
+        if self.show_photos.take() == Some(false) && self.entry_kind() == EntryKind::Custom {
             self.info_board_state
                 .get_or_insert_with(|| "Nur Uhr".into());
         }

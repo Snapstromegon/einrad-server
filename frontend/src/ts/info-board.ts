@@ -105,12 +105,6 @@ export const nextItemName = (timeplan: schemas.Timeplan) => {
   return customOf(following)?.label ?? blockOf(following)?.description;
 };
 
-/** The end of something that started at `startedAt` and takes `seconds`. */
-export const plannedEnd = (
-  startedAt: string | null | undefined,
-  seconds: number,
-) => (startedAt ? new Date(Date.parse(startedAt) + seconds * 1000) : undefined);
-
 /** The default states, whose names the server keeps. */
 export const DEFAULT_ENTRY_STATE = "Siegerehrung";
 export const DEFAULT_BREAK_STATE = "Countdown";

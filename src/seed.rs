@@ -633,15 +633,6 @@ pub fn unscheduled_final_warnings(
         .collect()
 }
 
-/// The kind of a timeplan entry of the file: as given, else a start block
-/// with a category or final, else a custom entry.
-fn entry_kind(entry: &TimeplanEntryConfig) -> EntryKind {
-    EntryKind::derive(
-        entry.kind,
-        entry.category.is_some() || entry.final_name.is_some(),
-    )
-}
-
 /// Checks that every timeplan entry is either a category entry for a known
 /// category, a final entry for a known final (each final once) or a custom
 /// entry with a label and a duration. A start block given as
@@ -654,7 +645,7 @@ pub fn validate_timeplan(
     let mut planned_finals = HashSet::new();
     for (index, entry) in timeplan.iter().enumerate() {
         let position = index + 1;
-        let kind = entry_kind(entry);
+        let kind = entry.entry_kind();
         if entry.internal && !kind.can_be_internal() {
             return Err(format!(
                 "Timeplan entry {position}: only custom entries can be internal."
@@ -1268,11 +1259,6 @@ fn dropped_warning(dropped: &Dropped) -> Option<String> {
     ))
 }
 
-/// Writes the file's competition with `id`, its categories, heats, finals
-/// and timeplan, replacing what the database has (ADR 0005): the planning
-/// that depends on them is dropped, club data is kept. Judge registrations
-/// follow their heat or final by name; the others go on the unmapped list
-/// (`judge_registration_unmapped`) in the same transaction.
 /// Makes the file's states the database's; the default states stay, also if
 /// the file leaves them out. A file without states changes nothing. Call it
 /// while no timeplan entry uses a state.
@@ -1340,6 +1326,11 @@ async fn write_info_board_states(
     Ok(())
 }
 
+/// Writes the file's competition with `id`, its categories, heats, finals
+/// and timeplan, replacing what the database has (ADR 0005): the planning
+/// that depends on them is dropped, club data is kept. Judge registrations
+/// follow their heat or final by name; the others go on the unmapped list
+/// (`judge_registration_unmapped`) in the same transaction.
 async fn write(
     conn: &mut sqlx::SqliteConnection,
     file: &CompetitionFile,
@@ -1659,7 +1650,7 @@ async fn write(
         for (position, entry) in (1_i64..).zip(timeplan) {
             let duration_seconds = entry.duration_minutes.map(|m| (m * 60.0).round() as i64);
             let einfahrzeit_seconds = entry.einfahrzeit_minutes.map(|m| (m * 60.0).round() as i64);
-            let kind = entry_kind(entry);
+            let kind = entry.entry_kind();
             // `validate_timeplan` checked that the final exists.
             let final_id = match &entry.final_name {
                 Some(name) => Some(

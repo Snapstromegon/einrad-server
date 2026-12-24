@@ -265,15 +265,19 @@ export const currentTimeplanBreak = (timeplan: Timeplan) => {
   return slot && "Break" in slot ? slot.Break : undefined;
 };
 
+/** The end of something that started at `startedAt` and takes `seconds`. */
+export const plannedEnd = (
+  startedAt: string | null | undefined,
+  seconds: number,
+) => (startedAt ? new Date(Date.parse(startedAt) + seconds * 1000) : undefined);
+
 /**
  * The planned end of a started break: `started_at + duration_seconds`. It
  * doesn't end by itself there, only with "Weiter". `undefined` before it
  * started.
  */
 export const breakEnd = (pause: TimeplanBreak) =>
-  pause.started_at
-    ? new Date(Date.parse(pause.started_at) + pause.duration_seconds * 1000)
-    : undefined;
+  plannedEnd(pause.started_at, pause.duration_seconds);
 
 /** The next act (or finalist) to start. */
 export const nextTimeplanAct = (timeplan: Timeplan) => {

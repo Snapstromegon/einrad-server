@@ -168,7 +168,8 @@ export default class CupInfoBoardStates extends LitElement {
   }
 
   private onDelete(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset.id ?? "";
+    const { id = "", name } = (e.currentTarget as HTMLElement).dataset;
+    if (!confirm(`Zustand „${name}“ wirklich löschen?`)) return;
     return this.run("Löschen fehlgeschlagen", async () => {
       await unwrap(client.deleteInfoBoardState({ body: { id } }));
       if (this.draft?.id === id) {
@@ -414,6 +415,7 @@ export default class CupInfoBoardStates extends LitElement {
                     : html`<button
                         class="btn danger small"
                         data-id=${s.id}
+                        data-name=${s.name}
                         aria-label="${s.name} löschen"
                         ?disabled=${this.busy}
                         @click=${this.onDelete}

@@ -2,7 +2,6 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   nextBlock,
   nextItemName,
-  plannedEnd,
   runningBoardState,
   visibleBlocks,
 } from "../src/ts/info-board.ts";
@@ -90,11 +89,4 @@ describe("the running entry", () => {
       nextItemName({ items: [custom(1, "Started", "Ehrung")] }),
     ).toBeUndefined();
   });
-});
-
-test("something ends its duration after it started", () => {
-  expect(plannedEnd("2027-06-05T10:00:00Z", 90)?.toISOString()).toBe(
-    "2027-06-05T10:01:30.000Z",
-  );
-  expect(plannedEnd(null, 90)).toBeUndefined();
 });
