@@ -14,7 +14,6 @@ use common::{
 use einrad_server::{
     ids::{ActId, UserId},
     jwt::JWTClaims,
-    live::{Event, Topic},
     player::{ControllerMessage, Timing, ws::ACCESS_LOST},
 };
 use serde_json::{Value, json};
