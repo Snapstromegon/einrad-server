@@ -15,6 +15,10 @@ const storedVideos = (count: number) =>
   count === 1
     ? "1 heruntergeladenes Video"
     : `${count} heruntergeladene Videos`;
+const uploadedVideos = (count: number) =>
+  count === 1
+    ? "1 hochgeladene Videodatei"
+    : `${count} hochgeladene Videodateien`;
 import "../elements/cup-federation-representatives.js";
 import "../elements/cup-nextcloud-profiles.js";
 import "../elements/cup-video-share-roots.js";
@@ -234,47 +238,57 @@ export default class CupViewAdminSystem extends LitElement {
             />
             Videos der Videoqualifikation auf dem Server herunterladen</label
           >
+          <!-- The limits apply to uploaded videos too, also while downloads are off. -->
+          <form @submit=${this.onSaveSizeLimits}>
+              <label
+                >Maximale Größe pro Video (GiB)
+                <input
+                  type="number"
+                  name="max_video_gib"
+                  min="1"
+                  step="1"
+                  .value=${s.video_max_size_gib?.toString() ?? ""}
+                  placeholder="${s.video_max_size_gib_default} (Standard)"
+                />
+              </label>
+              <label
+                >Speicher insgesamt (GiB)
+                <input
+                  type="number"
+                  name="storage_cap_gib"
+                  min="1"
+                  step="1"
+                  .value=${s.video_storage_cap_gib?.toString() ?? ""}
+                  placeholder="unbegrenzt"
+                />
+              </label>
+              <button type="submit">Speichern</button>
+            </form>
           ${
-            s.video_downloads
-              ? html`<form @submit=${this.onSaveSizeLimits}>
-                  <label
-                    >Maximale Größe pro Video (GiB)
-                    <input
-                      type="number"
-                      name="max_video_gib"
-                      min="1"
-                      step="1"
-                      .value=${s.video_max_size_gib?.toString() ?? ""}
-                      placeholder="${s.video_max_size_gib_default} (Standard)"
-                    />
-                  </label>
-                  <label
-                    >Speicher insgesamt (GiB)
-                    <input
-                      type="number"
-                      name="storage_cap_gib"
-                      min="1"
-                      step="1"
-                      .value=${s.video_storage_cap_gib?.toString() ?? ""}
-                      placeholder="unbegrenzt"
-                    />
-                  </label>
-                  <button type="submit">Speichern</button>
-                </form>`
-              : s.stored_videos > 0
-                ? html`<p>
-                    Noch ${storedVideos(s.stored_videos)}
-                    (${formatSize(s.stored_video_bytes)}) auf dem Server.
-                    <button
-                      class="btn danger"
-                      type="button"
-                      data-count=${s.stored_videos}
-                      @click=${this.onDeleteAllVideos}
-                    >
-                      Alle heruntergeladenen Videos löschen
-                    </button>
-                  </p>`
-                : nothing
+            s.stored_videos + s.uploaded_videos > 0
+              ? html`<p>
+                  Auf dem Server:
+                  <b
+                    >${formatSize(s.stored_video_bytes + s.uploaded_video_bytes)}</b
+                  >, davon ${storedVideos(s.stored_videos)}
+                  (${formatSize(s.stored_video_bytes)}) und
+                  ${uploadedVideos(s.uploaded_videos)}
+                  (${formatSize(s.uploaded_video_bytes)}). Beides zählt gegen
+                  „Speicher insgesamt“.
+                </p>`
+              : nothing
+          }
+          ${
+            !s.video_downloads && s.stored_videos > 0
+              ? html`<button
+                  class="btn danger"
+                  type="button"
+                  data-count=${s.stored_videos}
+                  @click=${this.onDeleteAllVideos}
+                >
+                  Alle heruntergeladenen Videos löschen
+                </button>`
+              : nothing
           }
           <cup-nextcloud-profiles
             scope="system"

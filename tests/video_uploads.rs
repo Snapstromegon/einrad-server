@@ -303,6 +303,22 @@ async fn an_upload_wins_over_the_downloaded_copy_until_it_is_deleted() {
 }
 
 #[tokio::test]
+async fn the_system_view_shows_what_the_storage_cap_counts() {
+    let s = setup().await;
+    download_a_copy(&s).await;
+    uploaded(&s, &mp4("mine")).await;
+    let settings = s
+        .app
+        .get("/api/query/get_system_settings", Some(&s.admin))
+        .await
+        .body;
+    assert_eq!(settings["stored_videos"], 1);
+    assert_eq!(settings["stored_video_bytes"], "downloaded".len());
+    assert_eq!(settings["uploaded_videos"], 1);
+    assert_eq!(settings["uploaded_video_bytes"], mp4("mine").len());
+}
+
+#[tokio::test]
 async fn uploads_and_downloads_share_the_storage_cap() {
     let s = setup().await;
     set_cap(&s, 1).await;
