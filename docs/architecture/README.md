@@ -19,6 +19,7 @@ The HTTP API is **CQRS-shaped**: every API call is either a **command** (`POST /
 | [05-logic-and-persistence.md](05-logic-and-persistence.md) | Where logic and SQL live: handler style vs. helper modules, reconciled with #238/#370 in ADR 0025 |
 | [06-naming.md](06-naming.md) | Endpoint verbs, DTO names, OpenAPI tags |
 | [07-non-cqrs-surfaces.md](07-non-cqrs-surfaces.md) | Websocket, static assets, files from state, setup, metrics |
+| [08-frontend-components.md](08-frontend-components.md) | Shared styles and elements of the frontend, how to split a view |
 | [backlog.md](backlog.md) | Every action item, prioritised, ready to turn into issues |
 | [open-questions.md](open-questions.md) | Decisions only the maintainer can make before some items can start |
 

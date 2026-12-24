@@ -5,6 +5,7 @@ import { client } from "../../../apiClient";
 import { type ClubData, responsibleIsContact } from "../../../club-data";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
 import { type Competition, formatDate, formatMoney } from "../../../utils";
 import { dataChanged, navigateTo } from "./events";
 import { loadPref, savePref } from "./prefs";
@@ -151,7 +152,7 @@ export default class CupClubStepClub extends LitElement {
         </p>
       </div>
 
-      ${this.error ? html`<p class="banner error" role="alert">${this.error}</p>` : nothing}
+      ${this.error ? html`<cup-banner tone="error">${this.error}</cup-banner>` : nothing}
 
       <section class="card">
         <header>
@@ -293,7 +294,7 @@ export default class CupClubStepClub extends LitElement {
       </p>
       ${
         this.responsibleError
-          ? html`<p class="banner error" role="alert">${this.responsibleError}</p>`
+          ? html`<cup-banner tone="error">${this.responsibleError}</cup-banner>`
           : nothing
       }
       ${

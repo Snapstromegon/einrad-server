@@ -12,6 +12,7 @@ import {
 import { competitionName } from "../../utils";
 import { authStyles } from "../../styles/auth";
 import { resetStyles } from "../../styles/base";
+import "../ui/cup-banner.js";
 
 @customElement("cup-view-verify-email")
 export default class CupViewVerifyEmail extends LitElement {
@@ -62,7 +63,9 @@ export default class CupViewVerifyEmail extends LitElement {
           complete: () => html`<p>Email erfolgreich verifiziert!</p>`,
           pending: () => html`<p>Verifiziere Email...</p>`,
           error: () =>
-            html`<p id="error">Fehler: ${(this.verificationTask.error as Error).message}</p>`,
+            html`<cup-banner tone="error"
+              >Fehler: ${(this.verificationTask.error as Error).message}</cup-banner
+            >`,
         })}
         <a href="/">Zurück zur Startseite</a>
       </div>

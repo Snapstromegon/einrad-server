@@ -21,6 +21,7 @@ import {
 } from "../../utils";
 import { keyed } from "lit/directives/keyed.js";
 import "../elements/club/cup-club-portal.js";
+import "../ui/cup-banner.js";
 
 /** The club an admin is looking at, from `?club=` in the URL. */
 const clubFromUrl = () => new URLSearchParams(location.search).get("club");
@@ -353,9 +354,7 @@ export default class CupViewHome extends LitElement {
       <p class="hint">Keine E-Mail bekommen? Schau auch im Spam-Ordner nach.</p>
       ${
         this.error
-          ? html`<p class="banner error" role="alert" style="margin-top:1rem">
-              ${this.error}
-            </p>`
+          ? html`<cup-banner tone="error" style="margin-top:1rem">${this.error}</cup-banner>`
           : nothing
       }
       <div class="actions" style="margin-top:1rem">
@@ -398,9 +397,7 @@ export default class CupViewHome extends LitElement {
       }
       ${
         this.error
-          ? html`<p class="banner error" role="alert" style="margin-top:1rem">
-              ${this.error}
-            </p>`
+          ? html`<cup-banner tone="error" style="margin-top:1rem">${this.error}</cup-banner>`
           : nothing
       }
       <form class="create" style="margin-top:1rem" @submit=${this.createClub}>
@@ -417,14 +414,14 @@ export default class CupViewHome extends LitElement {
           <i class="material-icon">add_circle</i> Verein anlegen
         </button>
       </form>
-      <p class="banner info" style="margin-top:1rem; white-space: normal">
+      <cup-banner tone="info" style="margin-top:1rem; white-space: normal">
         <i class="material-icon">info</i>
         <span class="grow"
           ><strong>Ohne Verein?</strong> Wer nicht für einen Verein startet,
           legt einen „Verein“ mit dem Namen der FahrerIn an, die angemeldet
           werden soll, z. B. „Anna Muster“.</span
         >
-      </p>
+      </cup-banner>
     </section>`;
   }
 
