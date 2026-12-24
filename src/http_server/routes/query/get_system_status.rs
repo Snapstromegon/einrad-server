@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use axum::{Extension, Json};
 use tracing::instrument;
 
 use crate::{
     competition::{Competition, Features},
-    http_server::HttpError,
+    http_server::{HttpError, HttpServerOptions},
+    rack,
     reloadable_sqlite::ReloadableSqlite,
     system_settings,
     system_status::Capabilities,
@@ -39,21 +42,33 @@ pub struct SystemStatus {
         (status=200, content_type="application/json", body=SystemStatus),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn get_system_status(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     capabilities: Capabilities,
 ) -> Result<Json<SystemStatus>, HttpError> {
     let db = db.get().await.clone();
     let competition = Competition::current(&db).await?;
     let features = Features::of(competition.as_ref());
+    // What the public start list shows goes with the plan it shows.
+    let (startlist_published, start_numbers_sealed) = match rack::shown(&db, &options.rack).await? {
+        Some(shown) => (
+            shown.plan.is_some(),
+            shown.plan.is_some_and(|plan| plan.start_numbers_sealed),
+        ),
+        None => (
+            Competition::startlist_published(&db).await?,
+            Competition::start_numbers_sealed(&db).await?,
+        ),
+    };
     Ok(Json(SystemStatus {
         capabilities,
         competition,
         jury_registration: features.jury_registration,
         moderation_input: features.moderation_input,
-        startlist_published: Competition::startlist_published(&db).await?,
-        start_numbers_sealed: Competition::start_numbers_sealed(&db).await?,
+        startlist_published,
+        start_numbers_sealed,
         smtp_configured: system_settings::get(&db).await?.smtp().is_some(),
     }))
 }

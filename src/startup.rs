@@ -19,6 +19,7 @@ use crate::{
     normalize,
     photos::Photos,
     player::PlayerHub,
+    rack::Rack,
     reloadable_sqlite::ReloadableSqlite,
     seed::{self, Report},
     setup, system_settings,
@@ -96,6 +97,9 @@ pub async fn build(
     let video_downloads = VideoDownloads::new(DownloadSettings::default());
     video_downloads.start(db.clone(), settings.data_path.clone());
 
+    let rack = Arc::new(Rack::new(settings.rack));
+    rack.start(db.clone(), &live);
+
     let server = HttpServer::new(
         HttpServerOptions {
             bind_address: settings.http_address,
@@ -104,6 +108,7 @@ pub async fn build(
             reload_db_token: settings.reload_db_token,
             metrics_token: settings.metrics_token,
             competition_file_id: report.file_id.clone(),
+            rack,
             video_downloads,
         },
         db,

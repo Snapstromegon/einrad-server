@@ -134,7 +134,7 @@ async fn permitted(viewer: &Viewer) -> Option<bool> {
     viewer.may(Permission::ControlMusic).await
 }
 
-async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+pub(crate) async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let close = CloseFrame {
         code,
         reason: reason.into(),

@@ -35,6 +35,7 @@ pub mod normalize;
 pub mod people;
 pub mod photos;
 pub mod player;
+pub mod rack;
 pub mod redacted;
 pub mod reloadable_sqlite;
 pub mod rider_registration;

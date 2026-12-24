@@ -363,7 +363,13 @@ Event day setup:
 3. Run the server in the venue's local network. Over plain http set
    `INSECURE_COOKIES=true`, otherwise the login cookie is `Secure` and the
    browsers drop it.
-4. After the event, upload the database with `make sync-up` and make the
+4. Show the live plan on the public server (optional, ADR 0044): set the same
+   `RACK_TOKEN` on both servers and `RACK_PUSH_URL` (the public server's base
+   URL) on the venue server only. On the public server, switch on "Das Rack in
+   der Halle führt den Wettkampf" on the System page, best before step 2: it
+   then refuses changes and shows the plan the venue server pushes. The System
+   page of the venue server shows whether pushing works.
+5. After the event, upload the database with `make sync-up` and make the
    online server load it: log in as a Systemadmin and call `POST /api/command/reload_db`,
    or, if `RELOAD_DB_TOKEN` is set, as any logged-in user with
    `POST /api/command/reload_db?token=<RELOAD_DB_TOKEN>`.

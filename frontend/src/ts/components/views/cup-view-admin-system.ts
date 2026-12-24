@@ -17,6 +17,7 @@ const storedVideos = (count: number) =>
     : `${count} heruntergeladene Videos`;
 import "../elements/cup-federation-representatives.js";
 import "../elements/cup-nextcloud-profiles.js";
+import "../elements/cup-rack-settings.js";
 import "../elements/cup-video-share-roots.js";
 import "../elements/cup-work-queues.js";
 
@@ -288,6 +289,7 @@ export default class CupViewAdminSystem extends LitElement {
             @changed=${this.reloadSettings}
           ></cup-video-share-roots>`,
       })}
+      <cup-rack-settings></cup-rack-settings>
       <h2>Hintergrundaufgaben</h2>
       <cup-work-queues></cup-work-queues>
       <h2>Verbandsvertreter für die Videoqualifikation</h2>

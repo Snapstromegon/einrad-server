@@ -1,10 +1,16 @@
+use std::sync::Arc;
+
 use crate::ids::{ActId, CategoryId, RiderId};
-use axum::{Extension, Json};
+use axum::{Extension, Json, http::StatusCode};
+use sqlx::{Connection, SqliteConnection};
 use tracing::instrument;
 
 use crate::{
     act_type::ActType,
-    http_server::{ClientError, HttpError, extractor::startlist::StartlistAccess},
+    http_server::{
+        ClientError, HttpError, HttpServerOptions, extractor::startlist::StartlistAccess,
+    },
+    rack,
     reloadable_sqlite::ReloadableSqlite,
     timeplan::{self, Start},
 };
@@ -19,7 +25,7 @@ pub struct StartlistActParticipant {
     is_replacement: bool,
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct StartlistAct {
     id: ActId,
     name: String,
@@ -42,7 +48,8 @@ pub struct StartlistAct {
 /// The public startlist: all acts with a category, in start order.
 ///
 /// Public once an admin published it (403 before, except for the organizer
-/// team), so it leaves out the riders' ages and club ids.
+/// team), so it leaves out the riders' ages and club ids. While the rack in
+/// the hall is in charge, it is the list the rack pushed (ADR 0044).
 #[utoipa::path(
     get,
     tags=["query", "acts"],
@@ -54,11 +61,22 @@ pub struct StartlistAct {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn startlist(
-    _: StartlistAccess,
+    access: Option<StartlistAccess>,
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
 ) -> Result<Json<Vec<StartlistAct>>, HttpError> {
+    let forbidden = HttpError::StatusCode(StatusCode::FORBIDDEN);
+    let db = db.get().await.clone();
+    if let Some(shown) = rack::shown(&db, &options.rack).await? {
+        return Ok(Json(shown.plan.ok_or(forbidden)?.startlist));
+    }
+    access.ok_or(forbidden)?;
+    Ok(Json(load(&mut *db.acquire().await?).await?))
+}
+
+pub(crate) async fn load(db: &mut SqliteConnection) -> sqlx::Result<Vec<StartlistAct>> {
     pub struct DBStartlistAct {
         id: ActId,
         name: String,
@@ -90,7 +108,6 @@ pub async fn startlist(
             }
         }
     }
-    let db = db.get().await.clone();
     // One read transaction, so acts and numbers fit together.
     let mut tx = db.begin().await?;
     let numbers = timeplan::load(&mut tx).await?.start_numbers;
@@ -116,15 +133,14 @@ pub async fn startlist(
     )
     .fetch_all(&mut *tx)
     .await?;
-    Ok(Json(
-        acts.into_iter()
-            .map(|db_act| {
-                let start_number = numbers.get(&Start::Act(db_act.id)).copied();
-                StartlistAct {
-                    start_number,
-                    ..db_act.into()
-                }
-            })
-            .collect(),
-    ))
+    Ok(acts
+        .into_iter()
+        .map(|db_act| {
+            let start_number = numbers.get(&Start::Act(db_act.id)).copied();
+            StartlistAct {
+                start_number,
+                ..db_act.into()
+            }
+        })
+        .collect())
 }

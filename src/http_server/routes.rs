@@ -6,6 +6,7 @@ pub mod http_types;
 mod logo;
 mod photos;
 pub mod query;
+mod rack_gate;
 mod video_form;
 
 use axum::{Extension, Router, extract::Request, http::HeaderName, middleware, routing::get};
@@ -151,6 +152,7 @@ pub fn get_api_router(
         .route("/api/photos/{id}", get(photos::image))
         .route("/api/video-form/bundled", get(video_form::bundled))
         .route("/api/video-form/uploaded", get(video_form::uploaded))
+        .route_layer(middleware::from_fn(rack_gate::refuse_while_in_charge))
         .route_layer(middleware::from_fn(metrics::track_http))
         .route("/metrics", get(metrics::metrics_handler))
         .merge(SwaggerUi::new("/swagger").url("/openapi.json", openapi))

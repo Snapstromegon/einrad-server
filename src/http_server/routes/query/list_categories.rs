@@ -1,14 +1,18 @@
 use crate::ids::{CategoryId, HeatId};
-use axum::{Extension, Json};
+use std::sync::Arc;
+
+use axum::{Extension, Json, extract::Query};
+use sqlx::SqliteConnection;
 use tracing::instrument;
 
 use crate::{
     act_type::ActType,
-    http_server::{ClientError, HttpError, extractor::auth::Auth},
+    http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Auth},
+    rack,
     reloadable_sqlite::ReloadableSqlite,
 };
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct Category {
     id: CategoryId,
     name: String,
@@ -31,31 +35,50 @@ pub struct Category {
     heat: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+pub struct ListCategoriesQuery {
+    /// What the public start list shows: the rack's while it is in charge.
+    #[serde(default)]
+    public: bool,
+}
+
 /// Get information about a club.
 #[utoipa::path(
     get,
     tags=["query"],
     path="/list_categories",
+    params(ListCategoriesQuery),
     responses(
         (status=200, content_type="application/json", body=Vec<Category>),
         (status=404, content_type="application/json", body=ClientError),
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, options))]
 pub async fn list_categories(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(options): Extension<Arc<HttpServerOptions>>,
     auth: Option<Auth>,
+    Query(query): Query<ListCategoriesQuery>,
 ) -> Result<Json<Vec<Category>>, HttpError> {
     let db = db.get().await.clone();
-    let club_categories = sqlx::query_as!(
+    if query.public
+        && let Some(plan) = rack::shown(&db, &options.rack).await?
+        && let Some(plan) = plan.plan
+    {
+        return Ok(Json(plan.categories));
+    }
+    Ok(Json(load(&mut *db.acquire().await?).await?))
+}
+
+pub(crate) async fn load(db: &mut SqliteConnection) -> sqlx::Result<Vec<Category>> {
+    sqlx::query_as!(
         Category,
         r#"
         SELECT id as "id!: CategoryId", name as "name!", description, min_age, under_age, act_type as "act_type: ActType", is_single_male, "order", einfahrzeit_seconds, act_duration_seconds, judge_duration_seconds, heat_id as "heat_id: HeatId", (SELECT name FROM heats WHERE heats.id = categories.heat_id) as heat
         FROM categories ORDER BY "order" ASC
         "#
     )
-    .fetch_all(&db)
-    .await?;
-    Ok(Json(club_categories))
+    .fetch_all(db)
+    .await
 }

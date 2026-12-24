@@ -38,12 +38,13 @@ use axum::{
 };
 use einrad_server::ids::{ActId, CategoryId, ClubId, FinalId, HeatId, RiderId, UserId};
 use einrad_server::{
-    config::CompetitionFile,
+    config::{CompetitionFile, RackConfig},
     http_server::{HttpServerOptions, routes::get_api_router},
     jwt::JWTConfig,
     live::LiveBus,
     photos::{Photos, PhotosSettings},
     player::PlayerHub,
+    rack::Rack,
     reloadable_sqlite::ReloadableSqlite,
     seed,
     system_settings::{self, SmtpSettings},
@@ -75,6 +76,8 @@ pub struct TestApp {
     pub photos: Arc<Photos>,
     pub live: LiveBus,
     pub video_downloads: Arc<VideoDownloads>,
+    pub rack: Arc<Rack>,
+    reloadable: ReloadableSqlite,
 }
 
 /// Directory removed again when dropped.
@@ -213,6 +216,34 @@ pub async fn set_registration_status(db: &SqlitePool, status: &StatusOptions) {
     .unwrap();
 }
 
+/// What a test server differs in; the rest is as by default.
+struct Setup<'a> {
+    smtp: Option<SmtpSettings>,
+    mailpit: Option<Mailpit>,
+    /// The id in the competition file the server started with.
+    competition_file_id: Option<&'a str>,
+    /// The system config's token.
+    reload_db_token: Option<&'a str>,
+    /// The file `reload_db` reopens.
+    db_url: &'a str,
+    video_downloads: Arc<VideoDownloads>,
+    rack: RackConfig,
+}
+
+impl Default for Setup<'_> {
+    fn default() -> Self {
+        Self {
+            smtp: None,
+            mailpit: None,
+            competition_file_id: None,
+            reload_db_token: None,
+            db_url: "",
+            video_downloads: VideoDownloads::new(DownloadSettings::default()),
+            rack: RackConfig::default(),
+        }
+    }
+}
+
 impl TestApp {
     /// The id of the heat with the code `name`: the admin API addresses
     /// heats by it.
@@ -234,10 +265,39 @@ impl TestApp {
             .unwrap_or_else(|e| panic!("no final {name}: {e}"))
     }
 
+    /// A server on an existing database, not seeded again, with `rack` as
+    /// its `[rack]` config and `db_url` as the file `reload_db` reopens.
+    pub async fn with_rack(db: SqlitePool, db_url: &str, rack: RackConfig) -> Self {
+        Self::build_with(
+            db,
+            Setup {
+                reload_db_token: Some(RELOAD_DB_TOKEN),
+                db_url,
+                rack,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// The server's router, to serve it on a socket of the test's own.
+    pub fn router(&self) -> Router {
+        self.router.clone()
+    }
+
+    /// Pushes the public plan once, as the rack's loop would.
+    pub async fn push_plan(&self) -> bool {
+        self.rack.push(&self.reloadable).await
+    }
+
+    /// Starts the rack's push loop.
+    pub fn start_pushing(&self) {
+        self.rack.start(self.reloadable.clone(), &self.live);
+    }
+
     /// Another server on the same database, with a live bus of its own.
     pub async fn second_instance(&self) -> Self {
-        let downloads = VideoDownloads::new(DownloadSettings::default());
-        Self::build_with(self.db.clone(), None, None, None, None, "", downloads).await
+        Self::build_with(self.db.clone(), Setup::default()).await
     }
 
     /// App without a mail server; sending a mail makes the request fail.
@@ -309,12 +369,10 @@ impl TestApp {
         let smtp = smtp("smtp://127.0.0.1:1");
         Self::build_with(
             db,
-            smtp,
-            None,
-            None,
-            None,
-            "",
-            VideoDownloads::new(DownloadSettings::default()),
+            Setup {
+                smtp,
+                ..Default::default()
+            },
         )
         .await
     }
@@ -327,12 +385,12 @@ impl TestApp {
         let url = format!("sqlite://{}", dir.join("db.sqlite").display());
         Self::build_with(
             db,
-            smtp,
-            None,
-            None,
-            Some(RELOAD_DB_TOKEN),
-            &url,
-            VideoDownloads::new(DownloadSettings::default()),
+            Setup {
+                smtp,
+                reload_db_token: Some(RELOAD_DB_TOKEN),
+                db_url: &url,
+                ..Default::default()
+            },
         )
         .await
     }
@@ -345,27 +403,27 @@ impl TestApp {
     ) -> Self {
         Self::build_with(
             db,
-            smtp,
-            mailpit,
-            competition_file_id,
-            Some(RELOAD_DB_TOKEN),
-            "",
-            VideoDownloads::new(DownloadSettings::default()),
+            Setup {
+                smtp,
+                mailpit,
+                competition_file_id,
+                reload_db_token: Some(RELOAD_DB_TOKEN),
+                ..Default::default()
+            },
         )
         .await
     }
 
-    /// `competition_file_id` the id in the competition file the server
-    /// started with, `reload_db_token` the system config's token.
-    async fn build_with(
-        db: SqlitePool,
-        smtp: Option<SmtpSettings>,
-        mailpit: Option<Mailpit>,
-        competition_file_id: Option<&str>,
-        reload_db_token: Option<&str>,
-        db_url: &str,
-        video_downloads: Arc<VideoDownloads>,
-    ) -> Self {
+    async fn build_with(db: SqlitePool, setup: Setup<'_>) -> Self {
+        let Setup {
+            smtp,
+            mailpit,
+            competition_file_id,
+            reload_db_token,
+            db_url,
+            video_downloads,
+            rack,
+        } = setup;
         let mut validation = Validation::new(Algorithm::HS512);
         validation.validate_aud = false;
         let jwt = Arc::new(JWTConfig::new(
@@ -376,6 +434,7 @@ impl TestApp {
             true,
         ));
         let data_dir = TempDir::new();
+        let rack = Arc::new(Rack::new(rack));
         let options = HttpServerOptions {
             bind_address: "127.0.0.1:0".into(),
             base_url: BASE_URL.into(),
@@ -384,6 +443,7 @@ impl TestApp {
             metrics_token: Some(METRICS_TOKEN.into()),
             competition_file_id: competition_file_id.map(Into::into),
             video_downloads: video_downloads.clone(),
+            rack: rack.clone(),
         };
         // What a start does with SMTP from the CLI, environment or file.
         system_settings::apply_configured_smtp(&db, smtp.as_ref())
@@ -411,6 +471,8 @@ impl TestApp {
             photos,
             live,
             video_downloads,
+            rack,
+            reloadable,
         }
     }
 
@@ -421,12 +483,12 @@ impl TestApp {
         let smtp = smtp("smtp://127.0.0.1:1");
         Self::build_with(
             db,
-            smtp,
-            None,
-            None,
-            Some(RELOAD_DB_TOKEN),
-            "",
-            VideoDownloads::new(settings),
+            Setup {
+                smtp,
+                reload_db_token: Some(RELOAD_DB_TOKEN),
+                video_downloads: VideoDownloads::new(settings),
+                ..Default::default()
+            },
         )
         .await
     }
