@@ -13,18 +13,20 @@ use std::{fmt, str::FromStr};
 use serde::Serialize;
 use tokio::sync::broadcast;
 
-use crate::ids::UserId;
+use crate::{ids::UserId, player::Playback};
 
 /// Events a socket may fall behind before it has to resync.
 pub const CAPACITY: usize = 64;
 
 /// Something a client can subscribe to; who may see it is decided in
-/// [`ws`]. As text: `timeplan`, `startlist`, `user.<id>`.
+/// [`ws`]. As text: `timeplan`, `startlist`, `playback`, `user.<id>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(into = "String")]
 pub enum Topic {
     Timeplan,
     Startlist,
+    /// What plays now; its events carry it ([`Event::Playback`]).
+    Playback,
     /// What concerns one user alone, e.g. their roles.
     User(UserId),
 }
@@ -34,6 +36,7 @@ impl fmt::Display for Topic {
         match self {
             Topic::Timeplan => f.write_str("timeplan"),
             Topic::Startlist => f.write_str("startlist"),
+            Topic::Playback => f.write_str("playback"),
             Topic::User(id) => write!(f, "user.{id}"),
         }
     }
@@ -50,6 +53,7 @@ impl FromStr for Topic {
         match s {
             "timeplan" => Ok(Topic::Timeplan),
             "startlist" => Ok(Topic::Startlist),
+            "playback" => Ok(Topic::Playback),
             _ => s
                 .strip_prefix("user.")
                 .and_then(|id| id.parse().ok())
@@ -65,10 +69,13 @@ impl From<Topic> for String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
     /// What the topic stands for changed; no data, the client refetches.
     Changed(Topic),
+    /// What plays now on this server's players. It stays in this server, as
+    /// another one's hub would tell its own, empty one (ADR 0038).
+    Playback(Playback),
     /// Anything may have changed, e.g. the database was replaced: goes to
     /// every socket.
     Resync,
@@ -104,8 +111,10 @@ impl LiveBus {
     pub fn publish(&self, event: impl Into<Event>) {
         let event = event.into();
         self.deliver(event);
-        // Nobody listening is fine: no broker is configured.
-        let _ = self.outgoing.send(event);
+        if !matches!(event, Event::Playback(_)) {
+            // Nobody listening is fine: no broker is configured.
+            let _ = self.outgoing.send(event);
+        }
     }
 
     /// To this server's sockets only.
@@ -129,11 +138,12 @@ mod tests {
         for topic in [
             Topic::Timeplan,
             Topic::Startlist,
+            Topic::Playback,
             Topic::User(UserId::new()),
         ] {
             assert_eq!(topic.to_string().parse::<Topic>().unwrap(), topic);
         }
-        for unknown in ["", "user", "user.x", "Timeplan", "playback"] {
+        for unknown in ["", "user", "user.x", "Timeplan", "Playback"] {
             assert!(unknown.parse::<Topic>().is_err(), "{unknown}");
         }
     }

@@ -54,16 +54,18 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 | server | `{"type": "changed", "topic": "timeplan"}` | Refetch. |
 | server | `{"type": "resync"}` | Events may be missing (the socket fell behind, the database was replaced, or the server (re)connected to NATS): refetch everything. |
 | server | `{"type": "heartbeat"}` | Sent with every ping: browsers can't see those. |
+| server | `{"type": "playback", "playback": {...}}` | What plays and where it is, on the `playback` topic; `volume` only for those with `control_music`. |
 | server | `{"type": "error", "message": "..."}` | Unknown topic or message; the set is unchanged. |
 
 | Topic | Changes when | Who gets it |
 |---|---|---|
 | `timeplan` | timeplan, its progress and order, heats, finals, and whatever changes the start list | everyone once the start list is published, before that `ViewUnpublishedStartlist` |
 | `startlist` | acts, their riders and order, categories | like `timeplan` |
+| `playback` | the current song, its position or the volume | `view_playback`; the event carries the state, the volume only with `control_music` |
 | `user.<id>` | the user's roles | that user |
 
 Who gets a topic is looked up for every event (`src/live/ws.rs`). A viewer without access gets nothing, so after unpublishing, anonymous clients are not told. Events are at-most-once, and predicted times move with the clock without one: clients keep a slow refresh. The server pings every 10 s and closes a socket that is silent for 30 s or doesn't take a message. A lookup that fails sends `resync` instead.
 
 ### Between servers
 
-With `[nats] url` (`NATS_URL`) set, `src/live/nats.rs` carries the live bus over core NATS: one subject `<prefix>.<topic>` or `<prefix>.resync` per event, no payload. Sockets and their access checks stay the same; the broker knows no users. See ADR 0038.
+With `[nats] url` (`NATS_URL`) set, `src/live/nats.rs` carries the live bus over core NATS: one subject `<prefix>.<topic>` or `<prefix>.resync` per event, no payload. Sockets and their access checks stay the same; the broker knows no users. Playback events stay on their own server and never go over NATS. See ADR 0038.

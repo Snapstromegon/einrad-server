@@ -11,9 +11,12 @@ use common::{
     TestApp,
     ws::{TIMEOUT, Ws},
 };
-use einrad_server::ids::ActId;
-use einrad_server::live::{Event, Topic};
-use einrad_server::player::Timing;
+use einrad_server::{
+    ids::{ActId, UserId},
+    jwt::JWTClaims,
+    live::{Event, Topic},
+    player::{ControllerMessage, Timing, ws::ACCESS_LOST},
+};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -854,13 +857,13 @@ async fn the_award_queue_plays_songs_on_demand() {
 }
 
 #[tokio::test]
-async fn the_playback_is_public() {
+async fn the_playback_shows_what_the_music_control_plays() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     let admin = app.create_admin().await;
     let address = app.serve().await;
     let (mut controller, _) = controller(address, &admin).await;
-    let idle = app.get("/api/query/get_playback", None).await;
+    let idle = app.get("/api/query/get_playback", Some(&admin)).await;
     assert_eq!(idle.status, StatusCode::OK);
     assert_eq!(idle.body["state"], "idle");
     assert_eq!(idle.body["act_id"], Value::Null);
@@ -879,7 +882,7 @@ async fn the_playback_is_public() {
         .await;
     let deadline = Instant::now() + TIMEOUT;
     let playback = loop {
-        let playback = app.get("/api/query/get_playback", None).await.body;
+        let playback = app.get("/api/query/get_playback", Some(&admin)).await.body;
         if playback["act_id"] == json!(act_id) {
             break playback;
         }
@@ -892,7 +895,7 @@ async fn the_playback_is_public() {
     // Closing the music control ends it.
     controller.close().await;
     let deadline = Instant::now() + TIMEOUT;
-    while app.get("/api/query/get_playback", None).await.body["state"] != "idle" {
+    while app.get("/api/query/get_playback", Some(&admin)).await.body["state"] != "idle" {
         assert!(
             Instant::now() < deadline,
             "the playback stayed after closing"
@@ -2286,4 +2289,168 @@ async fn a_video_act_without_a_copy_runs_but_plays_nothing() {
             break;
         }
     }
+}
+
+/// Access that is checked while a socket is open, not only when it connects.
+async fn expect_lost(socket: &mut Ws) {
+    let (code, reason) = socket.close_frame().await.expect("a close frame");
+    assert_eq!(code, ACCESS_LOST);
+    assert!(reason.contains("Kein Zugriff"), "{reason}");
+}
+
+async fn drop_roles(app: &TestApp, user: UserId) {
+    sqlx::query("DELETE FROM user_roles WHERE user_id = ?")
+        .bind(user)
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+async fn music_user(app: &TestApp) -> (UserId, String) {
+    let id = app.create_user_with_roles("Max", &["music_control"]).await;
+    (id, app.cookie_for(id))
+}
+
+/// Cookie of a login that counts for about two more seconds (tokens count
+/// for 60 s past their expiry).
+fn expiring_cookie(app: &TestApp, user: UserId) -> String {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let claims = JWTClaims::new(user, u64::try_from(now - 58).unwrap());
+    let token =
+        jsonwebtoken::encode(&app.jwt.get_header(), &claims, app.jwt.encoding_key()).unwrap();
+    format!("jwt={token}")
+}
+
+#[tokio::test]
+async fn a_music_control_without_the_role_cannot_control_the_music() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (max, cookie) = music_user(&app).await;
+    let address = app.serve().await;
+    let (mut max_control, _) = controller(address, &cookie).await;
+    let (mut other, _) = controller(address, &admin).await;
+
+    drop_roles(&app, max).await;
+    max_control
+        .send(json!({ "type": "volume", "volume": 0.25 }))
+        .await;
+    expect_lost(&mut max_control).await;
+
+    // Not run: the other music control still sees the full volume.
+    let (_player, _) = player(address, &admin, &mut other, "Tonpult").await;
+    let (_, state) = controller(address, &admin).await;
+    assert_eq!(state["volume"], 1.0);
+}
+
+#[tokio::test]
+async fn a_music_control_without_access_gets_no_more_states() {
+    for loss in ["role", "user", "login"] {
+        let app = TestApp::new(common::in_memory_migrated().await).await;
+        let admin = app.create_admin().await;
+        let (max, cookie) = music_user(&app).await;
+        let cookie = match loss {
+            "login" => expiring_cookie(&app, max),
+            _ => cookie,
+        };
+        let address = app.serve().await;
+        let (mut max_control, _) = controller(address, &cookie).await;
+
+        match loss {
+            "role" => drop_roles(&app, max).await,
+            "user" => {
+                sqlx::query("DELETE FROM users WHERE id = ?")
+                    .bind(max)
+                    .execute(&app.db)
+                    .await
+                    .unwrap();
+            }
+            _ => tokio::time::sleep(Duration::from_millis(3500)).await,
+        }
+        // A player joining is a state change for every music control.
+        let mut joining = Ws::connect(address, &player_path("mode=player"), &admin).await;
+        joining.next().await;
+        expect_lost(&mut max_control).await;
+    }
+}
+
+#[tokio::test]
+async fn a_player_without_access_gets_no_more_commands() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (max, cookie) = music_user(&app).await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &cookie, &mut control, "Tonpult").await;
+    select(&mut control, &id).await;
+    tonpult
+        .wait_for("activation", |m| {
+            m["type"] == "active" && m["active"] == true
+        })
+        .await;
+    tonpult.wait_for("volume", |m| m["type"] == "volume").await;
+
+    drop_roles(&app, max).await;
+    control.send(json!({ "type": "play" })).await;
+    expect_lost(&mut tonpult).await;
+    control
+        .wait_state("the player marked as gone", |s| {
+            connected(s, "Tonpult") == Some(false)
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_player_without_access_is_closed_at_its_next_report() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let (max, cookie) = music_user(&app).await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, _) = player(address, &cookie, &mut control, "Tonpult").await;
+
+    drop_roles(&app, max).await;
+    tonpult.send(status("playing", 12.0)).await;
+    expect_lost(&mut tonpult).await;
+}
+
+#[tokio::test]
+async fn a_failed_read_keeps_the_player_going_and_refuses_the_music_control() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let admin = app.create_admin().await;
+    let address = app.serve().await;
+    let (mut control, _) = controller(address, &admin).await;
+    let (mut tonpult, id) = player(address, &admin, &mut control, "Tonpult").await;
+    select(&mut control, &id).await;
+    tonpult.wait_for("volume", |m| m["type"] == "volume").await;
+
+    // The states of the selection, before nothing can be checked anymore.
+    control.read_for(Duration::from_millis(300)).await;
+    let break_roles = "ALTER TABLE user_roles RENAME TO user_roles_gone";
+    sqlx::query(break_roles).execute(&app.db).await.unwrap();
+
+    // The music control's command is refused.
+    control.send(json!({ "type": "pause" })).await;
+    let error = control.wait_for("an error", |m| m["type"] == "error").await;
+    assert!(
+        error["message"].as_str().unwrap().contains("nicht geprüft"),
+        "{error}"
+    );
+    // The player keeps its connection, and gets what the server sends it.
+    tonpult.send(status("playing", 12.0)).await;
+    app.player_hub
+        .command(ControllerMessage::Stop)
+        .await
+        .unwrap();
+    tonpult.wait_for("stop", |m| m["type"] == "stop").await;
+    // A state that can't be checked ends the music control's connection,
+    // without saying that its access is lost: it reconnects.
+    assert_eq!(control.closed().await, Some(1011));
+
+    sqlx::query("ALTER TABLE user_roles_gone RENAME TO user_roles")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let (mut control, _) = controller(address, &admin).await;
+    control.send(json!({ "type": "play" })).await;
+    tonpult.wait_for("play", |m| m["type"] == "play").await;
 }

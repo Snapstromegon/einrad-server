@@ -351,7 +351,7 @@ export type ConnectionState = "connecting" | "open" | "closed";
 /** The part of `WebSocket` the client uses; replaced in the tests. */
 export interface SocketLike {
   onopen: ((event: unknown) => void) | null;
-  onclose: ((event: { code?: number }) => void) | null;
+  onclose: ((event: { code?: number; reason?: string }) => void) | null;
   onerror: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   send(data: string): void;
@@ -369,25 +369,40 @@ export interface PlayerSocketOptions<In> {
   createSocket?: (url: string) => SocketLike;
 }
 
+/** The player websocket's close code for a lost login or role. */
+export const ACCESS_LOST = 4001;
+/** What the server says when it closes with `ACCESS_LOST`. */
+const ACCESS_LOST_REASON = "Kein Zugriff mehr: abgemeldet oder Rolle entzogen.";
+
 /**
  * The server closes a player's connection with this when the same player
  * connects again; reconnecting would take it away from the newer one.
  */
 export const REPLACED = 4000;
 
+/** Why the server won't take a socket back, after one of the closes above. */
+export interface Refusal {
+  code: typeof REPLACED | typeof ACCESS_LOST;
+  /** What to tell the viewer. */
+  label: string;
+}
+
 /**
  * A JSON websocket that reconnects on its own: after 1 s, then twice as long
  * each time up to 10 s, starting over at 1 s once a connection worked.
- * `send` drops messages while disconnected and returns `false` then.
+ * `send` drops messages while disconnected and returns `false` then. A close
+ * with `ACCESS_LOST` or `REPLACED` ends the retries until `reconnect`; after
+ * `ACCESS_LOST` also until `allow` says the viewer has the permission again.
  */
 export class PlayerSocket<In, Out> {
-  /** Why it doesn't reconnect by itself, after a close with `REPLACED`. */
-  refused: string | null = null;
   state: ConnectionState = "closed";
   /** Failed attempts since the last open connection. */
   failures = 0;
   /** When the next attempt starts (ms since the epoch), while waiting. */
   retryAt: number | null = null;
+  /** Why it doesn't reconnect by itself. */
+  refused: Refusal | null = null;
+  private allowed = true;
 
   private socket?: SocketLike;
   private timer?: ReturnType<typeof setTimeout>;
@@ -402,7 +417,6 @@ export class PlayerSocket<In, Out> {
     }
     this.running = true;
     this.failures = 0;
-    this.refused = null;
     this.connect();
   }
 
@@ -412,6 +426,7 @@ export class PlayerSocket<In, Out> {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.retryAt = null;
+    this.refused = null;
     this.drop();
     this.setState("closed");
   }
@@ -420,6 +435,31 @@ export class PlayerSocket<In, Out> {
   reconnect() {
     this.close();
     this.open();
+  }
+
+  /**
+   * Follows the viewer's permission, which the server can't tell a socket
+   * that is down: without it the retries end, with it again it connects.
+   */
+  allow(allowed: boolean) {
+    if (allowed === this.allowed) {
+      return;
+    }
+    this.allowed = allowed;
+    // A replaced socket stays replaced: reconnecting would take the newer
+    // one's place.
+    if (!this.running || this.refused?.code === REPLACED) {
+      return;
+    }
+    if (allowed) {
+      this.reconnect();
+      return;
+    }
+    clearTimeout(this.timer);
+    this.retryAt = null;
+    this.refused = { code: ACCESS_LOST, label: ACCESS_LOST_REASON };
+    this.drop();
+    this.setState("closed", true);
   }
 
   /** Sends a message if connected; returns whether it was sent. */
@@ -481,9 +521,20 @@ export class PlayerSocket<In, Out> {
         return;
       }
       this.socket = undefined;
-      // Stays "running", so only `reconnect` tries again.
+      // Stays "running", so `open` doesn't try again.
       if (event.code === REPLACED) {
-        this.refused = "in einem anderen Tab geöffnet";
+        this.refused = {
+          code: REPLACED,
+          label: "in einem anderen Tab geöffnet",
+        };
+        this.setState("closed");
+        return;
+      }
+      if (event.code === ACCESS_LOST) {
+        this.refused = {
+          code: ACCESS_LOST,
+          label: event.reason || ACCESS_LOST_REASON,
+        };
         this.setState("closed");
         return;
       }
@@ -533,7 +584,7 @@ export class PlayerSocket<In, Out> {
  */
 export const connectionLabel = (
   socket: Pick<PlayerSocket<unknown, unknown>, "state" | "retryAt"> & {
-    refused?: string | null;
+    refused?: Refusal | null;
   },
   now = Date.now(),
 ) => {
@@ -544,7 +595,7 @@ export const connectionLabel = (
       return "verbinde …";
     case "closed":
       if (socket.refused) {
-        return socket.refused;
+        return socket.refused.label;
       }
       return socket.retryAt
         ? `getrennt – neuer Versuch in ${Math.max(0, Math.ceil((socket.retryAt - now) / 1000))} s`

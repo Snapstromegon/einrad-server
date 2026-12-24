@@ -22,6 +22,8 @@ export const SILENCE_MS = 30_000;
 export interface LiveListener {
   /** Refetch what `topics` stand for, after `delayMs`. */
   changed(topics: readonly string[], delayMs: number): void;
+  /** What plays now, sent with the events of the topic `playback`. */
+  playback(playback: schemas.Playback): void;
   /** Whether events arrive. */
   connection(connected: boolean): void;
 }
@@ -152,6 +154,13 @@ export class LiveHub {
       case "changed":
         this.notify((topic) => topic === message.topic, false);
         break;
+      case "playback":
+        for (const [listener, topics] of this.listeners) {
+          if (topics.includes("playback")) {
+            listener.playback(message.playback);
+          }
+        }
+        break;
       case "resync":
         this.notify(() => true, true);
         break;
@@ -178,7 +187,8 @@ export const liveHub = new LiveHub();
  * polls only every `slowMs` while such events arrive.
  *
  * `topics` is read after every update of the host. `changed` holds the topics
- * that had events since the last run. A callback that fails, or can't run
+ * that had events since the last run; `onPlayback` gets what the events of
+ * `playback` carry. A callback that fails, or can't run
  * right now and returns `false`, is called with them again. While the page is
  * hidden, events wait for it to show, unless there is no poll to catch up.
  */
@@ -193,6 +203,7 @@ export class LivePoll extends PollController implements LiveListener {
   private readonly jitterMs: number;
   private readonly topics: () => readonly string[];
   private readonly hub: LiveHub;
+  private readonly onPlayback?: (playback: schemas.Playback) => void;
 
   constructor(
     host: ReactiveControllerHost,
@@ -203,7 +214,13 @@ export class LivePoll extends PollController implements LiveListener {
       slowMs = Math.max(intervalMs, SLOW_POLL_MS),
       jitterMs = 0,
       hub = liveHub,
-    }: { slowMs?: number; jitterMs?: number; hub?: LiveHub } = {},
+      onPlayback,
+    }: {
+      slowMs?: number;
+      jitterMs?: number;
+      hub?: LiveHub;
+      onPlayback?: (playback: schemas.Playback) => void;
+    } = {},
   ) {
     super(host, intervalMs, async (signal) => {
       const changed = this.changedTopics;
@@ -227,6 +244,7 @@ export class LivePoll extends PollController implements LiveListener {
     this.jitterMs = jitterMs;
     this.topics = topics;
     this.hub = hub;
+    this.onPlayback = onPlayback;
   }
 
   override hostConnected() {
@@ -276,6 +294,10 @@ export class LivePoll extends PollController implements LiveListener {
         this.request();
       }
     }, delay);
+  }
+
+  playback(playback: schemas.Playback) {
+    this.onPlayback?.(playback);
   }
 
   connection(connected: boolean) {

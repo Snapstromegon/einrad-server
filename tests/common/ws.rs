@@ -125,10 +125,17 @@ impl Ws {
     /// Reads until the server closes the connection: the close code, if it
     /// sent one. Fails after [`TIMEOUT`].
     pub async fn closed(&mut self) -> Option<u16> {
+        self.close_frame().await.map(|(code, _)| code)
+    }
+
+    /// Like [`Self::closed`], with the reason.
+    pub async fn close_frame(&mut self) -> Option<(u16, String)> {
         timeout(TIMEOUT, async {
             loop {
                 match self.0.next().await {
-                    Some(Ok(Message::Close(frame))) => return frame.map(|f| u16::from(f.code)),
+                    Some(Ok(Message::Close(frame))) => {
+                        return frame.map(|f| (f.code.into(), f.reason.to_string()));
+                    }
                     Some(Ok(_)) => {}
                     Some(Err(_)) | None => return None,
                 }

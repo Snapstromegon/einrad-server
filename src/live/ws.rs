@@ -43,8 +43,9 @@ use crate::{
         },
     },
     jwt::JWTConfig,
-    player::{IDLE_TIMEOUT, Timing, ws::Heartbeat},
+    player::{IDLE_TIMEOUT, Playback, Timing, ws::Heartbeat},
     reloadable_sqlite::ReloadableSqlite,
+    roles::Permission,
 };
 
 /// The biggest message a client may send; a subscription is far smaller.
@@ -53,7 +54,7 @@ pub const MAX_MESSAGE_BYTES: usize = 4096;
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct LiveSubscribe {
     /// Every topic the client wants from now on: `timeplan`, `startlist`,
-    /// `user.<own id>`.
+    /// `playback`, `user.<own id>`.
     pub topics: Vec<String>,
 }
 
@@ -71,6 +72,8 @@ pub enum LiveMessage {
         #[schema(value_type = String)]
         topic: Topic,
     },
+    /// What plays now, for the topic `playback`.
+    Playback { playback: Playback },
     /// Events may be missing: refetch everything.
     Resync,
     /// Sent at every ping; a client that stops getting them reconnects.
@@ -79,14 +82,29 @@ pub enum LiveMessage {
     Error { message: String },
 }
 
-/// What the lookups need to tell who is on the other end.
-struct Viewer {
-    cookies: CookieJar,
-    jwt: Arc<JWTConfig>,
-    db: ReloadableSqlite,
+/// What the lookups need to tell who is on the other end of a websocket.
+pub(crate) struct Viewer {
+    pub(crate) cookies: CookieJar,
+    pub(crate) jwt: Arc<JWTConfig>,
+    pub(crate) db: ReloadableSqlite,
 }
 
 impl Viewer {
+    /// Whether the viewer holds `permission` now; `None` if the database
+    /// couldn't be read.
+    pub(crate) async fn may(&self, permission: Permission) -> Option<bool> {
+        match self.auth().await {
+            Ok(auth) => Some(auth.is_some_and(|auth| auth.can(permission))),
+            Err(auth::Error::Database) => None,
+            Err(_) => Some(false),
+        }
+    }
+
+    /// Who is on the other end, as the database knows them now.
+    async fn auth(&self) -> Result<Option<Auth>, auth::Error> {
+        Auth::lookup(&self.cookies, &self.jwt, &self.db).await
+    }
+
     /// The one audience rule of each topic; `None` if it couldn't be looked up.
     async fn may_see(&self, topic: Topic) -> Option<bool> {
         match topic {
@@ -96,7 +114,8 @@ impl Viewer {
                     .inspect_err(|e| error!("Couldn't check access to {topic}: {e}"))
                     .ok()
             }
-            Topic::User(user_id) => match Auth::lookup(&self.cookies, &self.jwt, &self.db).await {
+            Topic::Playback => self.may(Permission::ViewPlayback).await,
+            Topic::User(user_id) => match self.auth().await {
                 Ok(auth) => Some(auth.is_some_and(|auth| auth.user_id == user_id)),
                 Err(auth::Error::Database) => None,
                 Err(_) => Some(false),
@@ -189,6 +208,19 @@ async fn run(mut socket: WebSocket, live: LiveBus, viewer: Viewer) {
                         Some(false) => continue,
                         // Nothing gets lost and nothing leaks.
                         None => LiveMessage::Resync,
+                    }
+                }
+                Ok(Event::Playback(playback)) => {
+                    if !topics.contains(&Topic::Playback) {
+                        continue;
+                    }
+                    // Looked up once: whether, and how much of it.
+                    match viewer.auth().await {
+                        Ok(Some(auth)) if auth.can(Permission::ViewPlayback) => {
+                            LiveMessage::Playback { playback: playback.seen_by(&auth) }
+                        }
+                        Err(auth::Error::Database) => LiveMessage::Resync,
+                        _ => continue,
                     }
                 }
                 Ok(Event::Resync) | Err(RecvError::Lagged(_)) => LiveMessage::Resync,

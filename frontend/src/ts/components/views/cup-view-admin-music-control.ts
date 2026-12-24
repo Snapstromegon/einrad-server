@@ -677,6 +677,7 @@ export default class CupViewAdminMusicControl extends LitElement {
     }
     // Only the music control may control the players; opening twice is a
     // no-op.
+    this.remote.allow(can(this.user, "control_music"));
     if (can(this.user, "control_music") && this.isConnected) {
       this.remote.open();
     }
@@ -715,7 +716,7 @@ export default class CupViewAdminMusicControl extends LitElement {
 
   /** Loads timeplan, acts and check-ins; unchanged data isn't re-rendered. */
   private async load(signal?: AbortSignal) {
-    // The admin shell shows "Kein Zugriff" instead; don't poll in vain.
+    // The page stays open without the role so its song plays on; no polling then.
     if (!can(this.user, "control_music")) {
       return;
     }
@@ -922,6 +923,7 @@ export default class CupViewAdminMusicControl extends LitElement {
                 : "ready",
           position: audio.currentTime,
           duration: Number.isFinite(audio.duration) ? audio.duration : null,
+          volume: audio.muted ? 0 : audio.volume,
         }
       : {
           act_id: null,
@@ -929,6 +931,7 @@ export default class CupViewAdminMusicControl extends LitElement {
           state: "idle",
           position: 0,
           duration: null,
+          volume: null,
         };
     this.remote.send({ type: "local_playback", ...playback });
   }
@@ -1338,6 +1341,7 @@ export default class CupViewAdminMusicControl extends LitElement {
                 @pause=${this.reportLocalPlayback}
                 @ended=${this.reportLocalPlayback}
                 @seeked=${this.reportLocalPlayback}
+                @volumechange=${this.reportLocalPlayback}
               ></audio
             ></cup-waveform>`,
             )

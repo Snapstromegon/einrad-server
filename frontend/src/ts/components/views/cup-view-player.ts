@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
+import { consume } from "@lit/context";
 import { customElement, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -15,11 +16,15 @@ import {
   playbackTones,
   newPlayerId,
   playerSocketUrl,
+  ACCESS_LOST,
+  REPLACED,
   type Song,
   SongCache,
   silentWav,
   type ToPlayer,
 } from "../../player";
+import { type User, userContext } from "../../contexts/user";
+import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import "../elements/cup-waveform.js";
@@ -268,6 +273,17 @@ export default class CupViewPlayer extends LitElement {
     "emptied",
     "error",
   ];
+
+  @consume({ context: userContext, subscribe: true })
+  @state()
+  private user?: User | null;
+
+  override updated(changed: Map<PropertyKey, unknown>) {
+    super.updated(changed);
+    if (changed.has("user")) {
+      this.socket.allow(can(this.user, "control_music"));
+    }
+  }
 
   override connectedCallback() {
     super.connectedCallback?.();
@@ -600,7 +616,7 @@ export default class CupViewPlayer extends LitElement {
 
   private renderStatus(playing: boolean) {
     const name = this.name || DEFAULT_NAME;
-    if (this.socket.refused) {
+    if (this.socket.refused?.code === REPLACED) {
       return html`<div class="player-status stray" role="status">
         <span class="material-icon" aria-hidden="true">warning</span>
         <span
@@ -623,6 +639,16 @@ export default class CupViewPlayer extends LitElement {
             ${playing ? "Die Musik läuft weiter." : "Nichts wird gespielt."}
           </small></span
         >
+        ${
+          // Refused although the page sees the role: it was back before the
+          // page noticed it was gone.
+          this.socket.refused?.code === ACCESS_LOST &&
+          can(this.user, "control_music")
+            ? html`<button class="btn" @click=${this.takeOver}>
+                Erneut verbinden
+              </button>`
+            : nothing
+        }
       </div>`;
     }
     if (this.active) {

@@ -305,17 +305,37 @@ export default class CupViewAdminModeration extends LitElement {
     // The delay grows with the clock, without an event.
     { slowMs: 10_000 },
   );
-  // Playback sends no events yet; this also ticks the clock.
-  playbackPoll = new PollController(this, 1000, async (signal) => {
-    const playback = await unwrap(client.getPlayback({ signal }));
+  /** Counts the playback events, which are newer than a running fetch. */
+  private playbackEvents = 0;
+  playbackPoll = new LivePoll(
+    this,
+    () => ["playback"],
+    async (signal) => {
+      const events = this.playbackEvents;
+      const playback = await unwrap(client.getPlayback({ signal }));
+      if (events === this.playbackEvents) {
+        this.playback = playback;
+      }
+    },
+    1000,
+    {
+      // A music control that stops reporting sends no event.
+      slowMs: 10_000,
+      onPlayback: (playback) => {
+        this.playbackEvents++;
+        this.playback = playback;
+      },
+    },
+  );
+  clock = new PollController(this, 1000, () => {
     this.now = Date.now();
-    this.playback = playback;
   });
 
   override connectedCallback() {
     super.connectedCallback?.();
-    // The poll's first run is only after its interval.
+    // A poll's first run is only after its interval.
     void this.timeplanPoll.runNow();
+    void this.playbackPoll.runNow();
   }
 
   private async load(signal: AbortSignal, startlistChanged: boolean) {

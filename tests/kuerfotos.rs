@@ -1350,6 +1350,7 @@ async fn starting_a_song_shows_nothing_and_a_new_hub_neither() {
         state: PlaybackState::Playing,
         position: 1.0,
         duration: None,
+        volume: None,
     };
     hub.local_playback(controller, playing);
     hub.command(ControllerMessage::QueuePlayed { id: entry })

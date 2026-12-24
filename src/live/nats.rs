@@ -137,6 +137,8 @@ impl Link {
         let subject = Subject::from(match event {
             Event::Changed(topic) => format!("{}.{topic}", self.prefix),
             Event::Resync => format!("{}.resync", self.prefix),
+            // Not published to the broker, see `LiveBus::publish`.
+            Event::Playback(_) => return,
         });
         if let Err(e) = client.publish(subject, Default::default()).await {
             warn!("Couldn't publish to NATS: {e}");
@@ -149,6 +151,8 @@ impl Link {
         match name {
             _ if !payload.is_empty() => None,
             "resync" => Some(Event::Resync),
+            // Never carried, see `Event::Playback`.
+            "playback" => None,
             _ => name.parse().ok().map(Event::Changed),
         }
     }
@@ -175,6 +179,8 @@ mod tests {
             ("cup.secrets", &b""[..]),
             ("cup.timeplan.extra", b""),
             ("cup.timeplan", b"x"),
+            ("cup.playback", b""),
+            ("cup.playback", b"x"),
             ("cupx.timeplan", b""),
             ("cup", b""),
         ] {

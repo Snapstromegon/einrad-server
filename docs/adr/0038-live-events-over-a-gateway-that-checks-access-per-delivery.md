@@ -6,7 +6,11 @@ Timeplan progress, playback, info boards, check-in and coming messaging features
 
 **Browsers don't publish and don't reach the broker.** Changes stay HTTP commands (CQRS), so validation and permission checks stay in the handlers. Player devices and music controls keep `/api/ws/player`.
 
+**The player websocket checks the same way.** `/api/ws/player` looks up the music control permission for every message in either direction, for music controls and player devices alike (web and `cup-player` both log in with the `jwt` cookie). A socket that lost it is closed with code 4001: web pages stop reconnecting until the permission is back, `cup-player` keeps trying with backoff, and a player keeps playing its song. If the database can't be read, a music control is refused, but a player carries on.
+
 **The database stays the truth.** Events are at-most-once and nothing is stored: after connecting, reconnecting or `resync` the client refetches what it shows. Changes to it are **notices** without data, so one query decides what a viewer sees. Events that carry a payload are only for short-lived data a refetch is too slow for (playback position, volume, later messages); messages that need a history are rows in the database, with the event as their notice.
+
+**`playback` is the first payload event:** what `get_playback` returns, sent to viewers with the permission `view_playback` when it changes, and so as often as players and music controls report while a song plays. The volume is left out for those who don't control the music (`control_music`), and `get_playback` applies the same two rules; the permission is looked up for every delivery. It doesn't go over NATS until the player hub's state is shared between servers: each hub only knows its own players, and one without the active player would overwrite the others' display with its empty state.
 
 **Silent connections are noticed on both ends.** The server pings and closes a socket that goes quiet. Browsers can't see pings, so each ping comes with a `heartbeat` message, and the client reconnects when it misses them.
 
