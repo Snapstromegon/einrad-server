@@ -49,7 +49,8 @@ use crate::{
 /// same player took over, e.g. the same page open twice.
 pub const REPLACED: u16 = 4000;
 /// The close code of a socket whose login or role no longer allows
-/// controlling the music; the client doesn't reconnect.
+/// controlling the music. Web pages stop reconnecting until the permission is
+/// back; `cup-player` keeps trying with backoff.
 pub const ACCESS_LOST: u16 = 4001;
 /// Shown by the client as it is.
 const ACCESS_LOST_REASON: &str = "Kein Zugriff mehr: abgemeldet oder Rolle entzogen.";

@@ -242,6 +242,7 @@ export default class CupViewAdminAwards extends LitElement {
       this.atAward = timeplanStatus(timeplan) === TimeplanStatus.Award;
     },
     2000,
+    { slowMs: 10_000 },
   );
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());

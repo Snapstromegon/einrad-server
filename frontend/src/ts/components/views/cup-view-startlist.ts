@@ -372,6 +372,8 @@ export default class CupViewStartlist extends LitElement {
       );
     },
     60_000,
+    // Every visitor hears of a change at once; spread their refetches.
+    { jitterMs: 1500 },
   );
 
   startlist = new Task(this, {
