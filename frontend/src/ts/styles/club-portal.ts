@@ -354,18 +354,6 @@ export const clubPortalStyles = css`
     color: var(--color-warning-strong);
   }
 
-  .banner.info {
-    border-color: var(--color-primary-border);
-    background: var(--color-primary-soft);
-    color: var(--color-primary-strong);
-  }
-
-  .banner.ok {
-    border-color: var(--color-ok-border);
-    background: var(--color-ok-soft);
-    color: var(--color-ok-strong);
-  }
-
   .empty {
     display: flex;
     flex-direction: column;

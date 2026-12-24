@@ -14,8 +14,8 @@ export const renderLoadingTask = <T>(
     : task.render(renderers);
 
 /**
- * For data a page cannot do without: the last value wins over everything,
- * also over a reload that failed; then the error, then the pending state.
+ * For data a page cannot do without: the last value stays while the task runs
+ * again. A failure shows the error, as the task then has no value any more.
  */
 export const renderKept = <T>(
   task: Pick<Task<readonly unknown[], T>, "status" | "value" | "error">,

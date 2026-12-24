@@ -62,8 +62,7 @@ describe("renderKept", () => {
     );
   });
 
-  test("keeps the last value over a reload, also a failed one", () => {
+  test("keeps the last value while the task runs again", () => {
     assert.equal(show(TaskStatus.PENDING, "old"), "shows old");
-    assert.equal(show(TaskStatus.ERROR, "old", "offline"), "shows old");
   });
 });
