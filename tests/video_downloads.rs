@@ -153,14 +153,14 @@ const REQUEST_TOKEN: &str = "t0k+en/1=:abc";
 fn login_routes() -> Router<Fake> {
     Router::new()
         .route(
-            "/s/{token}",
+            "/index.php/s/{token}",
             get(
                 |State(f): State<Fake>, Path(token): Path<String>| async move {
                     match token.as_str() {
                         "missing" => StatusCode::NOT_FOUND.into_response(),
                         "leaving" => redirect(&f.cross.lock().unwrap().clone()),
                         _ => set_session(
-                            redirect(&format!("/s/{token}/authenticate/showShare")),
+                            redirect(&format!("/index.php/s/{token}/authenticate/showShare")),
                             "fresh",
                         ),
                     }
@@ -168,7 +168,7 @@ fn login_routes() -> Router<Fake> {
             ),
         )
         .route(
-            "/s/{token}/authenticate/showShare",
+            "/index.php/s/{token}/authenticate/showShare",
             get(|headers: HeaderMap| async move {
                 if session(&headers) != Some("fresh") {
                     return StatusCode::PRECONDITION_FAILED.into_response();
@@ -199,7 +199,10 @@ fn login_routes() -> Router<Fake> {
                     if token == "away" {
                         return redirect(&f.cross.lock().unwrap().clone());
                     }
-                    set_session(redirect(&format!("/s/{token}")), &format!("in-{token}"))
+                    set_session(
+                        redirect(&format!("/index.php/s/{token}")),
+                        &format!("in-{token}"),
+                    )
                 },
             ),
         )

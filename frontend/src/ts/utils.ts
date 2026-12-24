@@ -582,7 +582,7 @@ export const songFileForAct = (act: {
 export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;
 
-/** The downloaded copy of an act's video application (`get_video_application_media`). */
+/** An act's video on the server, uploaded or downloaded (`get_video_application_media`). */
 export const videoMediaUrl = (actId: string, version?: string | null) =>
   `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}${
     version ? `&v=${encodeURIComponent(version)}` : ""

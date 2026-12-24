@@ -55,6 +55,8 @@ export default class CupVideoUpload extends LitElement {
     }
     const data = new FormData();
     data.append("file", file);
+    // One per upload, so another one's end doesn't remove it.
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
     // `fetch` reports no upload progress.
     const request = new XMLHttpRequest();
     request.open(
@@ -66,6 +68,7 @@ export default class CupVideoUpload extends LitElement {
       this.progress = e.lengthComputable ? e.loaded / e.total : 0;
     };
     request.onloadend = () => {
+      window.removeEventListener("beforeunload", stay);
       this.progress = null;
       if (request.status === 200) {
         this.changed();
@@ -78,6 +81,8 @@ export default class CupVideoUpload extends LitElement {
     };
     this.error = "";
     this.progress = 0;
+    // Until the request ends, not the element: a filtered list removes it.
+    window.addEventListener("beforeunload", stay);
     request.send(data);
   }
 

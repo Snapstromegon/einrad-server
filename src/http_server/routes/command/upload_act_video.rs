@@ -189,6 +189,8 @@ pub async fn upload_act_video(
     let settings = system_settings::get(&pool).await?;
     let room = limits(&mut *pool.acquire().await?, &settings, act_id).await?;
     let size = receive(field, &part, &room).await?;
+    // Again: a restored backup meanwhile replaced the database.
+    let pool = db.get().await.clone();
 
     // Spawned, so a client that gives up can't stop between the file and its row.
     let data_path = options.data_path.clone();

@@ -105,7 +105,8 @@ pub struct DownloadPlan {
 /// in to as a browser would (#588).
 #[derive(Clone, PartialEq, Eq)]
 pub struct PublicShare {
-    /// The share's page, `<instance>/s/<token>`.
+    /// The share's page, `<instance>/index.php/s/<token>`, which a Nextcloud
+    /// serves with and without URL rewriting.
     pub page: String,
     pub password: Option<String>,
 }
@@ -222,7 +223,7 @@ pub fn plan_download(
         credentials: None,
         club_password: club,
         share: Some(PublicShare {
-            page: join_segments(&instance, &["s", &token]).ok_or(UNSUPPORTED)?,
+            page: join_segments(&instance, &["index.php", "s", &token]).ok_or(UNSUPPORTED)?,
             password,
         }),
     })
@@ -1271,7 +1272,7 @@ mod tests {
         );
         assert_eq!(
             p.share,
-            share("https://share.example.org/nc/s/abc", "root-pw")
+            share("https://share.example.org/nc/index.php/s/abc", "root-pw")
         );
         assert!(!p.club_password);
     }
@@ -1305,7 +1306,7 @@ mod tests {
         );
         assert_eq!(
             p.share,
-            share("https://share.example.org/nc/s/abc", "root-pw")
+            share("https://share.example.org/nc/index.php/s/abc", "root-pw")
         );
         let mapped = plan_download(
             "https://share.example.org/nc/public.php/dav/files/abc/Kuer/v%C3%AD.mp4",
@@ -1341,7 +1342,10 @@ mod tests {
     fn an_unknown_share_gets_the_clubs_password_for_that_url_only() {
         let p = plan("https://other.example.org/index.php/s/xyz", Some("club-pw")).unwrap();
         assert_eq!(p.url, "https://other.example.org/public.php/dav/files/xyz");
-        assert_eq!(p.share, share("https://other.example.org/s/xyz", "club-pw"));
+        assert_eq!(
+            p.share,
+            share("https://other.example.org/index.php/s/xyz", "club-pw")
+        );
         assert!(p.club_password);
         let none = plan("https://other.example.org/s/xyz", None).unwrap();
         assert_eq!(none.share.unwrap().password, None);

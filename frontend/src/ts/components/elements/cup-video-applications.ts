@@ -1,5 +1,6 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
@@ -183,9 +184,9 @@ export default class CupVideoApplications extends LitElement {
     const applications = this.applications ?? [];
     // The overview shows the panel only once there is something to check.
     if (!applications.length && !this.error) return nothing;
-    const shown = applications
-      .filter((a) => !this.filter || a.status === this.filter)
-      .map((a) => this.renderApplication(a));
+    const shown = applications.filter(
+      (a) => !this.filter || a.status === this.filter,
+    );
     return html`<section>
       <h2>Anträge auf Videoqualifikation</h2>
       ${
@@ -194,7 +195,14 @@ export default class CupVideoApplications extends LitElement {
           : nothing
       }
       <div class="toolbar">${this.renderFilters(applications)}</div>
-      ${shown}
+      ${
+        // Keyed: a row's running upload stays with its act.
+        repeat(
+          shown,
+          (a) => a.act_id,
+          (a) => this.renderApplication(a),
+        )
+      }
     </section>`;
   }
 

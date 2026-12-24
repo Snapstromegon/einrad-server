@@ -12,7 +12,7 @@ Files under `data_path` are sorted into one folder per kind: `songs/uploaded`, `
 
 **The subfolders are fixed, not configurable.** Only `data_path` is a setting. An operator who wants a kind on another disk mounts or symlinks that folder.
 
-**`photos/resized` is a cache.** It can always be rebuilt from `photos/original` and may be deleted at any time. The same holds for `songs/normalized`, which is rebuilt from `songs/uploaded`. Backups therefore need to cover only `songs/uploaded` and `photos/original` and can skip the caches.
+**`photos/resized` is a cache.** It can always be rebuilt from `photos/original` and may be deleted at any time. The same holds for `songs/normalized`, which is rebuilt from `songs/uploaded`. Backups therefore need to cover only `songs/uploaded`, `photos/original` and `video_uploads` and can skip the caches.
 
 **Startup creates `photos/original` and `photos/resized` if missing**, so an existing data folder needs no manual step.
 
