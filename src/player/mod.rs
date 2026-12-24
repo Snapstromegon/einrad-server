@@ -1427,6 +1427,7 @@ impl PlayerHub {
                     // Published with the queue change below.
                     inner.pending_cue = None;
                     inner.cue = Some(song.clone());
+                    Self::overrule_returning_player(&mut inner);
                 }
                 // The database before the player: its reports then find the entry.
                 self.change_queue(async |tx| {

@@ -337,7 +337,8 @@ the act's music, not with "Weiter" (acts without music: with "Weiter"), and the
 waveform marks where the act's time runs out.
 
 A server restart keeps the connected players, the selected one, its song and the
-volume; a song that is playing plays on in the player.
+volume. A song that is playing plays on in a web or command line player; the
+server player comes back stopped.
 
 - **Web player:** open `/player` and click once to unlock audio (browsers
   block autoplay until then).

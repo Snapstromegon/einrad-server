@@ -2581,6 +2581,32 @@ async fn what_a_returning_player_plays_beats_the_stored_song() {
 }
 
 #[tokio::test]
+async fn a_queue_song_beats_what_a_returning_player_still_reports() {
+    let mut restarted = Restarted::new("playing", LONG).await;
+    let mut tonpult = restarted.reconnect().await;
+    let controller = &mut restarted.controller;
+    controller
+        .send(json!({ "type": "queue_add", "act_id": restarted.berta }))
+        .await;
+    let state = controller
+        .wait_state("state with the entry", |s| !s["queue"][0].is_null())
+        .await;
+    controller
+        .send(json!({ "type": "queue_play", "id": state["queue"][0]["id"] }))
+        .await;
+    tonpult.wait_for("the play", |m| m["type"] == "play").await;
+    // Sent before the new song arrived.
+    tonpult.send(playing("playing", 30.0, restarted.anna)).await;
+    let state = controller
+        .wait_state("state with the report", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["position"] == 30.0
+        })
+        .await;
+    assert_eq!(state["cue"]["act_id"], json!(restarted.berta), "{state}");
+    assert!(state["pending_cue"].is_null(), "{state}");
+}
+
+#[tokio::test]
 async fn a_restored_player_that_stays_away_is_removed_and_deselected() {
     let restarted = Restarted::new("playing", Duration::from_millis(300)).await;
     let deadline = Instant::now() + TIMEOUT;
