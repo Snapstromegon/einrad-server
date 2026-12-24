@@ -306,7 +306,7 @@ The event-wide number of a start: an **Act** in its own run (its **Preliminary r
 The public screen in the hall showing what's running now and next.
 
 **Info board state** (Zustand des Info-Boards):
-What the info board shows during a **Custom entry** or a **Break**: a named set of blocks (clock, countdown, next item, random photos, ceremony, break image), shown together or one after the other. The organizer team defines the states and picks one per entry and break; the entry's label always shows. The ceremony block shows what the music control chose (so far an act's **Kürfotos**) and takes the break image's place then (ADR 0041).
+What the info board shows during a **Custom entry** or a **Break**: a named set of blocks (clock, countdown, next item, random photos, ceremony, break image), shown together or one after the other. The organizer team defines the states and picks one per entry and break; the entry's label always shows. While the music control shows a step of the **Award ceremony**, the ceremony screen takes the whole area (ADR 0042).
 _Avoid_: Layout, scene, template
 
 **Moderation screen** (Moderation):
@@ -444,6 +444,13 @@ _Avoid_: Protest
 **Award ceremony** (Siegerehrung):
 The ceremony honouring a category's or final's riders, with their acts' music.
 
+**Award group** (Gruppe der Siegerehrung):
+The acts honoured together, e.g. those of one category or of one single or pair final, in the ceremony's order. A group category is the award of its group final. An act can be in several groups with a different **Place** in each.
+_Avoid_: Heat, Start block
+
+**Place** (Platz):
+An act's rank in an award group, entered by hand; ties share one. Only the first three appear on the info board's ceremony screen, and not before they are shown.
+
 **Medal** (Medaille):
 An award with a sticker for each regular rider of the first three places of a category, gold, silver and bronze. In a final, the podium places without a trophy get one, and with the competition's "trophy winners get a medal" the trophy places too.
 
@@ -451,7 +458,7 @@ An award with a sticker for each regular rider of the first three places of a ca
 An award for each rider of a final's trophy places, and for each group act on a trophy place of its category (whose final it counts). The competition sets the trophy places: the podium (1–3) or only the winner.
 
 **Kürfoto** (Kürfoto):
-A photo linked to one act, shown on the info board during the award ceremonies, by hand, while the running **Info board state** has the ceremony block.
+A photo linked to one act, shown on the info board when the ceremony screen shows the act's **Place**.
 _Avoid_: Act photo, Bild
 
 ### Audio setup
