@@ -523,17 +523,19 @@ async fn each_role_reads_what_plays_as_far_as_it_may() {
 
     for (role, cookie, ws, reads, volume) in &mut viewers {
         let volume = volume.then_some(0.8);
-        let response = app.get("/api/query/get_playback", Some(cookie)).await;
+        // The event first: it says the report has arrived.
         if *reads {
             assert_eq!(
                 ws.next().await,
                 playback(act, "paused", 12.5, volume),
                 "{role}"
             );
+            let response = app.get("/api/query/get_playback", Some(cookie)).await;
             assert_eq!(response.status, StatusCode::OK, "{role}");
             assert_eq!(response.body["act_id"], json!(act), "{role}");
             assert_eq!(response.body["volume"], json!(volume), "{role}");
         } else {
+            let response = app.get("/api/query/get_playback", Some(cookie)).await;
             assert_eq!(response.status, StatusCode::FORBIDDEN, "{role}");
         }
     }
