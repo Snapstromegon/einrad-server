@@ -60,7 +60,7 @@ export default class CupTimeline extends LitElement {
         position: relative;
         overflow: auto;
         height: 100%;
-        overscroll-behavior: contain;
+        overscroll-behavior-x: contain;
         touch-action: pan-x pan-y;
         border: 1px solid var(--color-border-strong);
         border-radius: 0.5rem;
