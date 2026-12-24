@@ -343,6 +343,12 @@ struct Subfolder {
 /// The listed folders by their path below the source.
 type Tree = HashMap<String, Arc<Folder>>;
 
+/// Whether the cached listing still holds, given the ETag the folder's parent
+/// reports now.
+fn unchanged(cached: &Folder, etag: Option<&str>, trust_etags: bool) -> bool {
+    trust_etags && etag.is_some() && cached.etag.as_deref() == etag
+}
+
 /// `name` in the folder `parent`, both below the source.
 fn child_path(parent: &str, name: &str) -> String {
     if parent.is_empty() {
@@ -931,9 +937,7 @@ impl Dav {
                 for sub in chunk {
                     let cached = old.get(&sub.path);
                     if let Some(cached) = cached
-                        && trust_etags
-                        && sub.etag.is_some()
-                        && cached.etag == sub.etag
+                        && unchanged(cached, sub.etag.as_deref(), trust_etags)
                     {
                         next.extend(cached.subfolders.iter().cloned());
                         tree.insert(sub.path.clone(), cached.clone());
@@ -1354,6 +1358,21 @@ mod tests {
         assert!(!in_folders("Freitag", &chosen(&["Frei"])));
         assert!(!in_folders("", &chosen(&["Freitag"])));
         assert!(!in_folders("Freitag", &chosen(&["Freitag/tief"])));
+    }
+
+    #[test]
+    fn a_folder_is_only_reused_with_the_same_trusted_etag() {
+        let folder = |etag: Option<&str>| Folder {
+            etag: etag.map(Into::into),
+            ..Folder::default()
+        };
+        assert!(unchanged(&folder(Some("a")), Some("a"), true));
+        assert!(!unchanged(&folder(Some("a")), Some("b"), true));
+        assert!(!unchanged(&folder(None), None, true));
+        assert!(!unchanged(&folder(Some("a")), None, true));
+        // Failed before: nothing to reuse.
+        assert!(!unchanged(&folder(None), Some("a"), true));
+        assert!(!unchanged(&folder(Some("a")), Some("a"), false));
     }
 
     #[test]

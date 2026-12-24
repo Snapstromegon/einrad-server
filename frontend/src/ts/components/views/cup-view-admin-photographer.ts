@@ -117,6 +117,13 @@ export default class CupViewAdminPhotographer extends LitElement {
         height: 60dvh;
       }
 
+      /* In reach while picking, also on a phone. */
+      .link {
+        position: sticky;
+        bottom: 0.5rem;
+        z-index: 1;
+      }
+
       select.inline {
         width: 100%;
         min-height: 44px;
@@ -454,7 +461,7 @@ export default class CupViewAdminPhotographer extends LitElement {
           @selection-change=${this.onSelection}
         ></cup-photo-grid>
         <button
-          class="btn primary"
+          class="btn primary link"
           ?disabled=${!count || !act}
           @click=${this.linkSelected}
         >
