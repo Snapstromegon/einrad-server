@@ -1,0 +1,318 @@
+// Layout of the timeline view: what the flat timeplan (`timeplan_flow`) looks
+// like on a time axis. No DOM; times are epoch milliseconds, axis positions
+// minutes.
+import type { schemas } from "./apiClient";
+
+type Flow = schemas.TimeplanFlow;
+type FlowItem = schemas.FlowItem;
+type FlowBlock = schemas.FlowBlock;
+
+/** The colour of a clip; "none" for entries and mixed or unknown blocks. */
+export type Discipline = "male" | "female" | "pair" | "group" | "none";
+
+export const disciplineNames: Record<Discipline, string> = {
+  male: "Einzel männlich",
+  female: "Einzel weiblich",
+  pair: "Paare",
+  group: "Gruppen",
+  none: "Sonstiges",
+};
+
+/** Of a category or a final. */
+export const disciplineOf = (
+  of: { act_type: schemas.ActType; is_single_male: boolean } | undefined,
+): Discipline => {
+  if (!of) {
+    return "none";
+  }
+  if (of.act_type === "single") {
+    return of.is_single_male ? "male" : "female";
+  }
+  return of.act_type === "pair" ? "pair" : "group";
+};
+
+export type Status = "planned" | "running" | "ended";
+
+const status = (value: schemas.TimeplanItemStatus): Status =>
+  value === "Ended" ? "ended" : value === "Started" ? "running" : "planned";
+
+export interface Span {
+  start: number;
+  end: number;
+}
+
+/** A warm-up, start or break inside a clip. */
+export interface Part extends Span {
+  item: FlowItem;
+  status: Status;
+  discipline: Discipline;
+  /** Where the judging shown ends: the next part may cut it short. */
+  shownEnd: number;
+}
+
+/** What shows as one thing on the timeline: a start block or an entry. */
+export interface Clip extends Span {
+  key: string;
+  /** The timeplan entry. */
+  id: number;
+  kind: "block" | "entry";
+  /** Start blocks only. */
+  block?: FlowBlock;
+  title: string;
+  discipline: Discipline;
+  status: Status;
+  internal: boolean;
+  /** When it was planned to run. */
+  planned: Span;
+  parts: Part[];
+}
+
+const time = (value: string) => new Date(value).getTime();
+
+const spanOf = (start: string, end: string): Span => ({
+  start: time(start),
+  end: Math.max(time(start), time(end)),
+});
+
+const statusOfParts = (parts: Part[]): Status =>
+  parts.every((p) => p.status === "ended")
+    ? "ended"
+    : parts.every((p) => p.status === "planned")
+      ? "planned"
+      : "running";
+
+/**
+ * The clips of a stream, in start order. Start blocks without anything to run
+ * ("empty", "skipped") show as clips of no length; merged ones don't show.
+ */
+export const clips = (
+  flow: Flow,
+  disciplineByHome: (
+    categoryId: string | null | undefined,
+    finalId: string | null | undefined,
+  ) => Discipline,
+): Clip[] => {
+  const items = flow.streams.find((s) => s.main)?.items ?? [];
+  const byBlock = Map.groupBy(
+    items.filter((i) => i.kind !== "entry"),
+    (i) => i.block_id,
+  );
+
+  const entries: Clip[] = items
+    .filter((i) => i.kind === "entry")
+    .map((item) => {
+      const span = spanOf(item.predicted_start, item.predicted_end);
+      return {
+        key: item.id,
+        id: item.block_id,
+        kind: "entry",
+        title: item.label ?? "",
+        discipline: "none",
+        status: status(item.status),
+        internal: item.internal,
+        planned: spanOf(item.planned_start, item.planned_end),
+        ...span,
+        parts: [],
+      };
+    });
+
+  const blockClips: Clip[] = flow.blocks
+    .filter((b) => typeof b.merged_into !== "number")
+    .map((block) => {
+      const list = byBlock.get(block.id) ?? [];
+      const parts: Part[] = list.map((item) => {
+        const span = spanOf(item.predicted_start, item.predicted_end);
+        const judged = item.judged_until ? time(item.judged_until) : span.end;
+        return {
+          item,
+          status: status(item.status),
+          discipline:
+            item.kind === "break"
+              ? "none"
+              : disciplineByHome(
+                  item.kind === "finalist" || item.final_id
+                    ? null
+                    : item.category_id,
+                  item.final_id ??
+                    (item.kind === "warm_up" ? block.final_id : null),
+                ),
+          ...span,
+          shownEnd: Math.max(span.end, judged),
+        };
+      });
+      parts.forEach((part, index) => {
+        const next = parts[index + 1]?.start;
+        if (next !== undefined) {
+          part.shownEnd = Math.max(part.end, Math.min(part.shownEnd, next));
+        }
+      });
+      const discipline = disciplineByHome(block.category_id, block.final_id);
+      for (const part of parts) {
+        if (part.item.kind === "warm_up") {
+          part.discipline =
+            discipline !== "none"
+              ? discipline
+              : (parts.find((p) => p.item.act_id)?.discipline ?? "none");
+        }
+      }
+      const start = parts[0]?.start ?? time(block.predicted_start);
+      const plannedStart = list[0]
+        ? time(list[0].planned_start)
+        : time(block.planned_start);
+      return {
+        key: `block:${block.id}`,
+        id: block.id,
+        kind: "block",
+        block,
+        title: block.name,
+        discipline,
+        status: parts.length ? statusOfParts(parts) : status(block.status),
+        internal: false,
+        start,
+        end: Math.max(start, ...parts.map((p) => p.shownEnd)),
+        planned: {
+          start: plannedStart,
+          end: Math.max(
+            plannedStart,
+            // `judged_until` is predicted: its judging time, after the plan.
+            ...list.map(
+              (i) =>
+                time(i.planned_end) +
+                (i.judged_until
+                  ? time(i.judged_until) - time(i.predicted_end)
+                  : 0),
+            ),
+          ),
+        },
+        parts,
+      };
+    });
+  return [...entries, ...blockClips].sort(
+    (a, b) => a.start - b.start || a.id - b.id,
+  );
+};
+
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+/** Minutes of room between two days, where the night is cut out. */
+export const NIGHT = 30;
+
+/**
+ * The time axis: the days next to each other, nights cut out. `offset` is the
+ * minute on the axis a segment starts at.
+ */
+export interface Axis {
+  days: (Span & { key: string; offset: number })[];
+  /** In minutes. */
+  length: number;
+}
+
+/** An axis over the clips, each day from its full hour to its full hour. */
+export const axis = (
+  list: Span[],
+  dayOf: (time: number) => string,
+  now?: number,
+): Axis => {
+  const days = new Map<string, Span>();
+  for (const clip of list) {
+    const key = dayOf(clip.start);
+    const day = days.get(key) ?? { start: clip.start, end: clip.end };
+    day.start = Math.min(day.start, clip.start);
+    day.end = Math.max(day.end, clip.end);
+    days.set(key, day);
+  }
+  // Today's axis reaches to now, so the now line shows.
+  const today = now === undefined ? undefined : days.get(dayOf(now));
+  if (today && now !== undefined) {
+    today.start = Math.min(today.start, now);
+    today.end = Math.max(today.end, now);
+  }
+  let offset = 0;
+  const result: Axis["days"] = [];
+  for (const [key, day] of [...days].sort((a, b) => a[1].start - b[1].start)) {
+    const start = Math.floor(day.start / HOUR) * HOUR;
+    const end = Math.max(start + HOUR, Math.ceil(day.end / HOUR) * HOUR);
+    result.push({ key, start, end, offset });
+    offset += (end - start) / MINUTE + NIGHT;
+  }
+  return { days: result, length: Math.max(0, offset - NIGHT) };
+};
+
+/** The minute of a time on the axis; times in a night sit at its day's end. */
+export const minuteOf = (on: Axis, time: number) => {
+  const day = on.days.findLast((d) => time >= d.start) ?? on.days[0];
+  if (!day) {
+    return 0;
+  }
+  return (
+    day.offset +
+    (Math.min(Math.max(time, day.start), day.end) - day.start) / MINUTE
+  );
+};
+
+/** The time at a minute of the axis. */
+export const timeAt = (on: Axis, minute: number) => {
+  const day = on.days.findLast((d) => minute >= d.offset) ?? on.days[0];
+  if (!day) {
+    return 0;
+  }
+  return Math.min(
+    day.end,
+    day.start + Math.max(0, minute - day.offset) * MINUTE,
+  );
+};
+
+export const STEPS = [5, 10, 15, 30, 60, 120, 240];
+
+/** The distance of the axis' labels in minutes, at `zoom` pixels per minute. */
+export const tickStep = (zoom: number, room: number) =>
+  STEPS.find((step) => step * zoom >= room) ?? 480;
+
+export type Level = "event" | "day" | "categories" | "acts";
+
+export const levelNames: Record<Level, string> = {
+  event: "Event",
+  day: "Tag",
+  categories: "Kategorien",
+  acts: "Küren",
+};
+
+/** Pixels per minute of the two detailed levels. */
+export const levelZoom = (level: "categories" | "acts", vertical: boolean) =>
+  level === "categories" ? (vertical ? 4 : 6) : vertical ? 12 : 20;
+
+export const MAX_ZOOM = 30;
+
+export const clampZoom = (zoom: number, fit: number) =>
+  Math.min(MAX_ZOOM, Math.max(Math.min(fit, MAX_ZOOM), zoom));
+
+/** The level a zoom looks like; `whole` while all days show. */
+export const levelOf = (
+  zoom: number,
+  vertical: boolean,
+  whole: boolean,
+): Level =>
+  zoom >= levelZoom("acts", vertical) * 0.7
+    ? "acts"
+    : zoom >= levelZoom("categories", vertical) * 0.7
+      ? "categories"
+      : whole
+        ? "event"
+        : "day";
+
+/**
+ * The scroll position that keeps what is under the pointer in place when
+ * the zoom changes; `pointer` is measured from the scroller's edge.
+ */
+export const scrollAfterZoom = (
+  scroll: number,
+  pointer: number,
+  from: number,
+  to: number,
+) => Math.max(0, ((scroll + pointer) / from) * to - pointer);
+
+/** "+12 min", "−3 min" or "" below a minute. */
+export const lateness = (predicted: number, planned: number) => {
+  const minutes = Math.round((predicted - planned) / MINUTE);
+  return minutes ? `${minutes > 0 ? "+" : "−"}${Math.abs(minutes)} min` : "";
+};
