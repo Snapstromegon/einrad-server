@@ -5,8 +5,8 @@
 //! The [`PlayerHub`] keeps the shared state: the connected players, the
 //! active one, the cued song and the volume. Only the active player gets
 //! playback commands; every player gets the songs coming up, so it can load
-//! them in advance. "Weiter" in the timeplan cues the next song but never
-//! starts it: the operator starts the music.
+//! them in advance. "Weiter" in the timeplan cues the song of the act at
+//! turn, if it has one, but never starts it: the operator starts the music.
 //!
 //! A player that loses its connection stays for [`RECONNECT_GRACE`], marked
 //! disconnected, and comes back with the same id (`?id=`): it keeps its
@@ -18,7 +18,14 @@
 //! its own browser.
 //! The queue is stored in the database and read back at startup; the hub
 //! only holds the last copy it read.
+//!
+//! The controllers also choose by hand whose Kürfotos the info board shows,
+//! for as long as the timeplan stays at the custom entry (the award ceremony)
+//! it was chosen in. The choice is only in memory: it has to move to the
+//! database with the rest of the hub before several server instances can run
+//! (#630, step 6).
 
+use crate::act_format::ActFormat;
 use crate::ids::{ActId, PlayerId, QueueEntryId};
 use std::{
     collections::BTreeMap,
@@ -261,6 +268,8 @@ pub struct HubState {
     pub volume: f64,
     /// The award ceremony queue, in order.
     pub queue: Vec<QueueEntry>,
+    /// The act whose Kürfotos the info board shows.
+    pub shown_kuerfotos: Option<ActId>,
 }
 
 /// Controller → server.
@@ -271,11 +280,10 @@ pub enum ControllerMessage {
     SelectPlayer {
         player_id: Option<PlayerId>,
     },
-    /// Also remembers the choice of the original for the act: the timeplan
-    /// cues and the songs coming up use it.
+    /// Loads the act's song: the original where the act is set to play it
+    /// (`acts.use_original_song`).
     Cue {
         act_id: ActId,
-        original: bool,
     },
     Play,
     Pause,
@@ -321,6 +329,11 @@ pub enum ControllerMessage {
         id: QueueEntryId,
     },
     QueueClear,
+    /// Shows this act's Kürfotos on the info board instead of any others;
+    /// `None` hides them. Showing needs a running custom timeplan entry.
+    ShowKuerfotos {
+        act_id: Option<ActId>,
+    },
 }
 
 /// Server → controller.
@@ -392,7 +405,9 @@ struct Inner {
     players: Vec<PlayerEntry>,
     active: Option<PlayerId>,
     cue: Option<Song>,
-    pending_cue: Option<Song>,
+    /// The cue to come once the active player stops playing; `Some(None)`
+    /// unloads its song then.
+    pending_cue: Option<Option<Song>>,
     volume: f64,
     /// `None` until worked out for the first player or timeplan step.
     prefetch: Option<Vec<Song>>,
@@ -405,6 +420,8 @@ struct Inner {
     /// The award ceremony queue as last read from the database, which holds
     /// it (see [`PlayerHub::refresh_queue`]).
     queue: Vec<QueueEntry>,
+    /// The custom timeplan entry and the act whose Kürfotos were chosen in it.
+    shown_kuerfotos: Option<(i64, ActId)>,
     next_serial: u64,
     timing: Timing,
 }
@@ -441,6 +458,7 @@ impl PlayerHub {
                 music_start: None,
                 local_playback: BTreeMap::new(),
                 queue: vec![],
+                shown_kuerfotos: None,
                 next_serial: 0,
                 timing: Timing::default(),
             }),
@@ -523,9 +541,10 @@ impl PlayerHub {
             players: inner.players.iter().map(|p| p.info.clone()).collect(),
             active_player: inner.active,
             cue: inner.cue.clone(),
-            pending_cue: inner.pending_cue.clone(),
+            pending_cue: inner.pending_cue.clone().flatten(),
             volume: inner.volume,
             queue: inner.queue.clone(),
+            shown_kuerfotos: inner.shown_kuerfotos.map(|(_, act_id)| act_id),
         }
     }
 
@@ -643,10 +662,7 @@ impl PlayerHub {
             let _ = sender.send(ToPlayer::Volume {
                 volume: inner.volume,
             });
-            let _ = sender.send(match inner.cue.clone() {
-                Some(song) => ToPlayer::Cue { song },
-                None => ToPlayer::Clear,
-            });
+            let _ = sender.send(Self::cue_message(inner.cue.clone()));
         }
         self.publish(&inner);
         PlayerConnection {
@@ -715,12 +731,20 @@ impl PlayerHub {
         }
     }
 
-    /// The active player stopped or left, so a song waiting for the current
-    /// one to end becomes the cue; the next selected player loads it.
-    fn release_pending_cue(inner: &mut Inner) {
-        if let Some(song) = inner.pending_cue.take() {
-            inner.cue = Some(song);
-        }
+    /// The active player stopped or left, so what waited for the current
+    /// song to end becomes the cue; the next selected player loads it.
+    /// Returns whether something waited.
+    fn release_pending_cue(inner: &mut Inner) -> bool {
+        let Some(cue) = inner.pending_cue.take() else {
+            return false;
+        };
+        inner.cue = cue;
+        true
+    }
+
+    /// What makes a player hold `cue`.
+    fn cue_message(cue: Option<Song>) -> ToPlayer {
+        cue.map_or(ToPlayer::Clear, |song| ToPlayer::Cue { song })
     }
 
     /// Records a player's status. A cue waiting for the song to finish is
@@ -750,12 +774,8 @@ impl PlayerHub {
                 self.follow_queue(song.act_id, state);
             }
         }
-        if inner.active == Some(id)
-            && takes_next
-            && let Some(song) = inner.pending_cue.take()
-        {
-            inner.cue = Some(song.clone());
-            Self::send_active(&inner, ToPlayer::Cue { song });
+        if inner.active == Some(id) && takes_next && Self::release_pending_cue(&mut inner) {
+            Self::send_active(&inner, Self::cue_message(inner.cue.clone()));
         }
         self.publish(&inner);
     }
@@ -920,6 +940,7 @@ impl PlayerHub {
             inner.pending_cue = None;
             inner.music_start = None;
             inner.local_playback.clear();
+            inner.shown_kuerfotos = None;
             Self::send_active(&inner, ToPlayer::Clear);
             Self::set_prefetch(&mut inner, vec![]);
             self.publish(&inner);
@@ -983,28 +1004,31 @@ impl PlayerHub {
                             volume: inner.volume,
                         },
                     );
-                    if let Some(song) = inner.cue.clone() {
-                        Self::send_active(&inner, ToPlayer::Cue { song });
-                    }
+                    // Also nothing: it may still hold a song from before.
+                    Self::send_active(&inner, Self::cue_message(inner.cue.clone()));
                     self.publish(&inner);
                 }
                 if player_id.is_some() && self.lock().cue.is_none() {
                     self.cue_from_timeplan().await.map_err(|e| e.to_string())?;
                 }
             }
-            ControllerMessage::Cue { act_id, original } => {
+            ControllerMessage::Cue { act_id } => {
+                let db = self.db.get().await.clone();
+                let video = sqlx::query_scalar!(
+                    "SELECT act_format = 'video' FROM acts WHERE id = ?",
+                    act_id
+                )
+                .fetch_optional(&db)
+                .await
+                .map_err(|e| e.to_string())?;
+                if video == Some(1) {
+                    return Err("Eine Videokür spielt keine Musik.".into());
+                }
                 let song = self
-                    .song(act_id, original)
+                    .chosen_song(act_id)
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or("Für diese Kür gibt es keine Musik.")?;
-                let db = self.db.get().await.clone();
-                sqlx::query("UPDATE acts SET use_original_song = ? WHERE id = ?")
-                    .bind(original)
-                    .bind(act_id)
-                    .execute(&db)
-                    .await
-                    .map_err(|e| e.to_string())?;
                 let mut inner = self.lock();
                 inner.pending_cue = None;
                 inner.cue = Some(song.clone());
@@ -1142,6 +1166,24 @@ impl PlayerHub {
                 })
                 .await?;
             }
+            ControllerMessage::ShowKuerfotos { act_id } => {
+                let shown = match act_id {
+                    None => None,
+                    Some(act_id) => {
+                        let entry = self
+                            .running_custom_entry()
+                            .await
+                            .map_err(|e| e.to_string())?
+                            .ok_or("Fotos lassen sich nur während der Siegerehrung zeigen.")?;
+                        Some((entry, act_id))
+                    }
+                };
+                let mut inner = self.lock();
+                inner.shown_kuerfotos = shown;
+                self.publish(&inner);
+                // The info board refetches its Kürfotos with the timeplan.
+                self.live.publish(Topic::Timeplan);
+            }
             ControllerMessage::LocalPlayback(_) => {
                 return Err("Die eigene Wiedergabe gilt nur mit einer Verbindung".into());
             }
@@ -1198,18 +1240,47 @@ impl PlayerHub {
     }
 
     /// Puts `song` into the songs coming up in place of its act's other
-    /// version, e.g. the original instead of the normalized copy.
+    /// version, e.g. the original instead of the normalized copy; also where
+    /// the act comes up again for its rerun.
     fn prefetch_instead(inner: &mut Inner, song: Song) {
         let Some(mut songs) = inner.prefetch.clone() else {
             return;
         };
-        let Some(entry) = songs.iter_mut().find(|s| s.act_id == song.act_id) else {
-            return;
-        };
-        if *entry != song {
-            *entry = song;
+        let mut changed = false;
+        for entry in songs.iter_mut().filter(|s| s.act_id == song.act_id) {
+            changed |= *entry != song;
+            entry.clone_from(&song);
+        }
+        if changed {
             Self::set_prefetch(inner, songs);
         }
+    }
+
+    /// Loads the act's newly chosen version where its song is cued or
+    /// waiting. While it plays or is paused mid-song, the new version waits
+    /// like a next song, unless one already does.
+    pub async fn original_choice_changed(&self, act_id: ActId) -> Result<(), sqlx::Error> {
+        let Some(song) = self.chosen_song(act_id).await? else {
+            return Ok(());
+        };
+        let mut inner = self.lock();
+        Self::prefetch_instead(&mut inner, song.clone());
+        let of_act = |song: &Option<Song>| song.as_ref().is_some_and(|s| s.act_id == act_id);
+        let waited = inner.pending_cue.take_if(|cue| of_act(cue)).is_some();
+        if of_act(&inner.cue) {
+            if inner.cue.as_ref() != Some(&song) {
+                if Self::active_holds_song(&inner) {
+                    inner.pending_cue.get_or_insert(Some(song));
+                } else {
+                    inner.cue = Some(song.clone());
+                    Self::send_active(&inner, ToPlayer::Cue { song });
+                }
+            }
+        } else if waited {
+            inner.pending_cue = Some(Some(song));
+        }
+        self.publish(&inner);
+        Ok(())
     }
 
     /// Cues the running act's song, or the next act's, after the timeplan
@@ -1226,30 +1297,70 @@ impl PlayerHub {
         self.cue_next(true).await
     }
 
-    async fn cue_next(&self, stop: bool) -> Result<(), sqlx::Error> {
+    async fn cue_next(&self, mut stop: bool) -> Result<(), sqlx::Error> {
+        let Upcoming {
+            songs,
+            next,
+            video_runs,
+        } = self.upcoming_songs().await?;
+        // The hall plays no song while a video act runs.
+        stop |= video_runs;
         if stop {
             self.forward(ToPlayer::Stop);
         }
-        let songs = self.upcoming_songs().await?;
-        let next = songs.first().cloned();
+        self.drop_stale_kuerfotos().await?;
         let mut inner = self.lock();
         Self::set_prefetch(&mut inner, songs);
         let same_act = |song: &Option<Song>| {
             song.as_ref().map(|s| s.act_id) == next.as_ref().map(|s| s.act_id)
         };
         if same_act(&inner.cue) {
-            inner.pending_cue = None;
+            // A new version of the cued song may still wait.
+            if !inner.pending_cue.as_ref().is_some_and(same_act) {
+                inner.pending_cue = None;
+            }
         } else if !stop && Self::active_holds_song(&inner) {
-            inner.pending_cue = next;
+            inner.pending_cue = Some(next);
         } else {
             inner.pending_cue = None;
             inner.cue = next.clone();
-            match next {
-                Some(song) => Self::send_active(&inner, ToPlayer::Cue { song }),
-                None => Self::send_active(&inner, ToPlayer::Clear),
-            }
+            Self::send_active(&inner, Self::cue_message(next));
         }
         self.publish(&inner);
+        Ok(())
+    }
+
+    async fn running_custom_entry(&self) -> Result<Option<i64>, sqlx::Error> {
+        let db = self.db.get().await.clone();
+        sqlx::query_scalar(
+            "SELECT id FROM timeplan
+            WHERE kind = 'custom' AND started_at IS NOT NULL AND ended_at IS NULL",
+        )
+        .fetch_optional(&db)
+        .await
+    }
+
+    /// The act whose Kürfotos the info board shows right now. Asked of the
+    /// database each time, so a choice never outlives its timeplan entry.
+    pub async fn shown_kuerfotos(&self) -> Result<Option<ActId>, sqlx::Error> {
+        let Some((entry, act_id)) = self.lock().shown_kuerfotos else {
+            return Ok(None);
+        };
+        Ok((self.running_custom_entry().await? == Some(entry)).then_some(act_id))
+    }
+
+    /// Forgets the choice once the timeplan left its entry, so stepping back
+    /// doesn't bring the photos back, and tells the controllers.
+    async fn drop_stale_kuerfotos(&self) -> Result<(), sqlx::Error> {
+        let running = self.running_custom_entry().await?;
+        let mut inner = self.lock();
+        if inner
+            .shown_kuerfotos
+            .is_some_and(|(entry, _)| Some(entry) != running)
+        {
+            inner.shown_kuerfotos = None;
+            self.publish(&inner);
+        }
         Ok(())
     }
 
@@ -1261,7 +1372,7 @@ impl PlayerHub {
             return;
         }
         match self.upcoming_songs().await {
-            Ok(songs) => {
+            Ok(Upcoming { songs, .. }) => {
                 let mut inner = self.lock();
                 // Unless a timeplan step was quicker.
                 if inner.prefetch.is_none() {
@@ -1272,12 +1383,29 @@ impl PlayerHub {
         }
     }
 
-    /// The songs of the running act (if any) and the acts after it, as many
-    /// as the players load in advance. The original where a controller chose
-    /// it, otherwise the normalized copy.
-    async fn upcoming_songs(&self) -> Result<Vec<Song>, sqlx::Error> {
+    /// The songs of the running act (if any) and the live acts after it, as
+    /// many as the players load in advance, and the one to cue. The original
+    /// where the act is set to play it, otherwise the normalized copy.
+    async fn upcoming_songs(&self) -> Result<Upcoming, sqlx::Error> {
         let acts = self.upcoming_acts().await?;
-        self.songs_of(&acts).await
+        let live: Vec<ActId> = acts
+            .iter()
+            .filter(|(_, format, _)| *format == ActFormat::Live)
+            .map(|(id, ..)| *id)
+            .collect();
+        let songs = self.songs_of(&live).await?;
+        // Nothing is cued past an act without a song to play: its turn comes
+        // first, and "Abspielen" would play a later act's song.
+        let next = songs
+            .first()
+            .filter(|song| acts.first().is_some_and(|(id, ..)| *id == song.act_id))
+            .cloned();
+        let video_runs = matches!(acts.first(), Some((_, ActFormat::Video, true)));
+        Ok(Upcoming {
+            songs,
+            next,
+            video_runs,
+        })
     }
 
     /// The songs of the first acts, as many as the players load in advance.
@@ -1293,7 +1421,7 @@ impl PlayerHub {
 
     /// The running act (if any) and the acts after it, in timeplan order.
     /// Acts placed in a published final play there again.
-    async fn upcoming_acts(&self) -> Result<Vec<ActId>, sqlx::Error> {
+    async fn upcoming_acts(&self) -> Result<Vec<(ActId, ActFormat, bool)>, sqlx::Error> {
         let db = self.db.get().await.clone();
         let Ok(timeplan) = predict(&db, Audience::OrganizerTeam).await else {
             // An incomplete timeplan has no order to follow.
@@ -1303,9 +1431,9 @@ impl PlayerHub {
             .items
             .iter()
             .filter(|item| item.status != TimeplanItemStatus::Ended)
-            .flat_map(|item| item.timeplan_entry.songs())
-            .filter(|(_, status)| **status != TimeplanItemStatus::Ended)
-            .map(|(act_id, _)| act_id)
+            .flat_map(|item| item.timeplan_entry.acts())
+            .filter(|(.., status)| **status != TimeplanItemStatus::Ended)
+            .map(|(id, format, status)| (id, format, *status == TimeplanItemStatus::Started))
             .collect())
     }
 
@@ -1361,6 +1489,15 @@ impl PlayerHub {
             original,
         }))
     }
+}
+
+/// What the timeplan has coming up for the players.
+struct Upcoming {
+    /// The songs to load in advance.
+    songs: Vec<Song>,
+    /// The one to cue: the first act's, none if it has no music or is a video.
+    next: Option<Song>,
+    video_runs: bool,
 }
 
 #[cfg(test)]
@@ -1460,14 +1597,17 @@ mod tests {
         ids
     }
 
-    async fn queue_add(hub: &PlayerHub, act_id: ActId, original: bool) {
-        let db = hub.db.get().await.clone();
+    async fn choose_original(db: &sqlx::SqlitePool, act_id: ActId, original: bool) {
         sqlx::query("UPDATE acts SET use_original_song = ? WHERE id = ?")
             .bind(original)
             .bind(act_id)
-            .execute(&db)
+            .execute(db)
             .await
             .unwrap();
+    }
+
+    async fn queue_add(hub: &PlayerHub, act_id: ActId, original: bool) {
+        choose_original(&hub.db.get().await.clone(), act_id, original).await;
         hub.command(ControllerMessage::QueueAdd { act_id })
             .await
             .unwrap();
@@ -1862,6 +2002,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_selected_player_drops_its_old_song_when_nothing_is_cued() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let hub = hub(db);
+        let mut a = hub.register(None, "A".into(), PlayerKind::Web).await;
+        drain(&mut a.commands);
+
+        select(&hub, a.id).await;
+
+        assert!(drain(&mut a.commands).contains(&ToPlayer::Clear));
+    }
+
+    #[tokio::test]
     async fn a_player_that_does_not_come_back_is_removed() {
         let db = crate::reloadable_sqlite::in_memory_migrated().await;
         let hub = hub(db);
@@ -1870,7 +2022,7 @@ mod tests {
         select(&hub, a.id).await;
         hub.status(a.id, playing());
         hub.lock().cue = Some(song(1));
-        hub.lock().pending_cue = Some(song(2));
+        hub.lock().pending_cue = Some(Some(song(2)));
         let (_, mut updates) = hub.subscribe();
 
         hub.disconnected(a.id, a.serial);
@@ -2033,7 +2185,7 @@ mod tests {
         let (a, mut a_rx) = connect(&hub, "A").await;
         select(&hub, a).await;
         hub.status(a, playing());
-        hub.lock().pending_cue = Some(song(2));
+        hub.lock().pending_cue = Some(Some(song(2)));
         drain(&mut a_rx);
 
         // Still playing: nothing changes.
@@ -2054,7 +2206,7 @@ mod tests {
         let (a, mut a_rx) = connect(&hub, "A").await;
         select(&hub, a).await;
         hub.lock().cue = Some(song(1));
-        hub.lock().pending_cue = Some(song(2));
+        hub.lock().pending_cue = Some(Some(song(2)));
         drain(&mut a_rx);
 
         // E.g. a pause mid-song keeps the paused song.
@@ -2074,7 +2226,7 @@ mod tests {
             PlaybackState::Error,
         ] {
             hub.lock().cue = Some(song(1));
-            hub.lock().pending_cue = Some(song(2));
+            hub.lock().pending_cue = Some(Some(song(2)));
             hub.status(a, in_state(state));
             assert_eq!(
                 drain(&mut a_rx),
@@ -2096,7 +2248,7 @@ mod tests {
         let (c, mut c_rx) = connect(&hub, "C").await;
         let wait = |player| {
             hub.lock().cue = Some(song(1));
-            hub.lock().pending_cue = Some(song(2));
+            hub.lock().pending_cue = Some(Some(song(2)));
             hub.status(player, playing());
         };
 
@@ -2279,13 +2431,7 @@ mod tests {
         insert_act_with_songs(&db, act).await;
         let before = hub(db.clone());
         assert_eq!(before.songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
-        before
-            .command(ControllerMessage::Cue {
-                act_id: act,
-                original: true,
-            })
-            .await
-            .unwrap();
+        choose_original(&db, act, true).await;
 
         let after = hub(db.clone());
         let songs = after.songs_of(&[act]).await.unwrap();
@@ -2294,14 +2440,7 @@ mod tests {
             ("orig.mp3", true)
         );
 
-        // Back to the normalized copy, also persisted.
-        after
-            .command(ControllerMessage::Cue {
-                act_id: act,
-                original: false,
-            })
-            .await
-            .unwrap();
+        choose_original(&db, act, false).await;
         assert_eq!(hub(db).songs_of(&[act]).await.unwrap()[0].file, "norm.mp3");
     }
 
@@ -2310,16 +2449,11 @@ mod tests {
         let db = crate::reloadable_sqlite::in_memory_migrated().await;
         let act = ActId(Uuid::from_u128(1));
         insert_act_with_songs(&db, act).await;
-        let hub = hub(db);
+        let hub = hub(db.clone());
         hub.command(ControllerMessage::QueueAdd { act_id: act })
             .await
             .unwrap();
-        hub.command(ControllerMessage::Cue {
-            act_id: act,
-            original: true,
-        })
-        .await
-        .unwrap();
+        choose_original(&db, act, true).await;
         hub.command(ControllerMessage::QueueAdd { act_id: act })
             .await
             .unwrap();

@@ -32,7 +32,11 @@ import {
   formatTime,
   parseDuration,
   slotItem,
+  slotKey,
+  slotStart,
+  startName,
   INTERNAL_ENTRY_TITLE,
+  RERUN_LABEL,
 } from "../../utils";
 
 type Act = schemas.Act;
@@ -72,7 +76,7 @@ interface EntryDraft {
   label: string;
   /** Custom entries only: "m:ss" or plain seconds. */
   duration: string;
-  /** Custom entries only: photos next to the clock on the info board. */
+  /** Custom entries only: the break image next to the clock on the info board. */
   showPhotos: boolean;
   /** Custom entries only: an internal timeplan entry, for the orga team. */
   internal: boolean;
@@ -109,6 +113,14 @@ interface WarmupEdit {
 interface Dragging {
   blockId: number;
   index: number;
+}
+
+/** A rerun (Wiederholung) being scheduled, in the dialog. */
+interface RerunDraft {
+  start: schemas.RerunStart;
+  /** Whose start it is, for the dialog. */
+  who: string;
+  targetId: number;
 }
 
 interface Data {
@@ -179,9 +191,6 @@ const predictionErrorMessage = (message: string) => {
 
 /** A slot as `set_block_order` takes it back. */
 const slotInput = (slot: TimeplanSlot): SlotInput => {
-  if ("Act" in slot) {
-    return { Act: { act_id: slot.Act.id } };
-  }
   if ("Break" in slot) {
     return {
       Break: {
@@ -191,12 +200,18 @@ const slotInput = (slot: TimeplanSlot): SlotInput => {
       },
     };
   }
-  return {
-    Finalist: {
-      heat_id: slot.Finalist.heat_id,
-      number: slot.Finalist.number,
-    },
-  };
+  const rerun = slotStart(slot)?.rerun;
+  if (rerun) {
+    return { Rerun: { id: rerun } };
+  }
+  return "Act" in slot
+    ? { Act: { act_id: slot.Act.id } }
+    : {
+        Finalist: {
+          heat_id: slot.Finalist.heat_id,
+          number: slot.Finalist.number,
+        },
+      };
 };
 
 /** The started and ended slots: they come first and stay where they are. */
@@ -206,13 +221,6 @@ const lockedCount = (block: ActsEntry) => {
   );
   return index === -1 ? block.slots.length : index;
 };
-
-const slotKey = (slot: TimeplanSlot) =>
-  "Act" in slot
-    ? `act:${slot.Act.id}`
-    : "Break" in slot
-      ? `break:${slot.Break.id}`
-      : `finalist:${slot.Finalist.id}`;
 
 /**
  * The prediction starts at the first entry's earliest start. When `next`
@@ -418,6 +426,29 @@ export default class CupViewAdminTimeplan extends LitElement {
         gap: 0.125rem;
       }
 
+      dialog.rerun {
+        margin: auto;
+        padding: 1rem;
+        max-width: min(30rem, 90vw);
+        border: 1px solid var(--color-border);
+        border-radius: 0.5rem;
+        background: var(--color-surface);
+        color: var(--color-text);
+      }
+
+      dialog.rerun label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        margin: 1rem 0;
+      }
+
+      dialog.rerun .buttons {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.5rem;
+      }
+
       .slot-who {
         min-width: 0;
         overflow: hidden;
@@ -450,6 +481,7 @@ export default class CupViewAdminTimeplan extends LitElement {
 
   @state() private editing: Editing | null = null;
   @state() private breakDraft: BreakDraft | null = null;
+  @state() private rerunDraft: RerunDraft | null = null;
   @state() private busy = false;
   @state() private error = "";
   /** The failed reload whose banner was closed. */
@@ -466,6 +498,8 @@ export default class CupViewAdminTimeplan extends LitElement {
 
   @query("tr.editing input[data-field=earliest]")
   private editEarliestInput?: HTMLInputElement | null;
+
+  @query("dialog.rerun") private rerunDialog?: HTMLDialogElement;
 
   @query("li.break-edit input[data-field=label]")
   private breakLabelInput?: HTMLInputElement | null;
@@ -591,7 +625,8 @@ export default class CupViewAdminTimeplan extends LitElement {
           >
           ${allOpen ? "Alle zuklappen" : "Alle aufklappen"}
         </button>
-        ${this.renderPublication()}
+        <span class="row">${this.renderPublication()}</span>
+        <span class="row">${this.renderStartNumbers()}</span>
         <button
           class="btn primary small"
           title=${this.editing ? "Erst speichern oder abbrechen" : nothing}
@@ -641,6 +676,7 @@ export default class CupViewAdminTimeplan extends LitElement {
                 </div>`,
             })
       }
+      ${data ? this.renderRerunDialog(data) : nothing}
     </div>`;
   }
 
@@ -1060,7 +1096,7 @@ export default class CupViewAdminTimeplan extends LitElement {
           ? nothing
           : html`<span
               class="chip"
-              title="Das Info-Board zeigt währenddessen nur die Uhr, ohne Fotos"
+              title="Das Info-Board zeigt währenddessen nur die Uhr, außer von Hand gezeigten Kürfotos"
               >nur Uhr</span
             >`
       }`;
@@ -1652,19 +1688,22 @@ export default class CupViewAdminTimeplan extends LitElement {
       >${this.renderSongLength(data, act)}`;
   }
 
-  private renderSlotWho(data: Data, slot: TimeplanSlot) {
+  private renderSlotWho(data: Data, slot: TimeplanSlot): unknown {
+    const rerun = slotStart(slot)?.rerun
+      ? html` <span class="chip warn">${RERUN_LABEL}</span>`
+      : nothing;
     if ("Break" in slot) {
       return html`<b>${slot.Break.label}</b>
         <span class="muted">${formatDuration(slot.Break.duration_seconds)}</span>`;
     }
     if ("Finalist" in slot) {
-      return html`<b>${slot.Finalist.label}</b>${this.renderPlacedAct(data, slot.Finalist)}`;
+      return html`<b>${slot.Finalist.label}</b>${rerun}${this.renderPlacedAct(data, slot.Finalist)}`;
     }
     const act = data.acts.get(slot.Act.id);
     if (!act) {
-      return slot.Act.name || "Kür";
+      return html`${slot.Act.name || "Kür"}${rerun}`;
     }
-    return html`<b>${actParticipantsLabel(act)}</b>
+    return html`<b>${actParticipantsLabel(act)}</b>${rerun}
       <span class="muted"
         >${actClubNames(act).join(", ")}${act.name ? ` · ${act.name}` : ""}</span
       >${this.renderSongLength(data, act)}`;
@@ -1676,8 +1715,25 @@ export default class CupViewAdminTimeplan extends LitElement {
       : nothing;
   }
 
-  /** A running break can still get longer or shorter. */
+  /**
+   * A start that has begun can be scheduled again; a running break can still
+   * get longer or shorter.
+   */
   private renderLockedActions(entry: Entry, slot: TimeplanSlot, index: number) {
+    const start = slotStart(slot);
+    if (start && start.status !== "Planned") {
+      return html`<button
+        class="icon-btn primary"
+        title="Noch einmal starten…"
+        aria-label="Noch einmal starten…"
+        data-block=${entry.id}
+        data-index=${index}
+        ?disabled=${this.busy || !can(this.user, "plan_competition")}
+        @click=${this.onRerun}
+      >
+        replay
+      </button>`;
+    }
     if (!("Break" in slot) || slot.Break.status !== "Started") {
       return nothing;
     }
@@ -1703,7 +1759,21 @@ export default class CupViewAdminTimeplan extends LitElement {
     targets: Entry[],
   ) {
     const busy = this.busy || !!this.breakDraft;
-    return html`<button
+    const rerun = slotStart(slot)?.rerun;
+    return html`${
+      rerun
+        ? html`<button
+            class="icon-btn danger"
+            title="Wiederholung entfernen"
+            aria-label="Wiederholung entfernen"
+            data-rerun=${rerun}
+            ?disabled=${busy}
+            @click=${this.onRemoveRerun}
+          >
+            delete
+          </button>`
+        : nothing
+    }<button
         class="icon-btn"
         title="Nach oben"
         aria-label="Nach oben"
@@ -2382,6 +2452,51 @@ export default class CupViewAdminTimeplan extends LitElement {
     }
   }
 
+  private renderStartNumbers() {
+    const sealed = this.systemStatus?.start_numbers_sealed ?? false;
+    const started = [...(this.current?.predictions.values() ?? [])].some(
+      (item) => blockStarts(item).some((start) => start.status !== "Planned"),
+    );
+    return html`<span class="chip ${sealed ? "ok" : started ? "warn" : ""}"
+        >${
+          sealed
+            ? "Startnummern festgeschrieben"
+            : started
+              ? "Es läuft schon: Startnummern nicht festgeschrieben!"
+              : "Startnummern vorläufig"
+        }</span
+      >
+      <button
+        class="btn small"
+        title=${
+          sealed
+            ? "Verwirft die gespeicherten Nummern: sie folgen wieder dem Zeitplan"
+            : "Speichert die Nummern: Änderungen am Zeitplan ändern sie nicht mehr"
+        }
+        ?disabled=${!this.systemStatus || this.busy}
+        @click=${this.onSealClick}
+      >
+        ${sealed ? "Festschreiben aufheben" : "Startnummern festschreiben"}
+      </button>`;
+  }
+
+  private async onSealClick() {
+    const sealed = !this.systemStatus?.start_numbers_sealed;
+    if (
+      !confirm(
+        sealed
+          ? "Startnummern festschreiben? Umplanen, Zurückziehen oder Löschen ändert danach keine Nummer mehr und hinterlässt Lücken; neue Starts bekommen die nächste Nummer."
+          : "Festschreiben aufheben? Die gespeicherten Nummern werden gelöscht und alle Starts nach dem Zeitplan neu ab 1 nummeriert. Schon ausgegebene Nummern stimmen dann nicht mehr.",
+      )
+    ) {
+      return;
+    }
+    await this.command("Startnummern ändern fehlgeschlagen", async () => {
+      await unwrap(client.setStartNumbersSealed({ body: { sealed } }));
+      window.dispatchEvent(new Event(SYSTEM_STATUS_CHANGED));
+    });
+  }
+
   private async onDelete(e: Event) {
     const entry = this.entryById((e.currentTarget as HTMLElement).dataset.id);
     const entries = this.current?.entries ?? [];
@@ -2550,6 +2665,123 @@ export default class CupViewAdminTimeplan extends LitElement {
     }
     const length = this.block(target)?.slots.length ?? 0;
     this.moveSlot(blockId, index, target, length);
+  }
+
+  /** The start blocks a rerun can still run in. */
+  private rerunTargets(data: Data) {
+    return data.entries.filter((e) => {
+      const item = data.predictions.get(e.id);
+      return e.kind === "acts" && item && item.status !== "Ended";
+    });
+  }
+
+  private async onRerun(e: Event) {
+    const { blockId, index } = this.slotTarget(e);
+    const data = this.current;
+    const slot = this.block(blockId)?.slots[index];
+    const start = slot && slotStart(slot);
+    if (!data || !slot || !start) {
+      return;
+    }
+    // The block it ran in, while open, else the next open one.
+    const targets = this.rerunTargets(data);
+    const ran = data.entries.findIndex((x) => x.id === blockId);
+    const target =
+      targets.find((x) => data.entries.indexOf(x) >= ran) ?? targets[0];
+    if (!target) {
+      this.error = "Es gibt keinen offenen Startblock für eine Wiederholung.";
+      return;
+    }
+    const act = "Act" in slot && data.acts.get(slot.Act.id);
+    this.error = "";
+    this.rerunDraft = {
+      start:
+        "Finalist" in slot
+          ? {
+              Finalist: {
+                heat_id: slot.Finalist.heat_id,
+                number: slot.Finalist.number,
+              },
+            }
+          : { Act: { act_id: start.id } },
+      who: act ? actParticipantsLabel(act) : startName(start),
+      targetId: target.id,
+    };
+    await this.updateComplete;
+    this.rerunDialog?.showModal();
+  }
+
+  private onRerunTarget(e: Event) {
+    if (this.rerunDraft) {
+      const targetId = Number((e.currentTarget as HTMLSelectElement).value);
+      this.rerunDraft = { ...this.rerunDraft, targetId };
+    }
+  }
+
+  private closeRerun() {
+    this.rerunDraft = null;
+  }
+
+  private async scheduleRerun() {
+    const draft = this.rerunDraft;
+    if (!draft) {
+      return;
+    }
+    this.closeRerun();
+    await this.command("Wiederholung nicht eingeplant", async () => {
+      await unwrap(
+        client.scheduleRerun({
+          body: { timeplan_id: draft.targetId, start: draft.start },
+        }),
+      );
+      this.expanded = new Set(this.expanded).add(draft.targetId);
+    });
+  }
+
+  private async onRemoveRerun(e: Event) {
+    const id = Number((e.currentTarget as HTMLElement).dataset.rerun);
+    if (!confirm("Wiederholung entfernen?")) {
+      return;
+    }
+    await this.command("Entfernen fehlgeschlagen", async () => {
+      await unwrap(client.removeRerun({ body: { id } }));
+    });
+  }
+
+  private renderRerunDialog(data: Data) {
+    const draft = this.rerunDraft;
+    if (!draft) {
+      return nothing;
+    }
+    return html`<dialog
+      class="rerun"
+      aria-labelledby="rerun-title"
+      @close=${this.closeRerun}
+    >
+      <h2 id="rerun-title">Noch einmal starten</h2>
+      <p>${draft.who} bekommt einen weiteren Start mit derselben Startnummer, am Ende des Blocks.</p>
+      <label>
+        Startblock
+        <select class="inline" @change=${this.onRerunTarget}>
+          ${repeat(
+            this.rerunTargets(data),
+            (entry) => entry.id,
+            (entry) => html`<option
+              value=${entry.id}
+              ?selected=${entry.id === draft.targetId}
+            >
+              ${this.entryName(entry)}
+            </option>`,
+          )}
+        </select>
+      </label>
+      <div class="buttons">
+        <button class="btn" @click=${this.closeRerun}>Abbrechen</button>
+        <button class="btn primary" @click=${this.scheduleRerun}>
+          Einplanen
+        </button>
+      </div>
+    </dialog>`;
   }
 
   private async onResetOrder(e: Event) {

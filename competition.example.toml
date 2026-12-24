@@ -109,13 +109,15 @@ reference = "Startgeld"
 # registration_end = 2027-04-30T23:59:59+02:00  # default: registration_end
 
 # Optional: features that are still being refined, on (true) or off (false).
-# Unset ones follow the build default: jury registration is on, moderation
-# input is off.
+# Unset ones follow the build default: jury registration and hall
+# videos are on, moderation input is off.
 [competition.features]
 # Clubs register judges, admins plan the jury.
 # jury_registration = false
 # Clubs can add an extra text for moderation when they register acts.
 # moderation_input = true
+# The music control plays the videos of video acts, the info boards show them.
+# hall_video = false
 
 # Optional: the photos of the info board, the newest after each act and random
 # recent ones in breaks; the music control previews the newest. The folder and
@@ -744,8 +746,9 @@ slots = [{ heat = "GG15+", count = 1 }]
 # Timeplan in order. An entry runs a category (its duration comes from the
 # category and its acts), a final (from the final and its slots), or is a
 # custom entry with a label and duration. earliest_start is optional. While a
-# custom entry runs, the info board shows its label, the clock and photos;
-# show_photos = false leaves out the photos. internal = true makes a custom
+# custom entry runs, the info board shows its label, the clock and the break
+# image, or an act's Kürfotos chosen by the music control; show_photos = false
+# leaves out the break image. internal = true makes a custom
 # entry an internal timeplan entry: only the organizer team sees it, public
 # screens show a break. kind = "acts" makes an entry a start block with a
 # label, e.g. "Nachstarter" (with or without a category or final);

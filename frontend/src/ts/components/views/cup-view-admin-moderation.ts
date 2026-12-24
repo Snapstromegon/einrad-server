@@ -18,8 +18,11 @@ import {
   breakEnd,
   formatDuration,
   formatTime,
+  hasMusic,
   isFinalist,
   isGroupActType,
+  RERUN_LABEL,
+  runKey,
   songFile,
   songUrl,
 } from "../../utils";
@@ -35,12 +38,11 @@ type Playback = schemas.Playback;
 
 /** The timeplan slots of the current and the next start, shown in big. */
 function shownSlots(live: Live) {
-  const start = live.nextStart?.start;
   return [
-    live.finalist ? `finalist:${live.finalist.id}` : live.act?.id,
-    start && isFinalist(start) ? `finalist:${start.id}` : start?.id,
-    live.next?.act.id,
-  ].filter((id): id is string => !!id);
+    live.finalist ?? live.act,
+    live.nextStart?.start,
+    live.next?.act,
+  ].flatMap((start) => (start ? [runKey(start)] : []));
 }
 
 /**
@@ -396,6 +398,7 @@ export default class CupViewAdminModeration extends LitElement {
         ${live.block ? html`<span class="chip">${phaseLabels[live.phase]}</span>` : nothing}
         <span>${title}</span>
         ${position ? html`<span class="muted">${position}</span>` : nothing}
+        ${start?.rerun ? html`<span class="chip">${RERUN_LABEL}</span>` : nothing}
       </div>
       ${
         live.act
@@ -446,7 +449,7 @@ export default class CupViewAdminModeration extends LitElement {
 
   /** The current phase's timer as a bar, e.g. the act time. */
   private renderProgress(live: Live, act?: Act) {
-    const timer = phaseTimer(live, this.now, !!act?.song_file);
+    const timer = phaseTimer(live, this.now, hasMusic(live.act, act));
     if (!timer) {
       return nothing;
     }
@@ -495,6 +498,10 @@ export default class CupViewAdminModeration extends LitElement {
 
   /** The act's song while a player (or the music control) has it loaded. */
   private renderSong(live: Live, act: Act) {
+    // A video act plays no song.
+    if (act.act_format === "video") {
+      return nothing;
+    }
     const playback = this.playback;
     if (!playback || playback.act_id !== act.id) {
       return this.renderSongLength(act);
@@ -530,7 +537,7 @@ export default class CupViewAdminModeration extends LitElement {
           >Als Nächstes · ${nextStart.final_description} · ca.
           ${formatTime(nextStart.predicted_start)}</span
         >
-        <h2>${nextStart.label}</h2>
+        <h2>${nextStart.label}${nextStart.rerun ? ` · ${RERUN_LABEL}` : nothing}</h2>
       </section>`;
     }
     const next = live.next;
@@ -551,6 +558,7 @@ export default class CupViewAdminModeration extends LitElement {
       <span class="label"
         >Als Nächstes ·
         ${finalist ? `${finalist.final_description} · ${finalist.label}` : next.act.category_description}
+        ${next.act.rerun ? `· ${RERUN_LABEL}` : nothing}
         · ca.
         ${formatTime(next.act.predicted_start)}</span
       >

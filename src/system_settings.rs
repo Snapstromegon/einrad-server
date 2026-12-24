@@ -36,6 +36,9 @@ pub struct SystemSettings {
     pub video_max_size_gib: Option<i64>,
     /// The total storage of all downloaded videos in GiB; unset means no cap.
     pub video_storage_cap_gib: Option<i64>,
+    /// How many ffmpeg jobs run at once; unset means
+    /// [`DEFAULT_FFMPEG_MAX_JOBS`].
+    pub ffmpeg_max_jobs: Option<i64>,
 }
 
 /// The built-in official form URL, in use while the setting is unset.
@@ -43,6 +46,10 @@ pub const DEFAULT_OFFICIAL_VIDEO_FORM_URL: &str = "https://einradverband.de/wp-c
 
 /// The built-in size limit of one video, in use while the setting is unset.
 pub const DEFAULT_VIDEO_MAX_SIZE_GIB: i64 = 10;
+
+/// The built-in limit of ffmpeg jobs, in use while the setting is unset:
+/// ffmpeg is CPU-heavy, one job at a time keeps the server responsive.
+pub const DEFAULT_FFMPEG_MAX_JOBS: i64 = 1;
 
 // No derive: the secrets must never be printed.
 impl std::fmt::Debug for SystemSettings {
@@ -56,6 +63,7 @@ impl std::fmt::Debug for SystemSettings {
             .field("video_downloads", &self.video_downloads)
             .field("video_max_size_gib", &self.video_max_size_gib)
             .field("video_storage_cap_gib", &self.video_storage_cap_gib)
+            .field("ffmpeg_max_jobs", &self.ffmpeg_max_jobs)
             .finish()
     }
 }
@@ -122,7 +130,8 @@ pub async fn get(db: &SqlitePool) -> sqlx::Result<SystemSettings> {
     sqlx::query_as!(
         SystemSettings,
         r#"SELECT jwt_secret, smtp_server, smtp_user, smtp_password, official_video_form_url,
-            video_downloads as "video_downloads: bool", video_max_size_gib, video_storage_cap_gib
+            video_downloads as "video_downloads: bool", video_max_size_gib, video_storage_cap_gib,
+            ffmpeg_max_jobs
         FROM system_settings WHERE id = 1"#
     )
     .fetch_one(db)

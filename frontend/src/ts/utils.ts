@@ -65,11 +65,14 @@ export const finalistAct = (
   finalist.act
     ? {
         id: finalist.act.id,
+        rerun: finalist.rerun,
         name: finalist.act.name,
         category_id: finalist.act.category_id,
         category: finalist.act.category,
         category_description: finalist.act.category_description,
         status: finalist.status,
+        act_format: finalist.act.act_format,
+        hall_video: finalist.act.hall_video,
         act_duration_seconds: finalist.act_duration_seconds,
         judge_duration_seconds: finalist.judge_duration_seconds,
         started_at: finalist.started_at,
@@ -81,6 +84,28 @@ export const finalistAct = (
         planned_end: finalist.planned_end,
       }
     : undefined;
+
+/** The label of a rerun (a second run of a start) wherever it is listed. */
+export const RERUN_LABEL = "Wiederholung";
+
+/**
+ * Tells the starts of a timeplan apart: a rerun has its start's id, and an act
+ * in a final's slot the id it has in its heat.
+ */
+export const runKey = (start: TimeplanStart) =>
+  start.rerun
+    ? `rerun:${start.rerun}`
+    : isFinalist(start)
+      ? `finalist:${start.id}`
+      : start.id;
+
+/** `runKey` of a start's slot, a break's own for breaks. */
+export const slotKey = (slot: TimeplanSlot) =>
+  "Act" in slot
+    ? runKey(slot.Act)
+    : "Break" in slot
+      ? `break:${slot.Break.id}`
+      : runKey(slot.Finalist);
 
 /** The act performing in a slot: its act, or a finalist slot's placed act. */
 export const slotAct = (slot: TimeplanSlot): TimeplanAct | undefined =>
@@ -532,6 +557,20 @@ export const songFile = (
   original = false,
 ) => (original ? act.song_file : (act.song_file_normalized ?? act.song_file));
 
+/**
+ * Whether the act's time waits for music: a video act's video if it plays
+ * in the hall, a live act's song.
+ */
+export const hasMusic = (
+  start:
+    | { act_format: schemas.ActFormat; hall_video: schemas.HallVideo }
+    | undefined,
+  act: { song_file?: string | null } | undefined,
+) =>
+  start?.act_format === "video"
+    ? start.hall_video === "ready"
+    : !!act?.song_file;
+
 /** The song file selected for this act in the database. */
 export const songFileForAct = (act: {
   song_file?: string | null;
@@ -967,3 +1006,10 @@ export const formatSize = (bytes: number) => {
     bytes < 1024 ** 3 ? [bytes / 1024 ** 2, "MB"] : [bytes / 1024 ** 3, "GB"];
   return `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} ${unit}`;
 };
+
+/**
+ * What an award entry shows while no Kürfotos are: the break image, never
+ * random photos; nothing if the entry asks for the clock alone.
+ */
+export const awardPicture = (custom: { show_photos: boolean } | undefined) =>
+  custom?.show_photos === false ? undefined : breakImage();

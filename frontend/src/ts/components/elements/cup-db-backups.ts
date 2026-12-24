@@ -589,7 +589,7 @@ export class CupDbBackups extends LitElement {
       .then((timeplan) => timeplan.items.some((i) => i.status === "Started"))
       .catch(() => false);
     const warning = live
-      ? "ACHTUNG: Der Wettkampf läuft gerade. Die angeglichenen Kopien stehen erst nach dem Abgleich bereit, bis dahin wird das Original gespielt. "
+      ? "Der Wettkampf läuft gerade: Jeder Song behält seine bisherige Kopie, bis die neue fertig ist. "
       : "";
     if (
       !confirm(

@@ -5,6 +5,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, unwrap } from "../../api";
 import { LivePoll } from "../../live-socket";
 import { client, type schemas } from "../../apiClient";
+import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
 import { type User, userContext } from "../../contexts/user";
 import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
@@ -36,6 +37,7 @@ import { songDurationChip } from "../../song-duration-chip";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
+import "../elements/cup-kuerfotos.js";
 
 type Act = schemas.Act;
 type Category = schemas.Category;
@@ -133,6 +135,21 @@ export default class CupViewAdminActsOverview extends LitElement {
         header {
           position: static;
         }
+      }
+
+      .photos {
+        margin-right: 0.375rem;
+      }
+
+      dialog {
+        width: min(48rem, 100vw);
+        max-width: 100vw;
+        margin: auto;
+        padding: 0.75rem;
+        border: 1px solid var(--color-border);
+        border-radius: 4px;
+        background: var(--color-surface);
+        color: var(--color-text);
       }
 
       tr.target > td {
@@ -341,8 +358,11 @@ export default class CupViewAdminActsOverview extends LitElement {
    */
   @state() private manualOrder = new Set<string>();
   @state() private loaded = false;
+  /** The act whose Kürfotos are open in the dialog. */
+  @state() private photoAct: Act | null = null;
   /** Errors of the admin's own commands. */
   @state() private error: string | null = null;
+  @state() private notice: string | null = null;
   /** Why the last poll failed; cleared by the next successful one. */
   @state() private pollError: string | null = null;
   @state() private search = "";
@@ -365,6 +385,7 @@ export default class CupViewAdminActsOverview extends LitElement {
   } | null = null;
   @state() private paused = true;
 
+  @query("dialog") private photoDialog?: HTMLDialogElement | null;
   @query("audio") private audio?: HTMLAudioElement | null;
   @query("header") private header?: HTMLElement | null;
 
@@ -388,6 +409,23 @@ export default class CupViewAdminActsOverview extends LitElement {
     { slowMs: 10_000 },
   );
 
+  constructor() {
+    super();
+    watchKuerfotos(this);
+  }
+
+  /** As `list_kuerfotos` allows: not who only checks songs. */
+  private get seesPhotos() {
+    return (
+      can(this.user, "view_unpublished_startlist") ||
+      can(this.user, "control_music")
+    );
+  }
+
+  private async loadPhotos(signal?: AbortSignal) {
+    if (this.seesPhotos) await kuerfotoStore.load(signal);
+  }
+
   override connectedCallback() {
     super.connectedCallback?.();
     this.load();
@@ -404,6 +442,9 @@ export default class CupViewAdminActsOverview extends LitElement {
   override updated() {
     this.observeHeader();
     this.scrollToAnchoredAct();
+    if (this.photoDialog && !this.photoDialog.open) {
+      this.photoDialog.showModal();
+    }
   }
 
   /** Whether the act the location hash (`#act-<id>`) names is still to show. */
@@ -480,6 +521,7 @@ export default class CupViewAdminActsOverview extends LitElement {
           this.loadCheckIns(signal),
           unwrap(client.listTimeplan({ signal })),
           unwrap(client.listActVideos({ signal })),
+          this.loadPhotos(signal),
         ]);
       this.clubs = clubs;
       this.setActs(acts);
@@ -510,6 +552,7 @@ export default class CupViewAdminActsOverview extends LitElement {
         this.loadCheckIns(signal),
         unwrap(client.listTimeplan({ signal })),
         unwrap(client.listActVideos({ signal })),
+        this.loadPhotos(signal),
       ]);
       if (version === this.version) {
         this.setActs(acts);
@@ -750,6 +793,21 @@ export default class CupViewAdminActsOverview extends LitElement {
           </div>`
           : nothing
       }
+      ${
+        this.notice
+          ? html`<div class="ok-banner" role="status">
+            ${this.notice}
+            <button
+              class="icon-btn"
+              title="Schließen"
+              aria-label="Schließen"
+              @click=${this.dismissNotice}
+            >
+              close
+            </button>
+          </div>`
+          : nothing
+      }
       ${this.renderToolbar()}
       </header>
       ${this.renderClubs()}
@@ -762,6 +820,7 @@ export default class CupViewAdminActsOverview extends LitElement {
           : nothing
       }
       ${this.renderUncategorized(uncategorized)}
+      ${this.renderPhotoDialog()}
       ${
         this.isFiltering && !this.acts.some((act) => this.isVisible(act))
           ? html`<p class="empty">Keine Küren für diesen Filter.</p>`
@@ -1129,7 +1188,7 @@ export default class CupViewAdminActsOverview extends LitElement {
                     </button>
                   </td>
                   <td class="num">
-                    ${act.act_order ?? html`<span class="muted" title="Keine Startnummer">–</span>`}
+                    ${act.act_order ?? html`<span class="muted" title="Noch keine Reihenfolge">–</span>`}
                   </td>
                   ${this.renderActCells(act)}
                 </tr>`;
@@ -1215,6 +1274,53 @@ export default class CupViewAdminActsOverview extends LitElement {
   }
 
   /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · CI */
+  private renderPhotoButton(act: Act) {
+    if (!this.seesPhotos) return nothing;
+    const count = kuerfotoStore.of(act.id).length;
+    return html`<button
+      class="btn small photos"
+      title="Kürfotos"
+      aria-label="Kürfotos von ${actParticipantsLabel(act)}: ${count}"
+      data-id=${act.id}
+      @click=${this.openPhotos}
+    >
+      <span class="material-icon" aria-hidden="true">photo_camera</span>
+      ${count}
+    </button>`;
+  }
+
+  private openPhotos(e: Event) {
+    const { id } = (e.currentTarget as HTMLElement).dataset;
+    this.photoAct = this.acts.find((act) => act.id === id) ?? null;
+  }
+
+  private closePhotos() {
+    this.photoDialog?.close();
+  }
+
+  private onPhotosClosed() {
+    this.photoAct = null;
+  }
+
+  private renderPhotoDialog() {
+    const act = this.photoAct;
+    if (!act) return nothing;
+    const label = actParticipantsLabel(act);
+    return html`<dialog
+      aria-label="Kürfotos"
+      @close=${this.onPhotosClosed}
+    >
+      <div class="row">
+        <h2>Kürfotos – ${act.name ? `${act.name}, ` : ""}${label}</h2>
+        <span class="spacer"></span>
+        <button class="btn" @click=${this.closePhotos}>
+          Schließen
+        </button>
+      </div>
+      <cup-kuerfotos act-id=${act.id} act-label=${label}></cup-kuerfotos>
+    </dialog>`;
+  }
+
   private renderActCells(act: Act) {
     const clubs = actClubNames(act).join(", ");
     const file = songFileForAct(act);
@@ -1225,6 +1331,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       !this.paused;
     const ci = this.checkInOf(act);
     return html`<td class="trunc" title=${act.name}>
+        ${this.renderPhotoButton(act)}
         ${hasName(act) ? act.name : html`<span class="text-warn">ohne Namen</span>`}
       </td>
       <td class="part wrap">
@@ -1443,6 +1550,10 @@ export default class CupViewAdminActsOverview extends LitElement {
     this.error = null;
   }
 
+  private dismissNotice() {
+    this.notice = null;
+  }
+
   /** Not `@click=${this.load}`: the click event isn't an AbortSignal. */
   private onRetryClick() {
     this.load();
@@ -1524,20 +1635,13 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (!act || act.normalization_status === "pending") {
       return;
     }
-    const previous = {
-      normalization_status: act.normalization_status,
-      song_file_normalized: act.song_file_normalized,
-      song_duration_ms: act.song_duration_ms,
-    };
-    this.updateAct(id, {
-      normalization_status: "pending",
-      song_file_normalized: null,
-      song_duration_ms: null,
-    });
+    this.notice = null;
     try {
       await unwrap(client.renormalizeSong({ body: { act_id: id } }));
+      // The act keeps its copy until the new one is ready, so say it here.
+      this.notice =
+        "Die Lautstärke wird neu angeglichen. Bis dahin wird die bisherige Version gespielt.";
     } catch (error) {
-      this.updateAct(id, previous);
       this.error = `Die Lautstärke des Songs konnte nicht angeglichen werden: ${errorMessage(error)}`;
     } finally {
       this.version++;

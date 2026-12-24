@@ -70,11 +70,11 @@ async fn the_settings_show_the_photo_password_and_the_feature_defaults() {
     assert_eq!(body["photos"]["password"], "geheim");
     assert_eq!(
         body["feature_defaults"],
-        json!({ "jury_registration": true, "moderation_input": false })
+        json!({ "jury_registration": true, "moderation_input": false, "hall_video": true })
     );
     assert_eq!(
         body["competition"]["features"],
-        json!({ "jury_registration": null, "moderation_input": null })
+        json!({ "jury_registration": null, "moderation_input": null, "hall_video": null })
     );
     assert_eq!(body["file_id_mismatch"], Value::Null);
 }

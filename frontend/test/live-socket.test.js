@@ -52,7 +52,7 @@ const setup = () => {
       this.send({ type: "changed", topic });
     },
     drop() {
-      this.socket.onclose();
+      this.socket.onclose({ code: 1006 });
     },
   };
   return { hub, sockets, server };
