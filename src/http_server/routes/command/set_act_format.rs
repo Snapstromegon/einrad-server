@@ -11,7 +11,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Auth},
     ids::ActId,
     player::PlayerHub,
-    reloadable_sqlite::ReloadableSqlite,
+    reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::Permission,
 };
 
@@ -55,20 +55,22 @@ pub async fn set_act_format(
     }
     let db = db.get().await.clone();
     info!("Setting act {} to {:?}", body.act_id, body.act_format);
+    let mut tx = begin_write(&db).await?;
     let updated = sqlx::query("UPDATE acts SET act_format = ? WHERE id = ?")
         .bind(body.act_format)
         .bind(body.act_id)
-        .execute(&db)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
     if updated == 0 {
         return Err(HttpError::NotFound);
     }
+    sqlx::query!("DELETE FROM video_playback WHERE act_id = ?", body.act_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     live.publish(Topic::Timeplan);
     live.publish(Topic::Startlist);
-    sqlx::query!("DELETE FROM video_playback WHERE act_id = ?", body.act_id)
-        .execute(&db)
-        .await?;
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the song after the format change: {e}");
     }

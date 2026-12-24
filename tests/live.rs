@@ -11,6 +11,7 @@ use einrad_server::{
     ids::{ActId, UserId},
     jwt::JWTClaims,
     live::{CAPACITY, Event, Topic},
+    player::{PING_EVERY, Playback, PlaybackState},
     roles::Role,
 };
 use serde_json::{Value, json};
@@ -548,4 +549,51 @@ async fn a_role_changed_on_an_open_socket_changes_what_it_reads() {
     assert_eq!(ws.next().await, json!({ "type": "resync" }));
     let response = app.get("/api/query/get_playback", Some(&cookie)).await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+async fn break_table(app: &TestApp, table: &str) {
+    let rename = format!("ALTER TABLE {table} RENAME TO {table}_gone");
+    sqlx::query(sqlx::AssertSqlSafe(rename))
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_access_lookup_sends_a_resync_instead_of_the_change() {
+    let app = app().await;
+    let admin = app.create_admin().await;
+    let max = app.create_user("Max", false).await;
+    let mut anonymous = subscribe(&app, None, &[Topic::Timeplan]).await;
+    let mut control = subscribe(&app, Some(&admin), &[Topic::Playback]).await;
+    let mut own = subscribe(&app, Some(&app.cookie_for(max)), &[Topic::User(max)]).await;
+    break_table(&app, "competition").await;
+    break_table(&app, "user_roles").await;
+
+    app.live.publish(Topic::Timeplan);
+    app.live.publish(Topic::User(max));
+    app.live.publish(Event::Playback(Playback {
+        act_id: None,
+        original: false,
+        state: PlaybackState::Idle,
+        position: 0.0,
+        duration: None,
+        volume: None,
+    }));
+
+    assert_eq!(control.next().await, json!({ "type": "resync" }));
+    assert_eq!(anonymous.next().await, json!({ "type": "resync" }));
+    assert_eq!(own.next().await, json!({ "type": "resync" }));
+}
+
+#[tokio::test]
+async fn an_idle_socket_gets_heartbeats() {
+    let app = app().await;
+    let mut ws = subscribe(&app, None, &[Topic::Timeplan]).await;
+
+    tokio::time::pause();
+    tokio::time::advance(PING_EVERY).await;
+    tokio::time::resume();
+
+    assert_eq!(ws.next().await, json!({ "type": "heartbeat" }));
 }

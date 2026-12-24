@@ -41,7 +41,7 @@ The setup router runs before the database exists, so it can't use the normal `Ex
 
 ## Live state
 
-Views poll their queries (`PollController` in `frontend/src/ts/api.ts`). Live events (ADR 0038) push *"topic X changed"* notices and the client still reads through queries. A page shares one socket (`LiveHub` in `frontend/src/ts/live-socket.ts`); a component refetches through `LivePoll`, which names its topics and polls only every 60 s while events arrive. A poll polls more often than that where its callback also reads data without an event or shows what moves with the clock.
+Views poll their queries (`PollController` in `frontend/src/ts/api.ts`). Live events (ADR 0038) push *"topic X changed"* notices and the client still reads through queries. A page shares one socket (`LiveHub` in `frontend/src/ts/live-socket.ts`); a component refetches through `LivePoll`, which names its topics and polls only every 60 s while events arrive. A poll polls more often than that where its callback also reads data without an event or shows what moves with the clock. A socket without a message for 30 s is dead: the hub replaces it and every component refetches. The public start list spreads its refetch after a change.
 
 ### `GET /api/ws/live`
 
@@ -53,6 +53,7 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 | server | `{"type": "subscribed", "topics": [...]}` | Subscribed, whether or not the viewer may see them. Fetch now: later changes are sent. |
 | server | `{"type": "changed", "topic": "timeplan"}` | Refetch. |
 | server | `{"type": "resync"}` | Events may be missing (the socket fell behind, the database was replaced, or the server (re)connected to NATS): refetch everything. |
+| server | `{"type": "heartbeat"}` | Sent with every ping: browsers can't see those. |
 | server | `{"type": "error", "message": "..."}` | Unknown topic or message; the set is unchanged. |
 
 | Topic | Changes when | Who gets it |
@@ -61,7 +62,7 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 | `startlist` | acts, their riders and order, categories | like `timeplan` |
 | `user.<id>` | the user's roles | that user |
 
-Who gets a topic is looked up for every event (`src/live/ws.rs`). A viewer without access gets nothing, so after unpublishing, anonymous clients are not told. Events are at-most-once, and predicted times move with the clock without one: clients keep a slow refresh. The server pings every 10 s and closes a socket that is silent for 30 s or doesn't take a message.
+Who gets a topic is looked up for every event (`src/live/ws.rs`). A viewer without access gets nothing, so after unpublishing, anonymous clients are not told. Events are at-most-once, and predicted times move with the clock without one: clients keep a slow refresh. The server pings every 10 s and closes a socket that is silent for 30 s or doesn't take a message. A lookup that fails sends `resync` instead.
 
 ### Between servers
 

@@ -14,6 +14,10 @@ cup_generate_secrets: true
 # cup_github_seed_demo_asset.
 preview_seed_demo: false
 
+# The staging instance of preview.yml carries its live events over NATS. The
+# PR previews don't: their unit (einrad-server@.service) never connects.
+nats_enabled: true
+
 # Mailpit (mailpit.yml) catches the mails of the PR previews; the instance of
 # preview.yml sends real mail and doesn't use it. SMTP listens on 127.0.0.1
 # only, the UI on the LAN for caddy, which serves it at mailpit_domain behind
