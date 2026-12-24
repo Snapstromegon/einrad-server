@@ -44,7 +44,7 @@ export default class CupKuerfotoSlideshow extends LitElement {
 
   /** Moved within the page, it is disconnected and connected again. */
   override connectedCallback() {
-    super.connectedCallback();
+    super.connectedCallback?.();
     this.slideshow.resume();
   }
 
