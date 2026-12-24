@@ -92,8 +92,13 @@ pub struct FlowBlock {
     pub status: TimeplanItemStatus,
     #[serde(with = "time::serde::iso8601")]
     pub planned_start: OffsetDateTime,
+    /// With the last judging, as planned.
+    #[serde(with = "time::serde::iso8601")]
+    pub planned_end: OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: OffsetDateTime,
+    #[serde(with = "time::serde::iso8601::option")]
+    pub ended_at: Option<OffsetDateTime>,
     /// Starts added after the block ended: nothing calls them any more.
     pub never_called: Vec<String>,
 }
@@ -276,7 +281,9 @@ fn flow(timeplan: Timeplan) -> TimeplanFlow {
                     merged_into,
                     status: item.status,
                     planned_start: item.planned_start,
+                    planned_end: item.planned_end,
                     predicted_start: item.predicted_start,
+                    ended_at: item.ended_at,
                     never_called,
                 });
             }

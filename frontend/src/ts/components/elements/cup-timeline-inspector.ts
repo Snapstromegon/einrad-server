@@ -192,7 +192,9 @@ export default class CupTimelineInspector extends LitElement {
                     },
                   )}
                 </ol>`
-            : html`<p class="muted">Keine Küren: der Block wird übersprungen.</p>`
+            : never.length
+              ? nothing
+              : html`<p class="muted">Keine Küren: der Block wird übersprungen.</p>`
           : nothing
       }`;
   }

@@ -141,8 +141,13 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         }
       }
 
-      /* The shell lets the page scroll here: the timeline keeps a height. */
+      /* The shell doesn't scroll, so the view does: the timeline keeps a
+         height and its end stays reachable. */
       @media (max-width: 700px), (max-height: 500px) {
+        :host {
+          overflow: auto;
+        }
+
         .page {
           height: auto;
         }
