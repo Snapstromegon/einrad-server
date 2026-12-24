@@ -1,8 +1,7 @@
 import { consume } from "@lit/context";
-import { Task, TaskStatus } from "@lit/task";
+import { Task } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
-import { repeat } from "lit/directives/repeat.js";
 import { isLinked } from "../../linked-judge";
 import { errorMessage, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
@@ -14,53 +13,28 @@ import {
   ageOnStart,
   assignedDeployments,
   assignedLoad,
-  canSplit,
-  showsNeeded,
   coverage,
-  closedReason,
   registrationNote,
   deploymentNote,
-  initialKeep,
   judgeRegistrationEnd,
-  keepIds,
   loadLabel,
-  mergeRows,
-  mergeSummary,
-  type MergeRow,
-  needBody,
-  reserveBody,
-  reserveFor,
-  type KeepState,
-  type SessionSplitBody,
   neededFor,
-  sessionLabel,
-  sessionsOf,
-  sessionNumber,
   shownUnits,
-  MAX_SESSION_NUMBER,
-  splitBody,
   TASKS,
-  toggleKeep,
   taskLabels,
   taskNames,
   unitName,
 } from "../../jury";
-import {
-  addMember,
-  candidates,
-  defaultOffsets,
-  doubleJuryBody,
-  type DoubleJuryDraft,
-  draftFor,
-  draftMembers,
-  memberName,
-  moveMember,
-  removeMember,
-  setOffset,
-} from "../../double-jury";
 import { finalInfos, planBlocks, rideIndex } from "../../jury-blocks";
-import { formatWeekday, seatOutcomeMessage } from "../../jury-seats";
+import { seatOutcomeMessage } from "../../jury-seats";
 import { adminStyles } from "../../styles/admin";
+import { cardTableStyles } from "../../styles/card-table";
+import "../judges/cup-judges-units";
+import "../judges/cup-judges-double-jury";
+import type CupJudgesDoubleJury from "../judges/cup-judges-double-jury";
+import type { JuryChange } from "../judges/jury-change";
+import "../ui/cup-banner";
+import { renderLoaded } from "../ui/render-loaded";
 import type {
   DoubleJuryDetail,
   SeatAbsentDetail,
@@ -75,34 +49,9 @@ import { iconStyles, resetStyles } from "../../styles/base";
 import { formatDate, formatMoney } from "../../utils";
 
 type JuryUnit = schemas.JuryUnit;
-type JuryUnitFields = schemas.JuryUnitFields;
 type ClubJudge = schemas.ClubJudge;
 type ClubOverview = schemas.ClubOverview;
 type JuryPlan = schemas.JuryPlan;
-type JudgeTask = schemas.JudgeTask;
-type JurySession = schemas.JurySession;
-type NumberField =
-  | "deployments"
-  | "needed_technical"
-  | "needed_performance"
-  | "needed_dismounts"
-  | "reserve_technical"
-  | "reserve_performance"
-  | "reserve_dismounts";
-
-const fieldsOf = (unit: JuryUnit): JuryUnitFields => ({
-  kind: unit.kind,
-  id: unit.id,
-  registrable: unit.registrable_setting,
-  deployments: unit.deployments,
-  needed_technical: unit.needed_technical,
-  needed_performance: unit.needed_performance,
-  needed_dismounts: unit.needed_dismounts,
-  reserve_technical: unit.reserve_technical,
-  reserve_performance: unit.reserve_performance,
-  reserve_dismounts: unit.reserve_dismounts,
-});
-
 /**
  * Jury (/admin-judges): who can judge what, each club's jury obligation, the
  * judges and the jury units (heats' Vorlaufs and finals) they register for. Only reachable while the
@@ -140,215 +89,15 @@ export default class CupViewAdminJudges extends LitElement {
         color: var(--color-warning-strong);
       }
 
-      section {
+      section,
+      cup-judges-units {
+        display: block;
         margin-top: 1.5rem;
       }
 
-      .split-panel {
-        margin-top: 0.5rem;
-        display: grid;
-        gap: 0.4rem;
-      }
-
-      .split-panel .cat {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.25rem 0.5rem;
-      }
-
-      .split-panel input {
-        width: 4rem;
-        min-width: 0;
-      }
-
-      .need {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.25rem;
-        margin-top: 0.25rem;
-      }
-
-      .need label {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.15rem;
-      }
-
-      td .need input[type="number"] {
-        width: 3.5em;
-        min-width: 0;
-      }
-
-      .members-list {
-        list-style: none;
-        padding: 0;
-        display: grid;
-        gap: 0.75rem;
-      }
-
-      .members-list .row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.25rem 0.5rem;
-      }
-
-      .members-list .row b {
-        flex: 1;
-        min-width: 10rem;
-        overflow-wrap: anywhere;
-      }
-
-      .members-list input {
-        width: 4.5rem;
-        min-width: 0;
-      }
-
-      .dialog select {
-        max-width: 100%;
-      }
-
-      /* The merge question is a popover in the top layer, like the rider
-         delete question: it must escape the table's overflow. */
-      .dialog {
-        position: fixed;
-        inset: 0;
-        margin: auto;
-        width: 36rem;
-        max-width: min(36rem, calc(100vw - 2rem));
-        height: fit-content;
-        max-height: calc(100vh - 2rem);
-        overflow-y: auto;
-        box-sizing: border-box;
-        padding: 1.5rem;
-        border: 1px solid var(--color-border);
-        border-radius: 0.75rem;
-        background: var(--color-surface);
-        color: var(--color-text);
-        box-shadow: 0 12px 48px var(--color-shadow);
-      }
-
-      /* ::backdrop cannot read custom properties everywhere: literal. */
-      .dialog::backdrop {
-        background: rgb(0 0 0 / 0.6); /* color-literal-ok */
-      }
-
-      .dialog h3 {
-        margin-top: 0;
-      }
-
-      .dialog ul {
-        list-style: none;
-        padding: 0;
-        margin: 0 0 1rem;
-        display: grid;
-        gap: 0.5rem;
-      }
-
-      .dialog li label {
-        display: flex;
-        gap: 0.5rem;
-        align-items: flex-start;
-      }
-
-      .dialog .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-      }
-
-      /* Phone (the seat table's breakpoint): the dense tables become cards,
-         one per row, each cell labelled by its column's name. */
-      @media (max-width: 720px) {
-        table.cards,
-        table.cards tbody,
-        table.cards tr,
-        table.cards td {
-          display: block;
-        }
-
-        table.cards.fit {
-          width: 100%;
-        }
-
-        /* The header row stays for screen readers only. */
-        table.cards thead {
-          position: absolute;
-          width: 1px;
-          height: 1px;
-          overflow: hidden;
-          clip-path: inset(50%);
-        }
-
-        table.cards tbody tr {
-          margin-bottom: 0.5rem;
-          padding: 0.25rem 0.5rem;
-          border: 1px solid var(--color-border);
-          border-radius: 0.5rem;
-          background: var(--color-surface);
-        }
-
-        table.dense.cards tbody tr > td {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          justify-content: space-between;
-          gap: 0.25rem 0.75rem;
-          min-width: 0;
-          border-bottom: 1px solid var(--color-border);
-          background: transparent;
-          white-space: normal;
-          overflow-wrap: anywhere;
-        }
-
-        table.dense.cards tbody tr > td:last-child {
-          border-bottom: 0;
-        }
-
-        table.cards td[data-label]::before {
-          content: attr(data-label);
-          flex: none;
-          color: var(--color-text-muted);
-          font-weight: 600;
-        }
-
-        table.dense.cards tbody tr > td.head {
-          display: block;
-          font-size: 1.1em;
-        }
-
-        table.dense.cards tbody tr > td.actions {
-          width: auto;
-          justify-content: flex-end;
-        }
-
-        table.cards .chips {
-          display: flex;
-          max-width: 100%;
-          min-width: 0;
-        }
-
-        table.cards .chip {
-          max-width: 100%;
-          white-space: normal;
-          border-radius: 0.75em;
-        }
-
-        table.cards select {
-          max-width: 100%;
-        }
-
-        table.dense.cards tbody tr > td.empty {
-          display: block;
-        }
-
-        table.cards td input[type="number"] {
-          width: 4.5em;
-          min-width: 0;
-        }
-      }
-
+`,
+    cardTableStyles,
+    css`
       /* "Juryplan drucken": only the plan; the seat table breaks pages per day. */
       @media print {
         .print-plan section:not(.plan-section),
@@ -364,9 +113,6 @@ export default class CupViewAdminJudges extends LitElement {
     `,
   ];
 
-  /** Id of the jury unit being edited, or null. */
-  @state() private editing: string | null = null;
-  @state() private draft: JuryUnitFields | null = null;
   @state() private saving = false;
   @state() private error: string | null = null;
   @state() private search = "";
@@ -374,33 +120,14 @@ export default class CupViewAdminJudges extends LitElement {
   @state() private showSkipped = false;
   /** While printing only the Juryplan. */
   @state() private printingPlan = false;
-  /** Id of the unit whose Durchgänge panel is open, or null. */
-  @state() private splitting: string | null = null;
-  /** The panel's choice: group number (1-based) per category id. */
-  @state() private choice = new Map<string, number>();
-  /** Categories whose typed Durchgang number is not 1 to 9. */
-  @state() private invalidChoice = new Set<string>();
-  /** A split that merges Durchgänge with Einteilungen, awaiting the keep list. */
-  @state() private merging: {
-    body: SessionSplitBody;
-    rows: MergeRow[];
-    keep: KeepState;
-  } | null = null;
-  /** The double jury being created or edited in its dialog. */
-  @state() private doubleDraft: DoubleJuryDraft | null = null;
+  /** The double jury dialog, open for a new one or for `id`. */
+  @state() private doubleJury: { id?: string } | null = null;
   /** What the last split did (kept and deleted Einteilungen). */
   @state() private status: string | null = null;
 
-  @query(".dialog") private dialog?: HTMLElement;
-  @query(".error-banner") private errorBanner?: HTMLElement;
-
-  override updated() {
-    // The dialogs are popovers: open the one that is rendered.
-    const dialog = this.dialog;
-    if (dialog && !dialog.matches(":popover-open")) {
-      dialog.showPopover();
-    }
-  }
+  @query("#error") private errorBanner?: HTMLElement;
+  @query("cup-judges-double-jury")
+  private doubleJuryDialog?: CupJudgesDoubleJury;
 
   @consume({ context: systemStatusContext, subscribe: true })
   systemStatus: SystemStatus | null = null;
@@ -458,25 +185,21 @@ export default class CupViewAdminJudges extends LitElement {
       </div>
       ${
         this.systemStatus?.competition && !this.systemStatus.competition.jury
-          ? html`<div class="warn-banner" role="status">
-              Für diesen Wettkampf sind keine Jury-Regeln eingetragen
-              (unter <a href="/admin-competition">Wettkampf</a>). Ohne sie gibt es
-              keine Pflicht-Juryeinsätze und keine Jurygebühr; JurorInnen können
-              trotzdem gemeldet und eingeteilt werden.
-            </div>`
+          ? html`<cup-banner tone="warn"><span>Für diesen Wettkampf sind keine Jury-Regeln
+              eingetragen (unter <a href="/admin-competition">Wettkampf</a>). Ohne
+              sie gibt es keine Pflicht-Juryeinsätze und keine Jurygebühr;
+              JurorInnen können trotzdem gemeldet und eingeteilt werden.</span></cup-banner>`
           : nothing
       }
       ${
         this.status
-          ? html`<div class="ok-banner no-print" role="status">
-              ${this.status}
-            </div>`
+          ? html`<cup-banner tone="ok" class="no-print">${this.status}</cup-banner>`
           : nothing
       }
-      ${this.renderMergeDialog()} ${this.renderDoubleJuryDialog()}
+      ${this.renderDoubleJury()}
       ${
         this.error
-          ? html`<div class="error-banner" role="alert">
+          ? html`<cup-banner tone="error" id="error">
               <span>${this.error}</span>
               <button
                 class="icon-btn"
@@ -486,15 +209,24 @@ export default class CupViewAdminJudges extends LitElement {
               >
                 close
               </button>
-            </div>`
+            </cup-banner>`
           : nothing
       }
-      ${this.renderLoaded(
+      ${renderLoaded(
         this.units,
         "Vorläufe und Finals",
         (units) =>
           html`${this.renderJudgeSections(units)}
-          ${this.renderUnits(units)}`,
+          <cup-judges-units
+            class="no-print"
+            .units=${units}
+            .judges=${this.judges.value?.[0] ?? []}
+            .assignments=${this.judges.value?.[2].assignments ?? []}
+            .saving=${this.saving}
+            .change=${this.change}
+            @jury-status=${this.onStatus}
+          ></cup-judges-units>`,
+        "Lade Vorläufe und Finals …",
       )}
     </div>`;
   }
@@ -515,13 +247,14 @@ export default class CupViewAdminJudges extends LitElement {
   }
 
   private renderJudgeSections(units: JuryUnit[]) {
-    return this.renderLoaded(
+    return renderLoaded(
       this.judges,
       "JurorInnen",
       ([judges, clubs, plan]) =>
         html`${this.renderPlan(units, judges, plan)}
         ${this.renderCoverage(units, judges)} ${this.renderClubs(clubs)}
         ${this.renderJudges(units, judges, plan)}`,
+      "Lade JurorInnen …",
     );
   }
 
@@ -530,22 +263,6 @@ export default class CupViewAdminJudges extends LitElement {
    * so the page doesn't shrink and lose its scroll position; only the first
    * load shows a placeholder.
    */
-  private renderLoaded<T>(
-    task: Task<readonly unknown[], T>,
-    what: string,
-    complete: (value: T) => unknown,
-  ) {
-    if (task.value !== undefined) {
-      return complete(task.value);
-    }
-    if (task.status === TaskStatus.ERROR) {
-      return html`<div class="error-banner" role="alert">
-        ${what} konnten nicht geladen werden: ${errorMessage(task.error)}
-      </div>`;
-    }
-    return html`<p class="empty">Lade ${what} …</p>`;
-  }
-
   /**
    * The Juryplan: the seat table (per Durchgang the seats T, P, A and their
    * judges), with the publish and print controls.
@@ -634,299 +351,20 @@ export default class CupViewAdminJudges extends LitElement {
    * The needed judges per task of a Durchgang of a split unit: the unit's
    * count shows as placeholder, a value overrides it.
    */
-  private renderNeeded(unit: JuryUnit, session: JurySession) {
-    if (!showsNeeded(unit)) {
-      return nothing;
-    }
-    const label = sessionLabel(unit, session);
-    const overrides = {
-      technical: session.override_technical,
-      performance: session.override_performance,
-      dismounts: session.override_dismounts,
-    };
-    const inputs = TASKS.map(
-      (
-        task,
-      ) => html`<label title="${taskNames[task]}: benötigt, leer = ${neededFor(unit, task)} wie im Vorlauf/Finale"
-          >${taskLabels[task]}
-          <input
-            type="number"
-            min="0"
-            inputmode="numeric"
-            aria-label="${label}: ${taskNames[task]} benötigt"
-            placeholder=${neededFor(unit, task)}
-            .value=${overrides[task] == null ? "" : String(overrides[task])}
-            data-session=${session.id}
-            data-task=${task}
-            ?disabled=${this.saving}
-            @change=${this.onNeededChange}
-          />
-        </label>`,
-    );
-    const reserveOverrides = {
-      technical: session.override_reserve_technical,
-      performance: session.override_reserve_performance,
-      dismounts: session.override_reserve_dismounts,
-    };
-    const reserveInputs = TASKS.map(
-      (
-        task,
-      ) => html`<label title="${taskNames[task]}: Ersatz, leer = ${reserveFor(unit, task)} wie im Vorlauf/Finale"
-          >${taskLabels[task]}
-          <input
-            type="number"
-            min="0"
-            inputmode="numeric"
-            aria-label="${label}: ${taskNames[task]} Ersatz"
-            placeholder=${reserveFor(unit, task)}
-            .value=${reserveOverrides[task] == null ? "" : String(reserveOverrides[task])}
-            data-session=${session.id}
-            data-task=${task}
-            ?disabled=${this.saving}
-            @change=${this.onReserveChange}
-          />
-        </label>`,
-    );
-    return html`<div class="need no-print">
-      <small class="muted">${label || "Durchgang"}</small> ${inputs}
-      <small class="muted">Ersatz</small> ${reserveInputs}
-    </div>`;
-  }
-
-  /** "Durchgänge": one select per category to group them. */
-  private renderSplitPanel(unit: JuryUnit) {
-    if (!canSplit(unit)) {
-      return nothing;
-    }
-    const open = this.splitting === unit.id;
-    const toggle = html`<button
-      class="btn small no-print"
-      aria-expanded=${open}
-      data-unit=${unit.id}
-      @click=${this.onSplitToggle}
-    >
-      Durchgänge
-    </button>`;
-    if (!open) {
-      return html`<div class="no-print">${toggle}</div>`;
-    }
-    const inputs = sessionsOf(unit)
-      .flatMap((session) => session.categories)
-      .map(
-        (category) => html`<label class="cat"
-          ><span>${category.name}</span>
-          <input
-            type="number"
-            inputmode="numeric"
-            min="1"
-            max=${MAX_SESSION_NUMBER}
-            step="1"
-            aria-label="Durchgang für ${category.name}"
-            data-category=${category.id}
-            .value=${String(this.choice.get(category.id) ?? "")}
-            ?disabled=${this.saving}
-            @input=${this.onChoiceChange}
-          /></label
-        >`,
-      );
-    const invalid = this.invalidChoice.size > 0;
-    return html`<div class="no-print">${toggle}</div>
-      <div class="split-panel no-print">
-        <small class="muted"
-          >Durchgang je Altersklasse (1–${MAX_SESSION_NUMBER}); gleiche Nummer
-          = gleicher Durchgang.</small
-        >
-        ${inputs}
-        ${
-          invalid
-            ? html`<small class="text-warn" role="alert"
-              >Bitte für jede Altersklasse eine Zahl von 1 bis
-              ${MAX_SESSION_NUMBER} eingeben.</small
-            >`
-            : nothing
-        }
-        <div>
-          <button
-            class="btn small primary"
-            data-unit=${unit.id}
-            ?disabled=${this.saving || invalid}
-            @click=${this.onSplitSave}
-          >
-            Speichern
-          </button>
-        </div>
-      </div>`;
-  }
-
-  /** The keep list of a merge: which Einteilungen move on, which are deleted. */
-  private renderMergeDialog() {
-    const merging = this.merging;
-    if (!merging) {
-      return nothing;
-    }
-    const { rows, keep } = merging;
-    const items = rows.map((row) => {
-      const state = keep.get(row.assignment_id);
-      return html`<li>
-        <label
-          ><input
-            type="checkbox"
-            .checked=${state?.ticked ?? false}
-            ?disabled=${state?.disabled ?? false}
-            data-id=${row.assignment_id}
-            @change=${this.onKeepToggle}
-          />
-          <span
-            >${row.judge_name} (${row.club_name}) – ${taskNames[row.task]}, aus
-            ${row.from}${
-              state?.disabled
-                ? html`<br /><small class="muted"
-                      >Schon im verbleibenden Durchgang eingeteilt</small
-                    >`
-                : nothing
-            }</span
-          ></label
-        >
-      </li>`;
-    });
-    return html`<div
-      class="dialog"
-      popover="auto"
-      @toggle=${this.onMergeToggle}
-    >
-      <h3>Durchgänge zusammenführen</h3>
-      <p>
-        Welche Einteilungen sollen im verbleibenden Durchgang bleiben? Die
-        anderen werden gelöscht.
-      </p>
-      <ul>
-        ${items}
-      </ul>
-      <p><b>${mergeSummary(rows, keep)}</b></p>
-      <div class="actions">
-        <button
-          class="btn danger"
-          ?disabled=${this.saving}
-          @click=${this.onMergeConfirm}
-        >
-          Zusammenführen
-        </button>
-        <button class="btn" @click=${this.closeMerge}>Abbrechen</button>
-      </div>
-    </div>`;
-  }
-
-  /**
-   * Create or edit a double jury: the sessions of one day in seat order, and
-   * per task what their seat numbers start after.
-   */
-  private renderDoubleJuryDialog() {
-    const draft = this.doubleDraft;
+  private renderDoubleJury() {
     const units = this.units.value;
-    if (!draft || !units) {
+    if (!this.doubleJury || !units) {
       return nothing;
     }
-    const members = draftMembers(units, draft);
-    const defaults = defaultOffsets(units, draft);
-    const rows = members.map(({ unit, session, offsets }, index) => {
-      const name = memberName({ unit, session });
-      // A task the Durchgang has no seats for has nothing to shift.
-      const inputs = TASKS.filter((task) => neededFor(session, task) > 0).map(
-        (task) => html`<label
-          >${taskLabels[task]} nach
-          <input
-            type="number"
-            min="0"
-            inputmode="numeric"
-            aria-label="${name}: ${taskNames[task]} zählt weiter nach Platz"
-            placeholder=${defaults[index][task]}
-            .value=${offsets[task]}
-            data-index=${index}
-            data-task=${task}
-            @input=${this.onDoubleOffset}
-          />
-        </label>`,
-      );
-      return html`<li>
-        <div class="row">
-          <b>${index + 1}. ${unitName(unit)} ${sessionLabel(unit, session)}</b>
-          <button
-            class="btn small"
-            aria-label="${name} nach vorne"
-            data-index=${index}
-            data-by="-1"
-            ?disabled=${index === 0}
-            @click=${this.onDoubleMove}
-          >
-            ↑
-          </button>
-          <button
-            class="btn small"
-            aria-label="${name} nach hinten"
-            data-index=${index}
-            data-by="1"
-            ?disabled=${index === members.length - 1}
-            @click=${this.onDoubleMove}
-          >
-            ↓
-          </button>
-          <button
-            class="btn small"
-            aria-label="${name} entfernen"
-            data-index=${index}
-            @click=${this.onDoubleRemove}
-          >
-            Entfernen
-          </button>
-        </div>
-        <div class="row">${inputs}</div>
-      </li>`;
-    });
-    const options = candidates(units, draft).map(
-      ({ unit, session }) =>
-        html`<option value=${session.id}>
-          ${formatWeekday(session.day)} · ${unitName(unit)}
-          ${sessionLabel(unit, session)}
-        </option>`,
-    );
-    return html`<div
-      class="dialog no-print"
-      popover="auto"
-      role="dialog"
-      aria-label="Doppeljury"
-      @toggle=${this.onDoubleToggle}
-    >
-      <h3>Doppeljury ${draft.id ? "bearbeiten" : "anlegen"}</h3>
-      <p class="muted small">
-        Durchgänge eines Tages an einem Tisch: ihre Platznummern laufen in
-        dieser Reihenfolge weiter. Leere Felder zählen automatisch nach den
-        benötigten Plätzen davor.
-      </p>
-      ${
-        this.error
-          ? html`<div class="error-banner" role="alert">${this.error}</div>`
-          : nothing
-      }
-      <ol class="members-list">
-        ${rows}
-      </ol>
-      <p>
-        <select aria-label="Durchgang hinzufügen" @change=${this.onDoubleAdd}>
-          <option value="">Durchgang hinzufügen …</option>
-          ${options}
-        </select>
-      </p>
-      <div class="actions">
-        <button
-          class="btn primary"
-          ?disabled=${this.saving || draft.members.length < 2}
-          @click=${this.onDoubleSave}
-        >
-          Speichern
-        </button>
-        <button class="btn" @click=${this.closeDouble}>Abbrechen</button>
-      </div>
-    </div>`;
+    return html`<cup-judges-double-jury
+      class="no-print"
+      .units=${units}
+      .editId=${this.doubleJury.id}
+      .saving=${this.saving}
+      .error=${this.error}
+      @save=${this.onDoubleSave}
+      @closed=${this.onDoubleClosed}
+    ></cup-judges-double-jury>`;
   }
 
   /** Jury unit × task: trained (and untrained) judges against needed. */
@@ -1277,173 +715,6 @@ export default class CupViewAdminJudges extends LitElement {
     );
   }
 
-  private renderUnits(units: JuryUnit[]) {
-    return html`<section class="no-print">
-      <div class="toolbar">
-        <h2>Vorläufe und Finals</h2>
-      </div>
-      <p class="muted small">
-        JurorInnen melden sich für den Vorlauf jeder Vorlaufklasse und für jedes
-        Finale an und werden ihnen zugeteilt; Reihenfolge und Tag folgen dem
-        Zeitplan. Ein Vorlauf zählt üblicherweise 2 Juryeinsätze, ein Finale 1.
-        T, P und A sind die benötigten JurorInnen für Technik, Performance und
-        Abstiege. „Ersatz“ sind die geplanten Ersatz-JurorInnen je Aufgabe (0:
-        keine); sie sitzen auf Ersatzplätzen und springen ein, wenn jemand
-        fehlt. Entfällt ein Vorlauf, nimmt er keine Anmeldungen mehr an; die
-        schon gemeldeten zählen weiter.
-      </p>
-      <table class="dense fit cards">
-        <thead>
-          <tr>
-            <th>Vorlauf / Finale</th>
-            <th>Tag</th>
-            <th title="Können JurorInnen sich anmelden?">Anmeldung</th>
-            <th class="num" title="Juryeinsätze, für die es zählt">
-              Einsätze
-            </th>
-            <th class="num" title="Benötigte JurorInnen Technik">T</th>
-            <th class="num" title="Benötigte JurorInnen Performance">P</th>
-            <th class="num" title="Benötigte AbstiegszählerInnen">A</th>
-            <th class="num" title="Ersatz-JurorInnen Technik">Ersatz T</th>
-            <th class="num" title="Ersatz-JurorInnen Performance">Ersatz P</th>
-            <th class="num" title="Ersatz-AbstiegszählerInnen">Ersatz A</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          ${repeat(
-            units,
-            (unit) => unit.id,
-            (unit) =>
-              this.editing === unit.id
-                ? this.renderForm(unit)
-                : this.renderRow(unit),
-          )}
-          ${
-            units.length
-              ? nothing
-              : html`<tr>
-                  <td colspan="11" class="empty">
-                    Noch keine Vorlaufklassen oder Finals.
-                  </td>
-                </tr>`
-          }
-        </tbody>
-      </table>
-    </section>`;
-  }
-
-  private renderRow(unit: JuryUnit) {
-    const idle = this.editing === null && !this.saving;
-    // Per Durchgang the needed counts that differ from the unit's.
-    const needed = sessionsOf(unit).map((session) =>
-      this.renderNeeded(unit, session),
-    );
-    return html`<tr>
-      <td class="head wrap">
-        <b>${unitName(unit)}</b>
-        ${
-          closedReason(unit)
-            ? html`<br /><small class="text-warn">${closedReason(unit)}</small>`
-            : nothing
-        }
-        ${this.renderSplitPanel(unit)} ${needed}
-      </td>
-      <td data-label="Tag">
-        ${unit.day ? formatDate(unit.day) : html`<span class="muted">–</span>`}
-      </td>
-      <td data-label="Anmeldung">
-        ${
-          unit.registrable
-            ? "offen"
-            : html`<span class="muted"
-                >${closedReason(unit)}</span
-              >`
-        }
-      </td>
-      <td class="num" data-label="Einsätze">${unit.deployments}</td>
-      <td class="num" data-label="Technik">${unit.needed_technical}</td>
-      <td class="num" data-label="Performance">${unit.needed_performance}</td>
-      <td class="num" data-label="Abstiege">${unit.needed_dismounts}</td>
-      <td class="num" data-label="Ersatz Technik">${unit.reserve_technical}</td>
-      <td class="num" data-label="Ersatz Performance">${unit.reserve_performance}</td>
-      <td class="num" data-label="Ersatz Abstiege">${unit.reserve_dismounts}</td>
-      <td class="nowrap actions">
-        <button
-          class="icon-btn"
-          title="Bearbeiten"
-          aria-label="${unitName(unit)} bearbeiten"
-          data-id=${unit.id}
-          ?disabled=${!idle}
-          @click=${this.onEditClick}
-        >
-          edit
-        </button>
-      </td>
-    </tr>`;
-  }
-
-  private renderForm(unit: JuryUnit) {
-    const draft = this.draft!;
-    const number = (key: NumberField, label: string, short: string) =>
-      html`<td class="num" data-label=${short}>
-        <input
-          type="number"
-          min="0"
-          step="1"
-          required
-          aria-label=${label}
-          data-key=${key}
-          .value=${String(draft[key])}
-          @input=${this.onNumberInput}
-        />
-      </td>`;
-    return html`<tr class="editing">
-      <td class="head wrap"><b>${unitName(unit)}</b></td>
-      <td data-label="Tag">
-        ${unit.day ? formatDate(unit.day) : html`<span class="muted">–</span>`}
-      </td>
-      <td data-label="Anmeldung">
-        <label>
-          <input
-            type="checkbox"
-            aria-label="Anmeldung möglich"
-            .checked=${draft.registrable}
-            @change=${this.onRegistrableChange}
-          />
-          möglich
-        </label>
-      </td>
-      ${number("deployments", "Einsätze", "Einsätze")}
-      ${number("needed_technical", "Benötigte JurorInnen Technik", "Technik")}
-      ${number("needed_performance", "Benötigte JurorInnen Performance", "Performance")}
-      ${number("needed_dismounts", "Benötigte AbstiegszählerInnen", "Abstiege")}
-      ${number("reserve_technical", "Ersatz-JurorInnen Technik", "Ersatz Technik")}
-      ${number("reserve_performance", "Ersatz-JurorInnen Performance", "Ersatz Performance")}
-      ${number("reserve_dismounts", "Ersatz-AbstiegszählerInnen", "Ersatz Abstiege")}
-      <td class="nowrap actions">
-        <button
-          class="icon-btn primary"
-          title="Speichern"
-          aria-label="Speichern"
-          ?disabled=${this.saving}
-          @click=${this.save}
-        >
-          check
-        </button>
-        <button
-          class="icon-btn"
-          title="Abbrechen"
-          aria-label="Abbrechen"
-          ?disabled=${this.saving}
-          @click=${this.cancel}
-        >
-          close
-        </button>
-      </td>
-    </tr>`;
-  }
-
   private async onPublishClick() {
     const published = !this.judges.value?.[2].published_at;
     await this.change(
@@ -1527,12 +798,12 @@ export default class CupViewAdminJudges extends LitElement {
 
   private onDoubleNew() {
     this.error = null;
-    this.doubleDraft = draftFor(this.units.value ?? []);
+    this.doubleJury = {};
   }
 
   private onDoubleEdit(e: CustomEvent<DoubleJuryDetail>) {
     this.error = null;
-    this.doubleDraft = draftFor(this.units.value ?? [], e.detail.id);
+    this.doubleJury = { id: e.detail.id };
   }
 
   private async onDoubleDissolve(e: CustomEvent<DoubleJuryDetail>) {
@@ -1543,205 +814,22 @@ export default class CupViewAdminJudges extends LitElement {
     );
   }
 
-  private onDoubleAdd(e: Event) {
-    const select = e.target as HTMLSelectElement;
-    if (this.doubleDraft && select.value) {
-      this.doubleDraft = addMember(this.doubleDraft, select.value);
-      select.value = "";
-    }
-  }
-
-  private onDoubleMove(e: Event) {
-    const { index, by } = (e.currentTarget as HTMLElement).dataset;
-    this.doubleDraft = moveMember(this.doubleDraft!, Number(index), Number(by));
-  }
-
-  private onDoubleRemove(e: Event) {
-    const { index } = (e.currentTarget as HTMLElement).dataset;
-    this.doubleDraft = removeMember(this.doubleDraft!, Number(index));
-  }
-
-  private onDoubleOffset(e: Event) {
-    const input = e.target as HTMLInputElement;
-    this.doubleDraft = setOffset(
-      this.doubleDraft!,
-      Number(input.dataset.index),
-      input.dataset.task as JudgeTask,
-      input.value,
-    );
-  }
-
-  /** The dialog stays open on a refusal, showing why. */
-  private async onDoubleSave() {
-    const body = doubleJuryBody(this.doubleDraft!);
+  private async onDoubleSave(e: CustomEvent<schemas.SaveDoubleJuryBody>) {
     const saved = await this.change(
-      () => unwrap(client.saveDoubleJury({ body })),
+      () => unwrap(client.saveDoubleJury({ body: e.detail })),
       "Doppeljury speichern",
     );
     if (saved) {
-      this.closeDouble();
+      this.doubleJuryDialog?.close();
     }
   }
 
-  private onDoubleToggle(e: Event) {
-    if ((e as ToggleEvent).newState === "closed") {
-      this.doubleDraft = null;
-    }
+  private onDoubleClosed() {
+    this.doubleJury = null;
   }
 
-  private closeDouble() {
-    if (this.dialog?.matches(":popover-open")) {
-      this.dialog.hidePopover();
-    }
-    this.doubleDraft = null;
-  }
-
-  private onSplitToggle(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset.unit!;
-    if (this.splitting === id) {
-      this.splitting = null;
-      return;
-    }
-    const unit = this.units.value?.find((u) => u.id === id);
-    if (!unit) {
-      return;
-    }
-    // Each category starts in the Durchgang it is in now.
-    this.invalidChoice = new Set();
-    this.choice = new Map(
-      sessionsOf(unit).flatMap((session, i) =>
-        session.categories.map((c): [string, number] => [c.id, i + 1]),
-      ),
-    );
-    this.splitting = id;
-  }
-
-  private onChoiceChange(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const id = input.dataset.category!;
-    const number = sessionNumber(input.value);
-    const invalid = new Set(this.invalidChoice);
-    if (number === null) {
-      invalid.add(id);
-    } else {
-      invalid.delete(id);
-      this.choice = new Map(this.choice).set(id, number);
-    }
-    this.invalidChoice = invalid;
-  }
-
-  private async onSplitSave() {
-    const unit = this.units.value?.find((u) => u.id === this.splitting);
-    const plan = this.judges.value?.[2];
-    if (!unit) {
-      return;
-    }
-    const body = splitBody(unit, this.choice);
-    const rows = mergeRows(
-      unit,
-      body,
-      plan?.assignments ?? [],
-      this.judges.value?.[0] ?? [],
-    );
-    if (rows.length) {
-      this.merging = { body, rows, keep: initialKeep(rows) };
-      return;
-    }
-    await this.postSplit(body, []);
-  }
-
-  private async postSplit(
-    body: SessionSplitBody,
-    keep_assignment_ids: string[],
-  ) {
-    const result = await this.change(
-      () =>
-        unwrap(
-          client.setJurySessions({ body: { ...body, keep_assignment_ids } }),
-        ),
-      "Durchgänge speichern",
-    );
-    if (result) {
-      this.splitting = null;
-      this.status =
-        result.moved || result.deleted
-          ? `Durchgänge gespeichert: ${result.moved} Einteilung${result.moved === 1 ? "" : "en"} übernommen, ${result.deleted} gelöscht.`
-          : "Durchgänge gespeichert.";
-    }
-  }
-
-  private onKeepToggle(e: Event) {
-    const merging = this.merging;
-    if (!merging) {
-      return;
-    }
-    const id = (e.target as HTMLElement).dataset.id!;
-    this.merging = {
-      ...merging,
-      keep: toggleKeep(merging.keep, merging.rows, id),
-    };
-  }
-
-  private async onMergeConfirm() {
-    const merging = this.merging;
-    if (!merging) {
-      return;
-    }
-    this.closeMerge();
-    await this.postSplit(merging.body, keepIds(merging.keep));
-  }
-
-  /** `popover="auto"`: Escape and the backdrop cancel, the safe answer. */
-  private onMergeToggle(e: Event) {
-    if ((e as ToggleEvent).newState === "closed") {
-      this.merging = null;
-    }
-  }
-
-  private closeMerge() {
-    const dialog = this.dialog;
-    if (dialog?.matches(":popover-open")) {
-      dialog.hidePopover();
-    }
-    this.merging = null;
-  }
-
-  private async onNeededChange(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const session = this.units.value
-      ?.flatMap(sessionsOf)
-      .find((s) => s.id === input.dataset.session);
-    if (!session) {
-      return;
-    }
-    const body = needBody(
-      session,
-      input.dataset.task as JudgeTask,
-      input.value,
-    );
-    await this.change(
-      () => unwrap(client.editJurySession({ body })),
-      "Benötigte JurorInnen speichern",
-    );
-  }
-
-  private async onReserveChange(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const session = this.units.value
-      ?.flatMap(sessionsOf)
-      .find((s) => s.id === input.dataset.session);
-    if (!session) {
-      return;
-    }
-    const body = reserveBody(
-      session,
-      input.dataset.task as JudgeTask,
-      input.value,
-    );
-    await this.change(
-      () => unwrap(client.editJurySession({ body })),
-      "Ersatz speichern",
-    );
+  private onStatus(e: CustomEvent<string>) {
+    this.status = e.detail;
   }
 
   private toggleSkipped() {
@@ -1774,59 +862,20 @@ export default class CupViewAdminJudges extends LitElement {
     );
   }
 
-  private onRegistrableChange(e: Event) {
-    this.draft = {
-      ...this.draft!,
-      registrable: (e.target as HTMLInputElement).checked,
-    };
-  }
-
-  private onNumberInput(e: InputEvent) {
-    const input = e.target as HTMLInputElement;
-    const key = input.dataset.key as NumberField;
-    this.draft = { ...this.draft!, [key]: Number(input.value) };
-  }
-
-  private onEditClick(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset.id;
-    const unit = this.units.value?.find((u) => u.id === id);
-    if (unit) {
-      this.draft = fieldsOf(unit);
-      this.editing = unit.id;
-    }
-  }
-
-  private cancel() {
-    this.editing = null;
-  }
-
   private closeError() {
     this.error = null;
   }
 
-  private async save() {
-    const draft = this.draft;
-    if (!this.editing || !draft) {
-      return;
-    }
-    await this.change(
-      () => unwrap(client.editJuryUnit({ body: draft })),
-      "Speichern",
-    );
-  }
-
   /** Runs a change, then reloads; a failure is shown above the table. */
-  private async change<T>(
+  private change: JuryChange = async <T>(
     run: () => Promise<T>,
     action: string,
-  ): Promise<T | undefined> {
+  ): Promise<T | undefined> => {
     this.saving = true;
     this.status = null;
     try {
       const result = await run();
       this.error = null;
-      this.editing = null;
-      this.draft = null;
       await Promise.all([this.units.run(), this.judges.run()]);
       return result;
     } catch (error) {
@@ -1841,5 +890,5 @@ export default class CupViewAdminJudges extends LitElement {
     } finally {
       this.saving = false;
     }
-  }
+  };
 }
