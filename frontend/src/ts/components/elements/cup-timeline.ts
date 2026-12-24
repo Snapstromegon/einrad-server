@@ -29,6 +29,10 @@ import type {
 
 const isEmpty = (clip: Clip) => clip.kind === "block" && !clip.parts.length;
 
+/** Starts came in after the block ended: nothing calls them any more. */
+const neverCalled = (clip: Clip) => !!clip.block?.never_called.length;
+const NEVER_CALLED = "enthält nie aufgerufene Starts";
+
 const weekday = (time: number) =>
   new Date(time).toLocaleDateString("de-DE", { weekday: "short" });
 
@@ -584,7 +588,11 @@ export default class CupTimeline extends LitElement {
   }
 
   private renderGroup(stack: Clip[]) {
-    const label = `${stack.length} Blöcke ohne Küren: ${stack.map((c) => c.title).join(", ")}`;
+    const warn = stack.some(neverCalled);
+    const titles = stack.map((c) => c.title).join(", ");
+    const label = warn
+      ? `${stack.length} Blöcke, ${NEVER_CALLED}: ${titles}`
+      : `${stack.length} Blöcke ohne Küren: ${titles}`;
     return html`<button
       data-group=${stack[0].key}
       title=${label}
@@ -592,7 +600,7 @@ export default class CupTimeline extends LitElement {
       aria-expanded=${this.open === stack[0].key}
       @click=${this.onGroup}
     >
-      ∅ ${stack.length} leer
+      ${warn ? `⚠ ${stack.length} Blöcke` : `∅ ${stack.length} leer`}
     </button>`;
   }
 
@@ -605,7 +613,8 @@ export default class CupTimeline extends LitElement {
   }
 
   private renderEmpty(clip: Clip) {
-    const label = `${clip.title}: keine Küren, ${formatTime(new Date(clip.start))}`;
+    const why = neverCalled(clip) ? NEVER_CALLED : "keine Küren";
+    const label = `${clip.title}: ${why}, ${formatTime(new Date(clip.start))}`;
     return html`<button
       data-clip=${clip.key}
       title=${label}
@@ -613,7 +622,7 @@ export default class CupTimeline extends LitElement {
       aria-current=${this.selected?.clip === clip.key}
       @click=${this.onEmpty}
     >
-      ∅ ${clip.title}
+      ${neverCalled(clip) ? "⚠" : "∅"} ${clip.title}
     </button>`;
   }
 

@@ -166,7 +166,11 @@ export default class CupTimelineInspector extends LitElement {
         never.length
           ? html`<p class="warn-banner">
               Nach Ende des Blocks hinzugekommen, wird nie aufgerufen:
-              ${never.join(", ")}
+              ${never
+                .map(
+                  (n) => n.label || this.performers.get(n.act_id ?? "")?.riders,
+                )
+                .join(", ")}
             </p>`
           : nothing
       }
@@ -192,7 +196,9 @@ export default class CupTimelineInspector extends LitElement {
                     },
                   )}
                 </ol>`
-            : html`<p class="muted">Keine Küren: der Block wird übersprungen.</p>`
+            : never.length
+              ? nothing
+              : html`<p class="muted">Keine Küren: der Block wird übersprungen.</p>`
           : nothing
       }`;
   }

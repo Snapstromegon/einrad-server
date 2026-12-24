@@ -234,6 +234,23 @@ async fn assert_matches_prediction(app: &TestApp, admin: &str) -> Value {
         .filter(|i| i["kind"] != "warm_up" && i["kind"] != "entry")
         .count();
     assert_eq!(starts, expected);
+    for block in flow["blocks"].as_array().unwrap() {
+        let entry = prediction["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == block["id"])
+            .unwrap();
+        for field in [
+            "status",
+            "planned_start",
+            "planned_end",
+            "predicted_start",
+            "ended_at",
+        ] {
+            assert_eq!(block[field], entry[field], "block {} {field}", block["id"]);
+        }
+    }
     let listed: usize = flow["blocks"]
         .as_array()
         .unwrap()
@@ -362,6 +379,8 @@ async fn finals_skipped_heats_reruns_and_late_acts_match_the_prediction() {
     single(&app, &owner, club_id, "Emma", "2015").await;
     let flow = assert_matches_prediction(&app, &admin).await;
     assert_eq!(flow["blocks"][0]["status"], "Ended");
+    // Named by its act, as a single's act has no title.
+    assert!(flow["blocks"][0]["never_called"][0]["act_id"].is_string());
     assert_eq!(
         flow["blocks"][0]["never_called"].as_array().unwrap().len(),
         1

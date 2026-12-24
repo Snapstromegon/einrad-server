@@ -43,7 +43,9 @@ const block = (id, more = {}) => ({
   merged_into: null,
   status: "Planned",
   planned_start: iso(at(12, "10:00")),
+  planned_end: iso(at(12, "10:20")),
   predicted_start: iso(at(12, "10:00")),
+  ended_at: null,
   never_called: [],
   ...more,
 });
@@ -96,11 +98,49 @@ describe("clips", () => {
       item("warmup:1", "warm_up", 1, "10:00", "10:10", { status: "Started" }),
       item("entry:2", "entry", 2, "10:20", "10:30", { status: "Started" }),
     ];
-    const list = clips(flow(running, [block(1)]), byCategory, now);
+    const list = clips(
+      flow(running, [block(1, { status: "Started" })]),
+      byCategory,
+      now,
+    );
     assert.equal(list[0].end, now);
     assert.equal(list[1].end, now);
     // The plan stays as it was.
-    assert.equal(list[0].planned.end, at(12, "10:10"));
+    assert.equal(list[0].planned.end, at(12, "10:20"));
+  });
+
+  test("a started block runs, whatever its parts say", () => {
+    const now = at(12, "10:45");
+    for (const state of ["Ended", "Planned"]) {
+      const parts = [
+        item("act:a", "act", 1, "10:10", "10:13", { status: state }),
+      ];
+      const [clip] = clips(
+        flow(parts, [block(1, { status: "Started" })]),
+        byCategory,
+        now,
+      );
+      assert.equal(clip.status, "running", state);
+      assert.equal(clip.end, now, state);
+    }
+  });
+
+  test("an ended block ends when it did, its judging cut there", () => {
+    const parts = [
+      item("act:a", "act", 1, "10:10", "10:13", {
+        status: "Ended",
+        judged_until: iso(at(12, "10:19")),
+      }),
+    ];
+    const [clip] = clips(
+      flow(parts, [
+        block(1, { status: "Ended", ended_at: iso(at(12, "10:15")) }),
+      ]),
+      byCategory,
+      at(12, "11:00"),
+    );
+    assert.equal(clip.end, at(12, "10:15"));
+    assert.equal(clip.parts[0].shownEnd, at(12, "10:15"));
   });
 
   test("an empty block has no length, a merged one does not show", () => {
@@ -136,6 +176,26 @@ describe("axis", () => {
   test("a minute leads back to its time", () => {
     assert.equal(timeAt(on, 30), at(12, "17:30"));
     assert.equal(timeAt(on, 210), at(13, "10:00"));
+  });
+
+  const length = (on, span) =>
+    minuteOf(on, span.end) - minuteOf(on, span.start);
+
+  test("what runs past midnight keeps its length", () => {
+    const late = { start: at(12, "23:50"), end: at(13, "00:30") };
+    const next = { start: at(13, "00:30"), end: at(13, "01:10") };
+    const on = axis([late, next], dayOf);
+    assert.equal(length(on, late), 40);
+    assert.equal(length(on, next), 40);
+    assert.equal(minuteOf(on, next.start), minuteOf(on, late.end));
+  });
+
+  test("an entry from the evening into the morning keeps its length", () => {
+    const night = { start: at(12, "22:00"), end: at(13, "08:00") };
+    const morning = { start: at(13, "09:00"), end: at(13, "10:00") };
+    const on = axis([night, morning], dayOf);
+    assert.equal(length(on, night), 600);
+    assert.equal(length(on, morning), 60);
   });
 
   test("today reaches to now", () => {

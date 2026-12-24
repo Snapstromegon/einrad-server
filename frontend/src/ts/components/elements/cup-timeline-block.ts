@@ -411,12 +411,10 @@ export default class CupTimelineBlock extends LitElement {
     const { clip } = this;
     const late = lateness(clip.start, clip.planned.start);
     const times = `${formatTime(new Date(clip.start))}–${formatTime(new Date(clip.end))}`;
-    const empty = clip.kind === "block" && !clip.parts.length;
     const label = [
       clip.title,
       clip.kind === "block" ? disciplineNames[clip.discipline] : "",
       clip.internal ? "intern" : "",
-      empty ? "keine Küren" : "",
       times,
       stateNames[clip.status],
       late ? `${late} zum Plan` : "",

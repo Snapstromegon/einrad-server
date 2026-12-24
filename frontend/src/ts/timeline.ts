@@ -74,13 +74,6 @@ const spanOf = (start: string, end: string): Span => ({
   end: Math.max(time(start), time(end)),
 });
 
-const statusOfParts = (parts: Part[]): Status =>
-  parts.every((p) => p.status === "ended")
-    ? "ended"
-    : parts.every((p) => p.status === "planned")
-      ? "planned"
-      : "running";
-
 /**
  * The clips of a stream, in start order. Start blocks without anything to run
  * ("empty", "skipped") show as clips of no length; merged ones don't show.
@@ -101,11 +94,6 @@ export const clips = (
       : span;
   };
   const items = flow.streams.find((s) => s.main)?.items ?? [];
-  const byBlock = Map.groupBy(
-    items.filter((i) => i.kind !== "entry"),
-    (i) => i.block_id,
-  );
-
   const entries: Clip[] = items
     .filter((i) => i.kind === "entry")
     .map((item) => {
@@ -127,7 +115,9 @@ export const clips = (
   const blockClips: Clip[] = flow.blocks
     .filter((b) => typeof b.merged_into !== "number")
     .map((block) => {
-      const list = byBlock.get(block.id) ?? [];
+      const list = items.filter(
+        (i) => i.kind !== "entry" && i.block_id === block.id,
+      );
       const parts: Part[] = list.map((item) => {
         const span = predicted(item);
         const judged = item.judged_until ? time(item.judged_until) : span.end;
@@ -163,10 +153,22 @@ export const clips = (
               : (parts.find((p) => p.item.act_id)?.discipline ?? "none");
         }
       }
-      const start = parts[0]?.start ?? time(block.predicted_start);
-      const plannedStart = list[0]
-        ? time(list[0].planned_start)
-        : time(block.planned_start);
+      const running = status(block.status) === "running";
+      const ended = block.ended_at ? time(block.ended_at) : undefined;
+      const last = parts.at(-1);
+      if (last && ended !== undefined) {
+        last.shownEnd = Math.max(last.end, Math.min(last.shownEnd, ended));
+      }
+      const start = time(block.predicted_start);
+      // A block without anything to run has no length.
+      const end = parts.length
+        ? (ended ??
+          Math.max(
+            start,
+            running ? now : start,
+            ...parts.map((p) => p.shownEnd),
+          ))
+        : start;
       return {
         key: `block:${block.id}`,
         id: block.id,
@@ -174,24 +176,11 @@ export const clips = (
         block,
         title: block.name,
         discipline,
-        status: parts.length ? statusOfParts(parts) : status(block.status),
+        status: status(block.status),
         internal: false,
         start,
-        end: Math.max(start, ...parts.map((p) => p.shownEnd)),
-        planned: {
-          start: plannedStart,
-          end: Math.max(
-            plannedStart,
-            // As long after its planned start as after the predicted one.
-            ...list.map((i) =>
-              i.judged_until
-                ? time(i.planned_start) +
-                  time(i.judged_until) -
-                  time(i.predicted_start)
-                : time(i.planned_end),
-            ),
-          ),
-        },
+        end,
+        planned: spanOf(block.planned_start, block.planned_end),
         parts,
       };
     });
@@ -235,15 +224,27 @@ export const axis = (
     today.start = Math.min(today.start, now);
     today.end = Math.max(today.end, now);
   }
-  let offset = 0;
   const result: Axis["days"] = [];
+  let offset = 0;
   for (const [key, day] of [...days].sort((a, b) => a[1].start - b[1].start)) {
-    const start = Math.floor(day.start / HOUR) * HOUR;
+    const previous = result.at(-1);
+    // What ran past midnight keeps its room: the next day starts behind it.
+    const start = Math.max(
+      Math.floor(day.start / HOUR) * HOUR,
+      previous?.end ?? 0,
+    );
     const end = Math.max(start + HOUR, Math.ceil(day.end / HOUR) * HOUR);
+    if (previous) {
+      offset += (previous.end - previous.start) / MINUTE;
+      offset += start > previous.end ? NIGHT : 0;
+    }
     result.push({ key, start, end, offset });
-    offset += (end - start) / MINUTE + NIGHT;
   }
-  return { days: result, length: Math.max(0, offset - NIGHT) };
+  const last = result.at(-1);
+  return {
+    days: result,
+    length: last ? last.offset + (last.end - last.start) / MINUTE : 0,
+  };
 };
 
 /** The minute of a time on the axis; times in a night sit at its day's end. */
