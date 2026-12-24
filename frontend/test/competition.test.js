@@ -6,6 +6,7 @@ import {
   referenceExample,
   toLocalInput,
   toOffsetTime,
+  photoSourceKind,
 } from "../src/ts/competition.ts";
 
 const nothingDropped = {
@@ -109,5 +110,15 @@ describe("deriveCompetitionId", () => {
     assert.ok(!id.endsWith("-"), id);
     assert.ok(id.endsWith("2027"), id);
     assert.match(id, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+  });
+});
+
+describe("photoSourceKind", () => {
+  test("tells which fields a typed source needs", () => {
+    const dav = "https://cloud.example.org/remote.php/dav/files/anna/s/Fotos";
+    assert.equal(photoSourceKind("https://cloud.example.org/s/AbC"), "share");
+    assert.equal(photoSourceKind(dav), "webdav");
+    assert.equal(photoSourceKind("/srv/fotos"), "local");
+    assert.equal(photoSourceKind(""), "local");
   });
 });

@@ -15,6 +15,10 @@ import { iconStyles, resetStyles } from "../../styles/base";
  * The photo source's folders with checkboxes; a ticked folder includes
  * everything below it, none ticked means all. Fires `folders-change` with the
  * ticked paths.
+ *
+ * With `single` one folder is chosen, without counts, and the tree may be
+ * loaded step by step: opening a folder whose subfolders aren't `loaded` yet
+ * fires `folder-open` with its path.
  */
 @customElement("cup-folder-tree")
 export default class CupFolderTree extends LitElement {
@@ -66,8 +70,21 @@ export default class CupFolderTree extends LitElement {
 
   @property({ attribute: false }) folders: schemas.PhotoFolder[] = [];
   @property({ attribute: false }) chosen: string[] = [];
+  @property({ type: Boolean }) single = false;
+  /** The folders whose subfolders are in `folders`. */
+  @property({ attribute: false }) loaded = new Set<string>();
 
   @state() private open = new Set<string>();
+
+  override willUpdate() {
+    // The chosen folder is in view from the start.
+    if (this.single && !this.hasUpdated) {
+      const parts = this.chosen[0]?.split("/") ?? [];
+      this.open = new Set(
+        parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/")),
+      );
+    }
+  }
 
   override render() {
     const root = folderTree(this.folders);
@@ -76,12 +93,23 @@ export default class CupFolderTree extends LitElement {
         <div class="folder">
           <span class="gap"></span>
           <label>
-            <input
-              type="checkbox"
-              .checked=${live(!this.chosen.length)}
-              @change=${this.chooseAll}
-            />
-            Alle Ordner (${root.photos})
+            ${
+              this.single
+                ? html`<input
+                      type="radio"
+                      name="folder"
+                      data-path=""
+                      .checked=${live(this.chosen[0] === "")}
+                      @change=${this.pick}
+                    />
+                    Alle Ordner des Zugangs`
+                : html`<input
+                      type="checkbox"
+                      .checked=${live(!this.chosen.length)}
+                      @change=${this.chooseAll}
+                    />
+                    Alle Ordner (${root.photos})`
+            }
           </label>
         </div>
       </li>
@@ -103,7 +131,8 @@ export default class CupFolderTree extends LitElement {
     return html`<li>
       <div class="folder">
         ${
-          folder.children.length
+          folder.children.length ||
+          (this.single && !this.loaded.has(folder.path))
             ? html`<button
                 aria-expanded=${open}
                 aria-label="Unterordner von ${folder.name}"
@@ -117,15 +146,26 @@ export default class CupFolderTree extends LitElement {
             : html`<span class="gap"></span>`
         }
         <label>
-          <input
-            type="checkbox"
-            data-path=${folder.path}
-            .checked=${live(tick === "chosen" || tick === "included")}
-            .indeterminate=${live(tick === "partial")}
-            ?disabled=${tick === "included"}
-            @change=${this.toggle}
-          />
-          ${folder.name} (${folder.photos})
+          ${
+            this.single
+              ? html`<input
+                    type="radio"
+                    name="folder"
+                    data-path=${folder.path}
+                    .checked=${live(this.chosen[0] === folder.path)}
+                    @change=${this.pick}
+                  />
+                  ${folder.name}`
+              : html`<input
+                    type="checkbox"
+                    data-path=${folder.path}
+                    .checked=${live(tick === "chosen" || tick === "included")}
+                    .indeterminate=${live(tick === "partial")}
+                    ?disabled=${tick === "included"}
+                    @change=${this.toggle}
+                  />
+                  ${folder.name} (${folder.photos})`
+          }
         </label>
       </div>
       ${
@@ -141,8 +181,17 @@ export default class CupFolderTree extends LitElement {
   private expand(e: Event) {
     const { path } = (e.currentTarget as HTMLElement).dataset;
     const open = new Set(this.open);
-    if (!open.delete(path!)) open.add(path!);
+    if (!open.delete(path!)) {
+      open.add(path!);
+      if (this.single && !this.loaded.has(path!)) {
+        this.dispatchEvent(new CustomEvent("folder-open", { detail: path }));
+      }
+    }
     this.open = open;
+  }
+
+  private pick(e: Event) {
+    this.change([(e.currentTarget as HTMLElement).dataset.path!]);
   }
 
   private toggle(e: Event) {

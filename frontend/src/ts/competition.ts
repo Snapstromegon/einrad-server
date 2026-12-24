@@ -128,3 +128,16 @@ export const deriveCompetitionId = (
   const base = slug.slice(0, room).replace(/-$/, "");
   return [base, suffix].filter(Boolean).join("-");
 };
+
+/**
+ * What a typed photo source is, as the server reads it (`Source::parse`): it
+ * decides whether a user and a password apply.
+ */
+export const photoSourceKind = (
+  source: string,
+): "webdav" | "share" | "local" => {
+  if (!/^\s*https?:\/\//.test(source)) return "local";
+  return source.includes("/s/") && !source.includes(".php/dav")
+    ? "share"
+    : "webdav";
+};
