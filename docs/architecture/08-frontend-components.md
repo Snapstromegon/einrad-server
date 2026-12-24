@@ -18,7 +18,7 @@ The rules and their reasons: [ADR 0042](../adr/0042-shared-frontend-parts-are-st
 |---|---|
 | `<cup-banner tone="error\|warn\|ok\|info">` | A message. Slot the text, optionally a `.material-icon`, a `.grow` span and an `.icon-btn` to close. Margins come from the page's stylesheet. Error messages don't print. |
 | `<cup-dialog label="…" @closed>` | A question or small form over the page. Render it to open it, stop rendering on `closed`, close it with `close()`. Escape and the backdrop dismiss it, so dismissing must be the safe answer. 32rem wide unless the page sets `--dialog-width`. |
-| `renderLoaded(task, what, complete)` | A `Task`'s value; "Lade …" or the failure before the first one. Keeps the value while reloading. |
+| `renderLoaded(task, what, complete, loading?)` | A `Task`'s value; `loading` ("Lade …") or the failure before the first one. Keeps the value while reloading. |
 | `passwordFields()`, `getProblemWithPassword` | A new password with its repetition, and the rule for it. |
 
 `npm run dev`, then `/gallery.html`, shows the elements in light and dark. It is not part of the build.
