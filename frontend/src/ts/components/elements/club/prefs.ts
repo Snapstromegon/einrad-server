@@ -1,5 +1,5 @@
-// Per-browser view preferences of the club portal (collapsed panels, hidden
-// columns, filters). Storage may be unavailable (private mode), so failures
+// Per-browser view preferences (collapsed panels, hidden columns,
+// filters, photo folders). Storage may be unavailable (private mode), so failures
 // fall back to the default.
 
 const PREFIX = "cup.";
