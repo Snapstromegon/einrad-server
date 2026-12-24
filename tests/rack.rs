@@ -767,3 +767,33 @@ async fn a_copy_without_rack_config_ignores_the_switch() {
     assert!(!locked(&laptop, &event.admin).await);
     assert!(locked(&event.production, &event.admin).await);
 }
+
+/// Another release may have stored the plan, or a restored backup brought it.
+#[tokio::test]
+async fn an_unreadable_plan_counts_as_unpublished() {
+    let event = Event::start().await;
+    let rack = event.hand_over().await;
+    push(&rack, &event.admin).await;
+    sqlx::query("UPDATE rack_takeover SET plan = '{}'")
+        .execute(&event.production.db)
+        .await
+        .unwrap();
+
+    let status = event.public("/api/query/get_system_status").await;
+    assert_eq!(status["startlist_published"], false);
+    // Neither an error nor production's own, older list.
+    for uri in [STARTLIST, TIMEPLAN] {
+        let response = event.production.get(uri, None).await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let settings = ok(
+        &event.production,
+        "/api/query/get_rack_settings",
+        Some(&event.admin),
+    )
+    .await;
+    assert_eq!(settings["in_charge"], true);
+
+    event.switch(false).await;
+    assert_eq!(act_names(&event.public(STARTLIST).await), [&event.name]);
+}

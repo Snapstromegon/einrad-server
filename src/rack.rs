@@ -279,7 +279,8 @@ async fn public_plan(
 pub struct Shown {
     pub made_at: OffsetDateTime,
     pub received_at: OffsetDateTime,
-    /// `None` while the rack's start list is unpublished.
+    /// `None` while the rack's start list is unpublished, or if this release
+    /// can't read the plan.
     pub plan: Option<PublicPlan>,
 }
 
@@ -288,7 +289,7 @@ pub async fn shown(db: &SqlitePool, rack: &Rack) -> sqlx::Result<Option<Shown>> 
     if !rack.accepts_pushes() {
         return Ok(None);
     }
-    let row: Option<(sqlx::types::Json<Option<PublicPlan>>, i64, i64)> = sqlx::query_as(
+    let row: Option<(String, i64, i64)> = sqlx::query_as(
         "SELECT plan, made_at, received_at FROM rack_takeover WHERE plan IS NOT NULL",
     )
     .fetch_optional(db)
@@ -297,7 +298,12 @@ pub async fn shown(db: &SqlitePool, rack: &Rack) -> sqlx::Result<Option<Shown>> 
         Ok(Shown {
             made_at: from_millis(made_at)?,
             received_at: from_millis(received_at)?,
-            plan: plan.0,
+            // Stored by another release, it may not fit: nothing is shown
+            // then, not this server's older plan, and no page fails.
+            plan: serde_json::from_str(&plan).unwrap_or_else(|e| {
+                warn!("Couldn't read the rack's stored plan: {e}");
+                None
+            }),
         })
     })
     .transpose()

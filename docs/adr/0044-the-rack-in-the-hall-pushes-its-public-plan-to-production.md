@@ -14,7 +14,7 @@ During the event the server runs on a rack in the hall, on a copy of production 
 
 ## Consequences
 
-- Rack and production need the same release: the document is typed.
+- Rack and production need the same release: the document is typed. A stored plan the running release can't read counts as not published, until the next readable push or until the switch is turned off.
 - Downloading again during the event throws away what happened on the rack, as before. The rack then pushes that older state with a newer time.
 - Changes on production made before the switch was on, and after the download, are lost by `make sync-up`, as before. Turn the switch on first.
 - Production's background work (mails still pending, normalization, video downloads, image refreshes) keeps running and writing.
