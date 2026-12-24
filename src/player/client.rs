@@ -27,7 +27,10 @@ use tokio_tungstenite::{
 use tracing::{info, warn};
 use url::Url;
 
-use super::{PlaybackState, PlayerMessage, PlayerStatus, Song, ToPlayer, ws::REPLACED};
+use super::{
+    PlaybackState, PlayerMessage, PlayerStatus, Song, ToPlayer,
+    ws::{ACCESS_LOST, REPLACED},
+};
 
 /// A connection that sent nothing for this long, not even one of the
 /// server's pings, is given up.
@@ -256,6 +259,8 @@ enum ConnectError {
 /// Why a connection ended.
 enum Ended {
     Lost(String),
+    /// The server doesn't let this player in for now.
+    Refused(String),
     /// Another `cup-player` with the same id took over.
     Replaced,
     /// The sound card's thread stopped.
@@ -323,6 +328,11 @@ pub async fn run(
                     .await;
                     match ended {
                         Ended::Lost(reason) => warn!("Connection lost: {reason}"),
+                        // Not at once: it would only be refused again.
+                        Ended::Refused(reason) => {
+                            warn!("{reason}");
+                            retry = MAX_RETRY;
+                        }
                         Ended::Replaced => {
                             return Err(format!(
                                 "Another player named {:?} took over.",
@@ -410,7 +420,11 @@ async fn serve(
                         if frame.as_ref().is_some_and(|frame| u16::from(frame.code) == REPLACED) {
                             return Ended::Replaced;
                         }
+                        let refused = frame.as_ref().is_some_and(|frame| u16::from(frame.code) == ACCESS_LOST);
                         let reason = frame.map(|frame| frame.reason.to_string()).unwrap_or_default();
+                        if refused {
+                            return Ended::Refused(reason);
+                        }
                         return Ended::Lost(format!("closed by the server: {reason}"));
                     }
                     // tungstenite answers the pings.

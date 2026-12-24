@@ -19,6 +19,7 @@ export class CupRackNotice extends LitElement {
       .warn-banner {
         margin: 0;
         border-width: 0 0 1px;
+        white-space: normal;
       }
     `,
   ];

@@ -26,6 +26,7 @@ use einrad_server::{
     http_server::routes::get_api_openapi,
     ids::ActId,
     live::{Event as LiveEvent, Topic},
+    player::ws::ACCESS_LOST,
     reloadable_sqlite,
 };
 use serde_json::{Value, json};
@@ -503,15 +504,7 @@ async fn an_outage_keeps_the_last_plan_until_the_rack_is_back() {
     );
     let settings = ok(&rack, "/api/query/get_rack_settings", Some(&event.admin)).await;
     assert_eq!(settings["push"]["last_success"], last_success);
-    // As if the last push was a while ago.
-    sqlx::query("UPDATE rack_takeover SET received_at = received_at - 120000")
-        .execute(
-            &reloadable_sqlite::connect(&url(&event.file("production.sqlite")))
-                .await
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    age_plan(&event).await;
     assert_eq!(event.public(TIMEPLAN).await, before);
     assert_eq!(
         event.public("/api/query/get_rack_status").await["plan"]["outdated"],
@@ -603,6 +596,27 @@ async fn open_pages_on_production_hear_of_a_push() {
         act_names(&event.public(STARTLIST).await),
         [event.name.as_str()]
     );
+
+    // Back after an outage with the same plan: pages drop their note at once.
+    age_plan(&event).await;
+    push(&rack, &event.admin).await;
+
+    assert_eq!(
+        ws.next().await,
+        json!({ "type": "changed", "topic": "timeplan" })
+    );
+}
+
+/// As if the last push was a while ago.
+async fn age_plan(event: &Event) {
+    sqlx::query("UPDATE rack_takeover SET received_at = received_at - 120000")
+        .execute(
+            &reloadable_sqlite::connect(&url(&event.file("production.sqlite")))
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -693,14 +707,16 @@ async fn every_command_is_refused_while_the_rack_is_in_charge() {
             event.switch(true).await;
         }
     }
-    let status = Ws::try_connect(
+    // The player's socket is told why, and not to retry.
+    let mut player = Ws::connect(
         event.address,
         "/api/ws/player?mode=controller",
-        Some(&event.admin),
+        &event.admin,
     )
-    .await
-    .err();
-    assert_eq!(status, Some(StatusCode::CONFLICT));
+    .await;
+    let (code, reason) = player.close_frame().await.expect("a close frame");
+    assert_eq!(code, ACCESS_LOST);
+    assert!(reason.contains("Server in der Halle"), "{reason}");
     // Reading works.
     ok(
         &event.production,

@@ -5,7 +5,7 @@ use tracing::instrument;
 use crate::{
     http_server::{ClientError, HttpError, extractor::rack::RackPush},
     live::{LiveBus, Topic},
-    rack::{PublicPush, PushOutcome, PushPublicPlanResponse, to_millis},
+    rack::{self, PublicPush, PushOutcome, PushPublicPlanResponse, to_millis},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
 };
 
@@ -51,11 +51,11 @@ pub async fn push_public_plan(
 
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
-    let stored: Option<(Option<String>, Option<i64>)> =
-        sqlx::query_as("SELECT plan, made_at FROM rack_takeover")
+    let stored: Option<(Option<String>, Option<i64>, Option<i64>)> =
+        sqlx::query_as("SELECT plan, made_at, received_at FROM rack_takeover")
             .fetch_optional(&mut *tx)
             .await?;
-    let Some((stored_plan, stored_made_at)) = stored else {
+    let Some((stored_plan, stored_made_at, stored_received_at)) = stored else {
         return Err(HttpError::Conflict(
             "Der Rack-Betrieb ist ausgeschaltet.".into(),
         ));
@@ -72,8 +72,11 @@ pub async fn push_public_plan(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    // Only a different plan, so open pages don't refetch with every repeat.
-    if stored_plan.as_ref() != Some(&plan) {
+    // Not with every repeat, so open pages don't refetch for nothing: only a
+    // different plan, or the first one after an outage, which ends their note.
+    let was_outdated = stored_received_at
+        .is_none_or(|at| to_millis(now) - at > rack::OUTDATED_AFTER.as_millis() as i64);
+    if was_outdated || stored_plan.as_ref() != Some(&plan) {
         live.publish(Topic::Timeplan);
         live.publish(Topic::Startlist);
     }
