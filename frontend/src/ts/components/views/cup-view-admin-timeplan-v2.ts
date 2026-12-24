@@ -399,6 +399,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     let next: TimelineSelect | undefined;
     let done = 0;
     let total = 0;
+    let saved = false;
     try {
       const [entries, prediction] = await Promise.all([
         unwrap(client.listTimeplan()),
@@ -417,6 +418,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
       if (intent.type === "add") {
         this.adding = undefined;
       }
+      saved = ["edit", "warmup", "edit-break"].includes(intent.type);
       if (intent.type === "move-slot") {
         next = { clip: `block:${intent.to}`, part: intent.slot };
       }
@@ -428,6 +430,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
       // Only now is it there to select.
       this.selected = next ?? this.selected;
       this.busy = false;
+      if (saved) {
+        this.form?.saved();
+      }
     }
   }
 

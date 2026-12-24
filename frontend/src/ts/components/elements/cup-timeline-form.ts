@@ -128,8 +128,24 @@ export default class CupTimelineForm extends LitElement {
     }
   }
 
+  /** The form last sent, for `saved()`. */
+  private submitted?: HTMLFormElement;
+
+  /**
+   * What was sent is saved: its inputs follow the entry again. Otherwise the
+   * next save would send them once more, over what someone else changed since.
+   */
+  saved() {
+    this.submitted?.reset();
+  }
+
   private onWhat(e: Event) {
-    this.what = (e.currentTarget as HTMLSelectElement).value;
+    const select = e.currentTarget as HTMLSelectElement;
+    this.what = select.value;
+    // Hidden, an invalid duration would block the form without a word.
+    if (select.form) {
+      this.input(select.form, "duration")?.setCustomValidity("");
+    }
   }
 
   private send(intent: Intent) {
@@ -159,6 +175,7 @@ export default class CupTimelineForm extends LitElement {
   private onSaveEntry(e: SubmitEvent) {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
+    this.submitted = form;
     const label = this.input(form, "label");
     const duration = this.input(form, "duration");
     const internal = this.input(form, "internal");
@@ -192,6 +209,7 @@ export default class CupTimelineForm extends LitElement {
   private onSaveBreak(e: SubmitEvent) {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
+    this.submitted = form;
     const label = this.input(form, "label");
     const duration = this.input(form, "duration");
     const seconds = duration && this.duration(duration);
