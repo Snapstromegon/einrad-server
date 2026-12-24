@@ -241,12 +241,17 @@ impl ShareRoot {
 }
 
 impl Profile {
+    /// The WebDAV URL of `folder` (empty: the root) in the profile's account.
+    pub fn folder_url(&self, folder: &str) -> Option<String> {
+        let base = instance_key(&self.instance_url)?;
+        let segments = ["remote.php", "dav", "files", self.username.as_str(), folder];
+        join_segments(&base, &segments).map(folder_url)
+    }
+
     /// The plan to list the top level of the profile's user folder.
     pub fn listing_plan(&self) -> Result<DownloadPlan, &'static str> {
-        let base = instance_key(&self.instance_url).ok_or(UNSUPPORTED)?;
-        let segments = ["remote.php", "dav", "files", self.username.as_str()];
         Ok(DownloadPlan {
-            url: folder_url(join_segments(&base, &segments).ok_or(UNSUPPORTED)?),
+            url: self.folder_url("").ok_or(UNSUPPORTED)?,
             credentials: Some(self.credentials()),
             club_password: false,
             share: None,
@@ -261,13 +266,15 @@ impl Profile {
     }
 }
 
-/// Which addresses the fetcher may connect to. Production is `Strict`;
+/// Which addresses the fetcher may connect to. Downloads are `Strict`;
 /// `AllowLoopback` exists for tests with a local server and still blocks
-/// private, link-local and metadata addresses.
+/// private, link-local and metadata addresses. `Any` is only for the photo
+/// source an organizer sets up, which may be in the hall's network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IpPolicy {
     Strict,
     AllowLoopback,
+    Any,
 }
 
 fn v4_blocked(ip: Ipv4Addr) -> bool {
@@ -317,6 +324,7 @@ fn v6_blocked(ip: Ipv6Addr, policy: IpPolicy) -> bool {
 /// Whether the fetcher must not connect to `ip`.
 pub fn is_blocked_ip(ip: IpAddr, policy: IpPolicy) -> bool {
     match ip {
+        _ if policy == IpPolicy::Any => false,
         IpAddr::V4(v4) if v4.is_loopback() => policy != IpPolicy::AllowLoopback,
         IpAddr::V4(v4) => v4_blocked(v4),
         IpAddr::V6(v6) => v6_blocked(v6, policy),
@@ -347,6 +355,24 @@ pub enum FetchError {
     StorageFull,
     #[error("Das Herunterladen ist fehlgeschlagen.")]
     Failed,
+    #[error("Die Adresse ist kein WebDAV-Ordner.")]
+    NotWebDav,
+    #[error("Den Ordner gibt es nicht oder er ist nicht lesbar.")]
+    NoFolder,
+    #[error("Die Adresse ist ungültig.")]
+    Invalid,
+}
+
+impl FetchError {
+    /// The message for listing a folder, not for downloading a video.
+    pub fn connection_message(&self) -> String {
+        match self {
+            Self::Status(404) => "Nicht gefunden: Link oder Ordner stimmen nicht.".into(),
+            Self::Timeout => "Zeitüberschreitung: der Server antwortet nicht.".into(),
+            Self::Failed => "Die Verbindung ist fehlgeschlagen.".into(),
+            other => other.to_string(),
+        }
+    }
 }
 
 impl From<reqwest::Error> for FetchError {
@@ -440,17 +466,28 @@ impl Fetcher {
     pub fn new(policy: IpPolicy) -> Result<Self, FetchError> {
         // reqwest uses rustls; the first install wins.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
             // Redirects are followed by hand: every hop is validated.
-            .redirect(redirect::Policy::none())
+            .redirect(redirect::Policy::none());
+        if policy != IpPolicy::Any {
             // A proxy would resolve names itself and bypass the address check.
-            .no_proxy()
-            .dns_resolver(Arc::new(GuardedResolver(policy)))
-            .build()
-            .map_err(|_| FetchError::Failed)?;
+            http = http
+                .no_proxy()
+                .dns_resolver(Arc::new(GuardedResolver(policy)));
+        }
+        let http = http.build().map_err(|_| FetchError::Failed)?;
         Ok(Self { http, policy })
+    }
+
+    /// The `Cookie` header of a password protected share's web login.
+    pub async fn session(&self, page: &str, password: &str) -> Result<HeaderValue, FetchError> {
+        let url = url::Url::parse(page).map_err(|_| FetchError::Blocked)?;
+        let mut cookies = Cookies::new();
+        self.log_in(page, password, &url.origin(), &mut cookies)
+            .await?;
+        cookie_header(&cookies)
     }
 
     /// Streams the plan's URL into `dest`. Aborts when the file exceeds
@@ -683,11 +720,7 @@ impl Fetcher {
             }
         }
         if own && !cookies.is_empty() {
-            let pairs: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
-            let mut value =
-                HeaderValue::from_str(&pairs.join("; ")).map_err(|_| FetchError::Failed)?;
-            value.set_sensitive(true);
-            request = request.header(COOKIE, value);
+            request = request.header(COOKIE, cookie_header(cookies)?);
         }
         if let Some(body) = body {
             request = request.body(body);
@@ -759,6 +792,13 @@ impl Fetcher {
         file.flush().await.map_err(|_| FetchError::Failed)?;
         Ok(Fetched { size, content_type })
     }
+}
+
+fn cookie_header(cookies: &Cookies) -> Result<HeaderValue, FetchError> {
+    let pairs: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
+    let mut value = HeaderValue::from_str(&pairs.join("; ")).map_err(|_| FetchError::Failed)?;
+    value.set_sensitive(true);
+    Ok(value)
 }
 
 /// A listing or page that is too long is no video that is too large.

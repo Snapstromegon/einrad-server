@@ -13,7 +13,7 @@ use crate::{
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    video_download::{DownloadPlan, FetchError, Fetcher, Profile, ShareRoot},
+    video_download::{DownloadPlan, Fetcher, Profile, ShareRoot},
 };
 
 /// The outcome of a connection test: the number of entries found, or why the
@@ -38,11 +38,7 @@ pub(super) async fn test_connection(
         },
         Err(error) => TestConnectionResponse {
             entries: None,
-            error: Some(match error {
-                FetchError::Status(404) => "Nicht gefunden: Link oder Ordner stimmen nicht.".into(),
-                FetchError::Timeout => "Zeitüberschreitung: der Server antwortet nicht.".into(),
-                other => other.to_string(),
-            }),
+            error: Some(error.connection_message()),
         },
     })
 }

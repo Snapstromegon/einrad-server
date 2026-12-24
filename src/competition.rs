@@ -12,7 +12,7 @@ use time::{Date, OffsetDateTime};
 use crate::{
     colors::HexColor,
     config::{Branding, CompetitionConfig, JuryConfig, PaymentConfig},
-    photos::PhotosSettings,
+    photos::{PhotosLogin, PhotosSettings},
     system_status::StatusOptions,
 };
 
@@ -64,6 +64,10 @@ pub struct Competition {
     /// Never sent to clients: it holds a password.
     #[serde(skip)]
     pub photos: Option<PhotosSettings>,
+    /// A saved Nextcloud login as the photo source, instead of `photos`. Not
+    /// part of the competition file.
+    #[serde(skip)]
+    pub photos_login: Option<PhotosLogin>,
     /// The primary color of every page (see `crate::colors`); `None` for
     /// the default.
     #[schema(value_type = Option<String>, example = "#002d56")]
@@ -236,6 +240,8 @@ impl Competition {
                 photos_source,
                 photos_user,
                 photos_password,
+                photos_profile_id as "photos_profile_id: uuid::Uuid",
+                photos_folder,
                 primary_color,
                 secondary_color,
                 trophy_places,
@@ -297,6 +303,10 @@ impl Competition {
                     user: row.photos_user,
                     password: row.photos_password,
                 }),
+                photos_login: row
+                    .photos_profile_id
+                    .zip(row.photos_folder)
+                    .map(|(profile_id, folder)| PhotosLogin { profile_id, folder }),
                 // Only valid colors are written (see `crate::colors::write`).
                 primary_color: row.primary_color.and_then(|color| color.parse().ok()),
                 secondary_color: row.secondary_color.and_then(|color| color.parse().ok()),
@@ -359,6 +369,7 @@ impl From<&CompetitionConfig> for Competition {
             }),
             features: config.features.clone(),
             photos: config.photos.clone(),
+            photos_login: None,
             primary_color: config.primary_color.value().cloned(),
             secondary_color: config.secondary_color.value().cloned(),
             trophy_places: config.trophy_places,
@@ -481,6 +492,10 @@ pub async fn upsert_competition(
             photos_source = excluded.photos_source,
             photos_user = excluded.photos_user,
             photos_password = excluded.photos_password,
+            -- A file's photo source replaces the login; without one it stays,
+            -- as a file can't name it.
+            photos_profile_id = CASE WHEN excluded.photos_source IS NULL THEN photos_profile_id END,
+            photos_folder = CASE WHEN excluded.photos_source IS NULL THEN photos_folder END,
             trophy_places = excluded.trophy_places,
             trophy_winners_get_medal = excluded.trophy_winners_get_medal,
             replacements_get_medal = excluded.replacements_get_medal,

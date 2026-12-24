@@ -9,8 +9,12 @@ use crate::{
     colors,
     competition::{Competition, upsert_competition},
     config::{Branding, CompetitionConfig, is_valid_iban},
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
-    photos::{Photos, PhotosSettings},
+    http_server::{
+        ClientError, HttpError,
+        extractor::auth::Granted,
+        routes::command::test_photo_source::{filled, photo_form, usable_login},
+    },
+    photos::{Photos, PhotosLogin, PhotosSettings, current_settings},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
 };
@@ -19,8 +23,11 @@ use crate::{
 pub struct EditCompetitionBody {
     /// The new settings; the id is ignored, it never changes.
     competition: Competition,
-    /// Where the info board's photos come from; `None` turns them off.
+    /// Where the info board's photos come from: a typed source (without a
+    /// password the stored one stays, for the same address and user) or a
+    /// saved login. Neither turns them off.
     photos: Option<PhotosSettings>,
+    photos_login: Option<PhotosLogin>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -29,16 +36,11 @@ pub struct EditCompetitionResponse {
     warnings: Vec<String>,
 }
 
-/// `None` for an empty or blank text.
-fn filled(text: Option<String>) -> Option<String> {
-    text.map(|text| text.trim().to_string())
-        .filter(|text| !text.is_empty())
-}
-
 /// Changes the competition's settings, also while the registration is open
 /// (ADR 0005). Validated like the competition file; applies right away. The
 /// categories' birthday bounds follow the determining day, as they're derived
-/// from it. Admin.
+/// from it. A system login as the photo source needs the system admin, unless
+/// it is the one already set. Admin.
 #[utoipa::path(
     post,
     tags=["command", "competition"],
@@ -56,10 +58,19 @@ fn filled(text: Option<String>) -> Option<String> {
 pub async fn edit_competition(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
-    _: Granted<permit::ManageCompetition>,
+    auth: Granted<permit::ManageCompetition>,
     Json(body): Json<EditCompetitionBody>,
 ) -> Result<Json<EditCompetitionResponse>, HttpError> {
     let db = db.get().await.clone();
+    let stored = Competition::current(&db)
+        .await?
+        .ok_or(HttpError::NotFound)?;
+    let (typed, login) = photo_form(body.photos, body.photos_login, stored.photos.as_ref())?;
+    if let Some(login) = &login
+        && stored.photos_login.as_ref() != Some(login)
+    {
+        usable_login(&db, &auth, login).await?;
+    }
     let mut transaction = begin_write(&db).await?;
     let current = Competition::current(&mut *transaction)
         .await?
@@ -78,19 +89,27 @@ pub async fn edit_competition(
         payment_iban: filled(edited.payment_iban),
         payment_bic: filled(edited.payment_bic),
         payment_reference: filled(edited.payment_reference),
-        photos: body
-            .photos
-            .map(|photos| PhotosSettings {
-                source: photos.source.trim().to_string(),
-                user: filled(photos.user),
-                password: photos.password.filter(|password| !password.is_empty()),
-            })
-            .filter(|photos| !photos.source.is_empty()),
+        photos: typed,
+        photos_login: login,
         ..edited
     };
     let config = CompetitionConfig::from(&competition);
     config.validate().map_err(HttpError::ErrorMessages)?;
     upsert_competition(&mut *transaction, &config).await?;
+    // Not part of the competition file, so not of the upsert.
+    let (profile_id, folder) = competition
+        .photos_login
+        .as_ref()
+        .map(|login| (login.profile_id, login.folder.as_str()))
+        .unzip();
+    sqlx::query!(
+        "UPDATE competition SET photos_profile_id = ?, photos_folder = ? WHERE id = ?",
+        profile_id,
+        folder,
+        competition.id
+    )
+    .execute(&mut *transaction)
+    .await?;
     // The form sets both colors; `None` is the default (ADR 0009).
     colors::write(
         &mut *transaction,
@@ -101,7 +120,7 @@ pub async fn edit_competition(
     .await?;
     transaction.commit().await?;
     info!("Edited competition {}", competition.id);
-    photos.configure(competition.photos.as_ref());
+    photos.configure(current_settings(&db).await?.as_ref());
 
     if let Some(iban) = &competition.payment_iban
         && !is_valid_iban(iban)

@@ -138,6 +138,7 @@ mod set_video_playback;
 mod set_video_size_limits;
 mod substitute_reserve;
 mod test_nextcloud_profile;
+pub(super) mod test_photo_source;
 mod test_video_share_root;
 mod timeplan_backward;
 mod timeplan_forward;
@@ -265,6 +266,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(delete_video_share_root::delete_video_share_root))
         .routes(routes!(test_nextcloud_profile::test_nextcloud_profile))
         .routes(routes!(test_video_share_root::test_video_share_root))
+        .routes(routes!(test_photo_source::test_photo_source))
         .routes(routes!(set_video_form_pdf::set_video_form_pdf))
         .routes(routes!(
             delete_federation_representative::delete_federation_representative
