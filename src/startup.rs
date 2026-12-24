@@ -9,10 +9,12 @@ use sqlx::SqlitePool;
 use tracing::{info, warn};
 
 use crate::{
+    club_mails,
     config::Settings,
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
+    kuerfotos,
     live::{self, LiveBus},
     normalize,
     photos::Photos,
@@ -72,7 +74,8 @@ pub async fn build(
     system_settings::apply_configured_smtp(&db, settings.smtp().as_ref()).await?;
     let db = ReloadableSqlite::new(db, settings.database_url);
     ensure_data_folders(&settings.data_path)?;
-    move_flat_songs(&db, &settings.data_path).await?;
+    tidy_song_files(&db, &settings.data_path).await?;
+    club_mails::resume(&db).await?;
     // Songs uploaded while the server was down or before normalization existed.
     normalize::resume(&db, &settings.data_path).await?;
     normalize::backfill_durations(&db, &settings.data_path).await?;
@@ -89,6 +92,7 @@ pub async fn build(
     // background, so an unreachable server never delays the start (#291).
     ImageFetcher::shared().refresh_in_background(db.clone(), None);
     photos.start(db.clone());
+    kuerfotos::start_cleaner(db.clone(), settings.data_path.clone());
     let video_downloads = VideoDownloads::new(DownloadSettings::default());
     video_downloads.start(db.clone(), settings.data_path.clone());
 
@@ -124,8 +128,8 @@ fn start_local_player(_hub: &Arc<PlayerHub>, _data_path: &std::path::Path, name:
 }
 
 /// Moves songs that still sit flat in `data_path` into `songs/uploaded` and
-/// `songs/normalized` (ADR 0026, #449).
-async fn move_flat_songs(db: &ReloadableSqlite, data_path: &std::path::Path) -> eyre::Result<()> {
+/// `songs/normalized` (ADR 0026, #449) and removes partial uploads.
+async fn tidy_song_files(db: &ReloadableSqlite, data_path: &std::path::Path) -> eyre::Result<()> {
     let pool = db.get().await.clone();
     let rows: Vec<(Option<String>, Option<String>)> =
         sqlx::query_as("SELECT song_file, song_file_normalized FROM acts")
@@ -135,6 +139,8 @@ async fn move_flat_songs(db: &ReloadableSqlite, data_path: &std::path::Path) -> 
     let normalized = rows.iter().filter_map(|r| r.1.clone()).collect();
     crate::song_files::migrate_flat_songs(data_path, &uploaded, &normalized)
         .map_err(|e| eyre!("cannot move songs into their folders: {e}"))?;
+    crate::song_files::remove_partial_uploads(data_path)
+        .map_err(|e| eyre!("cannot remove partial uploads: {e}"))?;
     Ok(())
 }
 

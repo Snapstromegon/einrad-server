@@ -122,9 +122,9 @@ impl Logo {
                 let text = std::str::from_utf8(bytes).map_err(|_| LogoError::Unsupported)?;
                 return Ok(Logo::from(&text.parse::<SvgLogo>()?));
             }
-            Format::Png => scale(bytes, ImageFormat::Png)?,
-            Format::Jpeg => scale(bytes, ImageFormat::Jpeg)?,
-            Format::Webp => scale(bytes, ImageFormat::WebP)?,
+            Format::Png => scale(bytes, ImageFormat::Png, MAX_EDGE, Limits::no_limits())?,
+            Format::Jpeg => scale(bytes, ImageFormat::Jpeg, MAX_EDGE, Limits::no_limits())?,
+            Format::Webp => scale(bytes, ImageFormat::WebP, MAX_EDGE, Limits::no_limits())?,
         };
         Ok(Logo { format, data })
     }
@@ -175,21 +175,29 @@ impl From<&SvgLogo> for Logo {
     }
 }
 
-/// A raster logo scaled down to [`MAX_EDGE`] and encoded again in its own
+/// A raster image scaled down to `max_edge` and encoded again in its own
 /// format, which drops its metadata (e.g. the camera or GPS position in
 /// EXIF). The EXIF orientation is applied first, so the logo stays upright.
-fn scale(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, LogoError> {
+pub(crate) fn scale(
+    bytes: &[u8],
+    format: ImageFormat,
+    max_edge: u32,
+    limits: Limits,
+) -> Result<Vec<u8>, LogoError> {
     let error = |e: ImageError| LogoError::InvalidImage(e.to_string());
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    // Only trusted admins set images (ADR 0010): any size is decoded and
-    // scaled down.
-    reader.limits(Limits::no_limits());
+    // Logos: only trusted admins set images (ADR 0010), so any size is
+    // decoded and scaled down. Other callers pass limits.
+    reader.limits(limits.clone());
     let mut decoder = reader.into_decoder().map_err(error)?;
+    // `into_decoder`, unlike `decode`, doesn't check the decoded size.
+    let mut limits = limits;
+    limits.reserve(decoder.total_bytes()).map_err(error)?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = DynamicImage::from_decoder(decoder).map_err(error)?;
     image.apply_orientation(orientation);
-    if image.width() > MAX_EDGE || image.height() > MAX_EDGE {
-        image = image.resize(MAX_EDGE, MAX_EDGE, FilterType::Lanczos3);
+    if image.width() > max_edge || image.height() > max_edge {
+        image = image.resize(max_edge, max_edge, FilterType::Lanczos3);
     }
 
     let mut data = Vec::new();

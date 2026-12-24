@@ -66,12 +66,12 @@ pub async fn reset_block_order(
     }
     // Starts from other blocks go back to theirs, which mustn't be over.
     timeplan
-        .check_way_home(&block.slots, None)
+        .check_way_home(block.slots.iter().filter(|s| s.run().1.is_none()), None)
         .map_err(HttpError::ErrorMessages)?;
 
     info!("Resetting the order of timeplan block {}", body.timeplan_id);
     sqlx::query!(
-        "DELETE FROM timeplan_slots WHERE timeplan_id = ?",
+        "DELETE FROM timeplan_slots WHERE timeplan_id = ? AND NOT rerun",
         body.timeplan_id
     )
     .execute(&mut *tx)

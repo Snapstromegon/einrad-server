@@ -86,6 +86,11 @@ pub async fn timeplan_forward(
         }
     }
 
+    // Whatever video played is over.
+    sqlx::query!("DELETE FROM video_playback")
+        .execute(&mut *tx)
+        .await?;
+
     tx.commit().await?;
     live.publish(Topic::Timeplan);
     // A remote player gets the song of the act now due; it doesn't start.

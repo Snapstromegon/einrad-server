@@ -218,7 +218,7 @@ async fn the_cli_player_downloads_the_cued_song_and_plays_it() {
         .send(json!({ "type": "select_player", "player_id": id }))
         .await;
     controller
-        .send(json!({ "type": "cue", "act_id": act_id, "original": true }))
+        .send(json!({ "type": "cue", "act_id": act_id }))
         .await;
     // The play waits for the download: the output only plays a ready song.
     controller.send(json!({ "type": "play" })).await;

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::{
     Extension,
-    extract::Path,
+    extract::{Path, Query},
     http::{
         StatusCode,
         header::{CACHE_CONTROL, CONTENT_TYPE, LOCATION},
@@ -46,12 +46,25 @@ pub async fn random(_: InfoBoardViewer, Extension(photos): Extension<Arc<Photos>
     redirect((!recent.is_empty()).then(|| recent[nanos % recent.len()].clone()))
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct ImageQuery {
+    /// A small copy, for grids.
+    #[serde(default)]
+    thumbnail: bool,
+}
+
 pub async fn image(
     _: InfoBoardViewer,
     Extension(photos): Extension<Arc<Photos>>,
     Path(id): Path<String>,
+    Query(query): Query<ImageQuery>,
 ) -> Response {
-    match photos.image(&id).await {
+    let image = if query.thumbnail {
+        photos.thumbnail(&id).await
+    } else {
+        photos.image(&id).await
+    };
+    match image {
         Ok(Some(image)) => (
             [
                 (CONTENT_TYPE, image.content_type),

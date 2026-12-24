@@ -190,8 +190,8 @@ pub fn check_counts(groups: &[SlotGroupInput]) -> Result<Vec<SlotGroupInput>, St
     Ok(groups.to_vec())
 }
 
-/// Replaces the slots of a final with new ones for `groups`, in order. A
-/// slot keeps its placed act if the new slots have one with the same heat
+/// Replaces the slots of a final with new ones for `groups`, in order,
+/// numbered per heat. A slot keeps its placed act if the new slots have one with the same heat
 /// and number. The caller checks that none of the old ones has started and
 /// that the heats exist.
 pub async fn replace_slots(
@@ -216,9 +216,13 @@ pub async fn replace_slots(
         .execute(&mut *conn)
         .await?;
     let mut position = 0_i64;
+    let mut numbers: HashMap<HeatId, i64> = HashMap::new();
     for group in groups {
-        for number in 1..=group.count {
+        for _ in 0..group.count {
             position += 1;
+            let number = numbers.entry(group.heat_id).or_default();
+            *number += 1;
+            let number = *number;
             let id = HeatId::new();
             let act_id = placed.get(&(group.heat_id, number));
             sqlx::query!(

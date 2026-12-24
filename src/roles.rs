@@ -165,10 +165,14 @@ permissions! {
     CheckIn,
     /// The medals and trophies to prepare.
     ViewMedals,
-    /// Playback, the live timeplan and award ceremonies.
+    /// Playback, the live timeplan and award ceremonies, and whether an act
+    /// plays its original or its normalized song.
     ControlMusic,
     /// The moderation screen.
     ViewModeration,
+    /// What plays now: the song and its position. Its volume is only for
+    /// those who [`ControlMusic`](Permission::ControlMusic).
+    ViewPlayback,
     /// Internal timeplan entries (Interner Zeitplaneintrag).
     ViewInternalEntries,
     /// The start list and the timeplan before an admin published them.
@@ -230,6 +234,7 @@ impl Role {
                 P::ManageResults,
                 P::ViewMedals,
                 P::ViewModeration,
+                P::ViewPlayback,
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
                 P::MailClubs,
@@ -256,6 +261,7 @@ impl Role {
                 P::CheckIn,
                 P::ControlMusic,
                 P::ViewModeration,
+                P::ViewPlayback,
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
                 P::ManageActPhotos,
@@ -263,13 +269,16 @@ impl Role {
             ],
             Role::Moderation => &[
                 P::ViewModeration,
+                P::ViewPlayback,
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
             ],
-            Role::MusicCheck => &[P::CheckSongs],
+            // Checks the music before the start list is published.
+            Role::MusicCheck => &[P::ViewPlayback, P::ViewUnpublishedStartlist, P::CheckSongs],
             // Photographs the acts; no write access besides their photos.
             Role::Photographer => &[
                 P::ViewModeration,
+                P::ViewPlayback,
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
                 P::ManageActPhotos,
@@ -346,6 +355,7 @@ mod tests {
                     P::ManageResults,
                     P::ViewMedals,
                     P::ViewModeration,
+                    P::ViewPlayback,
                     P::ViewInternalEntries,
                     P::ViewUnpublishedStartlist,
                     P::MailClubs,
@@ -379,6 +389,7 @@ mod tests {
                     P::CheckIn,
                     P::ControlMusic,
                     P::ViewModeration,
+                    P::ViewPlayback,
                     P::ViewInternalEntries,
                     P::ViewUnpublishedStartlist,
                     P::ManageActPhotos,
@@ -389,15 +400,20 @@ mod tests {
                 Role::Moderation,
                 vec![
                     P::ViewModeration,
+                    P::ViewPlayback,
                     P::ViewInternalEntries,
                     P::ViewUnpublishedStartlist,
                 ],
             ),
-            (Role::MusicCheck, vec![P::CheckSongs]),
+            (
+                Role::MusicCheck,
+                vec![P::ViewPlayback, P::ViewUnpublishedStartlist, P::CheckSongs],
+            ),
             (
                 Role::Photographer,
                 vec![
                     P::ViewModeration,
+                    P::ViewPlayback,
                     P::ViewInternalEntries,
                     P::ViewUnpublishedStartlist,
                     P::ManageActPhotos,
@@ -498,6 +514,7 @@ mod tests {
                 P::CheckIn,
                 P::ControlMusic,
                 P::ViewModeration,
+                P::ViewPlayback,
                 P::ViewInternalEntries,
                 P::ViewUnpublishedStartlist,
                 P::ManageActPhotos,

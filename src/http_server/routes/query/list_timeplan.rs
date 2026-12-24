@@ -30,7 +30,7 @@ pub struct TimeplanListEntry {
     /// Start blocks only: overrides the home category's (or final's)
     /// Einfahrzeit.
     einfahrzeit_seconds: Option<i64>,
-    /// Custom entries: photos next to the clock on the info board.
+    /// Custom entries: the break image next to the clock on the info board.
     show_photos: bool,
     /// Custom entries: an internal timeplan entry. Only the organizer team
     /// gets it as it is; everyone else gets a "Pause" of the same length.
@@ -83,7 +83,8 @@ pub async fn list_timeplan(
             show_photos,
             internal AND NOT ?1 as "internal!: bool",
             EXISTS (
-                SELECT 1 FROM timeplan_slots WHERE timeplan_slots.timeplan_id = timeplan.id
+                SELECT 1 FROM timeplan_slots
+                WHERE timeplan_slots.timeplan_id = timeplan.id AND NOT timeplan_slots.rerun
             ) as "manually_ordered!: bool",
             started_at,
             ended_at

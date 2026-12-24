@@ -1,3 +1,9 @@
+//! What the competition's dates currently allow ([`Capabilities`]).
+//!
+//! The extractor never rejects, so a handler has to check the flag it needs.
+//! `ManageRegistrations` passes every date. Without a competition, or when it
+//! can't be loaded, everything is closed; a bad login counts as anonymous.
+
 use axum::{extract::FromRequestParts, http::request::Parts};
 use time::OffsetDateTime;
 use tracing::error;

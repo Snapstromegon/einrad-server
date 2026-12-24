@@ -500,7 +500,7 @@ async fn a_missing_song_can_be_uploaded_again_or_marked_deleted() {
             Some("n.mp3"),
         )
         .await;
-        sqlx::query("UPDATE acts SET song_checked = TRUE WHERE id = ?")
+        sqlx::query("UPDATE acts SET song_checked = TRUE, use_original_song = TRUE WHERE id = ?")
             .bind(act)
             .execute(&app.db)
             .await
@@ -543,12 +543,14 @@ async fn a_missing_song_can_be_uploaded_again_or_marked_deleted() {
         assert_eq!(act[field], Value::Null, "{field}");
     }
     assert_eq!(act["song_checked"], false);
+    assert_eq!(act["use_original_song"], false);
     let act: Value = app
         .get(&format!("/api/query/get_act?act_id={upload}"), Some(&admin))
         .await
         .body;
     assert_eq!(act["song_file_name"], "Neu.mp3");
     assert_eq!(act["song_checked"], false);
+    assert_eq!(act["use_original_song"], false);
 
     let unknown = app
         .post(
