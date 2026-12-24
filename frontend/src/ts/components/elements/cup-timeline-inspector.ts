@@ -100,7 +100,8 @@ export default class CupTimelineInspector extends LitElement {
     `,
   ];
 
-  @property({ attribute: false }) clip!: Clip;
+  /** Without a clip the panel holds the form for a new entry. */
+  @property({ attribute: false }) clip?: Clip;
   @property({ attribute: false }) piece?: Part;
   @property({ attribute: false }) performers = new Map<string, Performer>();
 
@@ -157,8 +158,7 @@ export default class CupTimelineInspector extends LitElement {
       ${item.judged_until ? html`<p class="muted">Bewertung bis ${formatTime(item.judged_until)}</p>` : nothing}`;
   }
 
-  private renderClip() {
-    const { clip } = this;
+  private renderClip(clip: Clip) {
     const never = clip.block?.never_called ?? [];
     return html`${this.renderTimes(clip.start, clip.end, clip.planned, clip.status)}
       ${clip.internal ? html`<p><span class="chip info" title=${INTERNAL_ENTRY_TITLE}>intern</span></p>` : nothing}
@@ -199,15 +199,17 @@ export default class CupTimelineInspector extends LitElement {
 
   override render() {
     const { clip, piece: part } = this;
-    const subtitle = part
-      ? clip.title
-      : clip.kind === "block"
-        ? disciplineNames[clip.discipline]
-        : "Eigener Eintrag";
+    const subtitle = !clip
+      ? ""
+      : part
+        ? clip.title
+        : clip.kind === "block"
+          ? disciplineNames[clip.discipline]
+          : "Eigener Eintrag";
     return html`<header>
         <div style="flex:1;min-width:0">
           <h2>
-            ${part ? partName(part, this.performers.get(part.item.act_id ?? "")) : clip.title}
+            ${part ? partName(part, this.performers.get(part.item.act_id ?? "")) : (clip?.title ?? "Neuer Eintrag")}
           </h2>
           <p class="muted">${subtitle}</p>
         </div>
@@ -215,6 +217,9 @@ export default class CupTimelineInspector extends LitElement {
           close
         </button>
       </header>
-      <div class="content">${part ? this.renderPart(part) : this.renderClip()}</div>`;
+      <div class="content">
+        <slot></slot>
+        ${part ? this.renderPart(part) : clip ? this.renderClip(clip) : nothing}
+      </div>`;
   }
 }
