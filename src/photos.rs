@@ -120,35 +120,77 @@ impl PhotosSettings {
         Source::parse(self).map(|_| ())
     }
 
-    /// The user as it is sent; a share link's is its token.
-    fn sent_user(&self) -> Option<&str> {
-        match Source::parse(self) {
+    /// Without a typed password, that of `stored` where it goes to the same
+    /// place as before: a WebDAV folder of the same server and account, or the
+    /// same share link. A folder elsewhere is refused, so the stored password
+    /// neither reaches another server nor gets lost.
+    pub fn keep_password(mut self, stored: Option<&Self>) -> Result<Password, PasswordMoved> {
+        let kept = |settings| Ok(Password::Settled(settings));
+        let Some(stored) = stored.filter(|_| self.password.is_none()) else {
+            return kept(self);
+        };
+        let Ok(Source::WebDav {
+            folder: old,
+            auth: Some(Auth::Basic(_, password)),
+            preview: old_preview,
+        }) = Source::parse(stored)
+        else {
+            return kept(self);
+        };
+        if password.is_empty() {
+            return kept(self);
+        }
+        let old_is_share = matches!(old_preview, Preview::Share { .. });
+        let same = match Source::parse(&self) {
             Ok(Source::WebDav {
                 preview: Preview::Share { .. },
                 ..
-            }) => None,
-            _ => self.user.as_deref(),
+            }) => {
+                if source_key(&stored.source) != source_key(&self.source) {
+                    return Ok(Password::NoneForShare(self));
+                }
+                true
+            }
+            Ok(Source::WebDav { folder, .. }) => {
+                !old_is_share && folder.origin() == old.origin() && self.user == stored.user
+            }
+            // A local folder needs none; an invalid source is refused anyway.
+            _ => return kept(self),
+        };
+        if !same {
+            return Err(PasswordMoved);
         }
-    }
-
-    /// Without a password, that of `stored`, but only for the same address
-    /// and user: it never goes anywhere else.
-    pub fn keep_password(mut self, stored: Option<&Self>) -> Self {
-        if self.password.is_none()
-            && let Some(stored) = stored
-            && source_key(&stored.source) == source_key(&self.source)
-            && stored.sent_user() == self.sent_user()
-        {
-            self.password.clone_from(&stored.password);
-        }
-        self
+        self.password.clone_from(&stored.password);
+        kept(self)
     }
 }
+
+/// What [`PhotosSettings::keep_password`] gives.
+pub enum Password {
+    Settled(PhotosSettings),
+    /// Another share link than the stored password's, which it may not need.
+    NoneForShare(PhotosSettings),
+}
+
+/// The stored password is for another server or user.
+#[derive(Debug)]
+pub struct PasswordMoved;
+
+/// Whether the URL holds a user or password, which it mustn't.
+pub fn has_userinfo(source: &str) -> bool {
+    Url::parse(source).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && (!url.username().is_empty() || url.password().is_some())
+    })
+}
+
+pub const USERINFO: &str =
+    "Benutzer und Passwort gehören in die Felder „Benutzer“ und „Passwort“, nicht in die Adresse.";
 
 /// What identifies a source: a URL however it's written (encoding, a slash at
 /// the end), so hidden and linked photos survive e.g. switching a typed address
 /// to a login for the same folder.
-fn source_key(source: &str) -> String {
+pub(crate) fn source_key(source: &str) -> String {
     match Url::parse(source) {
         Ok(url) if matches!(url.scheme(), "http" | "https") => percent_decode_str(url.as_str())
             .decode_utf8_lossy()
@@ -283,8 +325,8 @@ impl Source {
         }
         let url = Url::parse(source).map_err(|_| "Invalid photo source URL".to_owned())?;
         // They'd be shown and logged with the address.
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err("User and password don't belong in the photo source URL".to_owned());
+        if has_userinfo(source) {
+            return Err(USERINFO.to_owned());
         }
         let path = url.path().to_owned();
         let auth = settings

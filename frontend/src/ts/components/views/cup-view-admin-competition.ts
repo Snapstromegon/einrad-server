@@ -95,7 +95,7 @@ export default class CupViewAdminCompetition extends LitElement {
                   eine Testinstanz. Logo, Pausenbild und Sponsoren sind als SVG
                   oder URL dabei, hochgeladene Bilder nicht, dazu eigene Farben. Sie enthält das Foto-Passwort: nur
                   über vertrauenswürdige Wege weitergeben. Eine Fotoquelle aus einem
-                  Nextcloud-Zugang fehlt darin.
+                  Nextcloud-Profil fehlt darin.
                 </p>
                 <div class="toolbar">
                   <a class="btn" href="/api/query/export_competition" download

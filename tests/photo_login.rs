@@ -384,6 +384,20 @@ async fn switching_a_typed_address_to_a_login_keeps_hidden_and_linked_photos() {
         )
         .await;
     assert_eq!(response.status, StatusCode::OK);
+    let (owner, club) = s.app.create_club_owner("Owner", "RSV").await;
+    let act = s.app.add_single_act(&owner, club, "Max").await;
+    let link = async || {
+        let response = s
+            .app
+            .post(
+                "/api/command/link_kuerfoto_from_source",
+                json!({ "act_id": act, "photo_id": newest().await }),
+                Some(&s.system_admin),
+            )
+            .await;
+        response.status
+    };
+    assert_eq!(link().await, StatusCode::OK);
     let (location, source) = s
         .app
         .photos
@@ -397,6 +411,7 @@ async fn switching_a_typed_address_to_a_login_keeps_hidden_and_linked_photos() {
     );
     s.app.sync_photos().await.unwrap();
     assert_eq!(photo_count(&s).await, 1);
+    assert_eq!(link().await, StatusCode::CONFLICT);
     // A photo linked under the typed address is still readable.
     assert_eq!(
         s.app
@@ -436,20 +451,135 @@ async fn a_stored_password_stays_with_its_address() {
     save(&s, &s.organizer, address(&s.url, Value::Null), Value::Null).await;
     s.app.sync_photos().await.unwrap();
     assert_eq!(photo_count(&s).await, 2);
+}
 
+const MOVED: &str = "Bei anderem Server oder Benutzer braucht es das Passwort erneut.";
+
+fn folder(url: &str, folder: &str, user: Value, password: Value) -> Value {
+    json!({ "source": format!("{url}/remote.php/dav/files/anna/{folder}"),
+        "user": user, "password": password })
+}
+
+async fn stored(s: &Setup) -> (Value, Option<String>) {
+    let source = settings(s, &s.organizer).await["photos"]["source"].clone();
+    let password = sqlx::query_scalar("SELECT photos_password FROM competition")
+        .fetch_one(&s.app.db)
+        .await
+        .unwrap();
+    (source, password)
+}
+
+#[tokio::test]
+async fn another_folder_of_the_same_account_keeps_the_password() {
+    let s = setup().await;
+    let typed = folder(&s.url, "Musik", json!("anna"), json!("geheim"));
+    save(&s, &s.organizer, typed, Value::Null).await;
+    let moved = folder(&s.url, "Fotos%20S%C3%BCd", json!("anna"), Value::Null);
+    assert_eq!(
+        test(&s, &s.organizer, moved.clone(), Value::Null)
+            .await
+            .body,
+        found(2)
+    );
+    let response = save(&s, &s.organizer, moved, Value::Null).await;
+    assert_eq!(
+        response.body["warnings"],
+        json!([]),
+        "{:?}",
+        response.status
+    );
+    assert_eq!(stored(&s).await.1.as_deref(), Some("geheim"));
+    s.app.sync_photos().await.unwrap();
+    assert_eq!(photo_count(&s).await, 2);
+}
+
+#[tokio::test]
+async fn another_server_or_user_needs_the_password_again() {
+    let s = setup().await;
+    let typed = folder(&s.url, "Fotos%20S%C3%BCd", json!("anna"), json!("geheim"));
+    save(&s, &s.organizer, typed, Value::Null).await;
+    let before = stored(&s).await;
     let (other, seen) = serve().await;
-    let tested = test(&s, &s.organizer, address(&other, Value::Null), Value::Null).await;
-    assert_eq!(
-        tested.body,
-        failed("Der Server verlangt Zugangsdaten, die nicht passen.")
-    );
-    save(&s, &s.organizer, address(&other, Value::Null), Value::Null).await;
+    for moved in [
+        folder(&other, "Fotos%20S%C3%BCd", json!("anna"), Value::Null),
+        folder(&s.url, "Fotos%20S%C3%BCd", json!("bob"), Value::Null),
+    ] {
+        for response in [
+            save(&s, &s.organizer, moved.clone(), Value::Null).await,
+            test(&s, &s.organizer, moved.clone(), Value::Null).await,
+        ] {
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{moved}");
+            assert_eq!(response.body["message"], MOVED);
+        }
+    }
+    assert_eq!(stored(&s).await, before);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn another_share_link_saves_with_a_warning() {
+    let s = setup().await;
+    let share = |token: &str, password: Value| json!({ "source": format!("{}/s/{token}", s.url), "user": null, "password": password });
+    save(&s, &s.organizer, share("Pw1", json!("geheim")), Value::Null).await;
+    let response = save(&s, &s.organizer, share("Other", Value::Null), Value::Null).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(response.body["warnings"].as_array().unwrap().len(), 1);
+    assert_eq!(stored(&s).await.1, None);
+}
+
+#[tokio::test]
+async fn without_a_password_to_lose_nothing_is_refused() {
+    let s = setup().await;
+    let (other, _) = serve().await;
+    for source in [
+        folder(&s.url, "Musik", json!("anna"), Value::Null),
+        folder(&other, "Musik", json!("bob"), Value::Null),
+        folder(&s.url, "Musik", json!("anna"), json!("geheim")),
+        json!({ "source": "/srv/photos", "user": null, "password": null }),
+        folder(&s.url, "Musik", json!("anna"), json!("geheim")),
+        Value::Null,
+    ] {
+        let response = save(&s, &s.organizer, source.clone(), Value::Null).await;
+        assert_eq!(response.status, StatusCode::OK, "{source}");
+        assert_eq!(response.body["warnings"], json!([]), "{source}");
+    }
+}
+
+#[tokio::test]
+async fn a_password_in_the_address_is_neither_shown_nor_taken() {
+    let s = setup().await;
+    let message = "Benutzer und Passwort gehören in die Felder „Benutzer“ und „Passwort“, \
+        nicht in die Adresse.";
+    let source = "http://anna:geheim@127.0.0.1:1/dav";
+    common::set_photos(
+        &s.app.db,
+        Some(&PhotosSettings {
+            source: source.into(),
+            user: None,
+            password: None,
+        }),
+    )
+    .await;
+    let shown = settings(&s, &s.organizer).await["photos"].clone();
+    assert_eq!(shown["source"], "http://anna@127.0.0.1:1/dav");
+    for typed in [
+        shown,
+        json!({ "source": source, "user": null, "password": null }),
+    ] {
+        for response in [
+            save(&s, &s.organizer, typed.clone(), Value::Null).await,
+            test(&s, &s.organizer, typed.clone(), Value::Null).await,
+        ] {
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{typed}");
+            assert_eq!(response.body["message"], message);
+        }
+    }
     let _ = s.app.sync_photos().await;
-    assert_eq!(
-        settings(&s, &s.organizer).await["photos_password_set"],
-        false
-    );
-    assert!(seen.lock().unwrap().iter().all(|(_, sent)| sent != ANNA));
+    let overview = s
+        .app
+        .get("/api/query/get_photos", Some(&s.system_admin))
+        .await;
+    assert_eq!(overview.body["error"], message);
 }
 
 #[tokio::test]
@@ -578,10 +708,6 @@ async fn a_test_says_what_is_wrong() {
         (
             "/no/such/folder".to_owned(),
             "Den Ordner gibt es nicht oder er ist nicht lesbar.",
-        ),
-        (
-            "http://anna:geheim@127.0.0.1:1/dav".to_owned(),
-            "Die Adresse ist ungültig.",
         ),
     ] {
         let tested = test(&s, &s.organizer, typed(source.clone()), Value::Null).await;

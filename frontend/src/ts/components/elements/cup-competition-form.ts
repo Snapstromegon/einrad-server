@@ -818,7 +818,7 @@ export default class CupCompetitionForm extends LitElement {
     };
     const photos = this.photoSource.value();
     if (!photos) {
-      this.error = "Bitte einen Nextcloud-Zugang wählen.";
+      this.error = "Bitte ein Nextcloud-Profil wählen.";
       return;
     }
     this.error = "";

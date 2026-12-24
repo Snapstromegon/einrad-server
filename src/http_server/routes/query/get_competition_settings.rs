@@ -53,6 +53,15 @@ pub async fn get_competition_settings(
         .ok_or(HttpError::NotFound)?;
     let mut photos = competition.photos.take();
     let password = photos.as_mut().and_then(|photos| photos.password.take());
+    // An older source may hold one in its URL; the user stays, so saving it
+    // again says where both belong.
+    if let Some(photos) = &mut photos
+        && let Ok(mut url) = url::Url::parse(&photos.source)
+        && url.password().is_some()
+        && url.set_password(None).is_ok()
+    {
+        photos.source = url.into();
+    }
     Ok(Json(CompetitionSettings {
         photos_password_set: password.is_some(),
         photos,

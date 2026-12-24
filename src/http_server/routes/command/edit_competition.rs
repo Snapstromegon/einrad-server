@@ -12,7 +12,7 @@ use crate::{
     http_server::{
         ClientError, HttpError,
         extractor::auth::Granted,
-        routes::command::test_photo_source::{filled, photo_form, usable_login},
+        routes::command::test_photo_source::{PhotoForm, filled, photo_form, usable_login},
     },
     photos::{Photos, PhotosLogin, PhotosSettings, current_settings},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
@@ -24,8 +24,8 @@ pub struct EditCompetitionBody {
     /// The new settings; the id is ignored, it never changes.
     competition: Competition,
     /// Where the info board's photos come from: a typed source (without a
-    /// password the stored one stays, for the same address and user) or a
-    /// saved login. Neither turns them off.
+    /// password the stored one stays for the same server and user, or share
+    /// link) or a saved login. Neither turns them off.
     photos: Option<PhotosSettings>,
     photos_login: Option<PhotosLogin>,
 }
@@ -66,14 +66,18 @@ pub async fn edit_competition(
     let current = Competition::current(&mut *transaction)
         .await?
         .ok_or(HttpError::NotFound)?;
-    let (typed, login) = photo_form(body.photos, body.photos_login, current.photos.as_ref())?;
+    let PhotoForm {
+        photos: typed,
+        login,
+        warning,
+    } = photo_form(body.photos, body.photos_login, current.photos.as_ref())?;
     if let Some(login) = &login
         && current.photos_login.as_ref() != Some(login)
     {
         usable_login(&mut transaction, &auth, login).await?;
     }
     let edited = body.competition;
-    let mut warnings = vec![];
+    let mut warnings: Vec<String> = warning.into_iter().map(Into::into).collect();
     let competition = Competition {
         id: current.id,
         name: edited.name.trim().to_string(),

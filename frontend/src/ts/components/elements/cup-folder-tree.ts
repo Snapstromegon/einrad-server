@@ -102,7 +102,7 @@ export default class CupFolderTree extends LitElement {
                       .checked=${live(this.chosen[0] === "")}
                       @change=${this.pick}
                     />
-                    Alle Ordner des Zugangs`
+                    Alle Ordner des Profils`
                 : html`<input
                       type="checkbox"
                       .checked=${live(!this.chosen.length)}

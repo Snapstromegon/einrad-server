@@ -4,7 +4,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
-import { photoSourceKind } from "../../competition";
+import { keepsPhotoPassword, photoSourceKind } from "../../competition";
 import { type User, userContext } from "../../contexts/user";
 import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
@@ -172,7 +172,7 @@ export default class CupPhotoSource extends LitElement {
       this.folderError = "";
       void this.loadTree();
     } catch (error) {
-      this.folderError = failureText("Zugänge nicht geladen", error);
+      this.folderError = failureText("Profile nicht geladen", error);
     }
   };
 
@@ -239,7 +239,7 @@ export default class CupPhotoSource extends LitElement {
             <option value="address">
               Adresse, Freigabe-Link oder lokaler Ordner
             </option>
-            <option value="login">Nextcloud-Zugang</option>
+            <option value="login">Nextcloud-Profil</option>
           </select></label
         >
       </div>
@@ -252,8 +252,8 @@ export default class CupPhotoSource extends LitElement {
     const stored = this.settings.photos;
     const keeps =
       this.settings.photos_password_set &&
-      stored?.source === this.source.trim() &&
-      (kind !== "webdav" || (stored.user ?? "") === this.username.trim());
+      !!stored &&
+      keepsPhotoPassword(stored, this.source, this.username);
     return html`<div class="fields">
       <label
         >Adresse
@@ -299,9 +299,12 @@ export default class CupPhotoSource extends LitElement {
                   ${this.showPassword ? "visibility_off" : "visibility"}
                 </button>
               </span>
-              <small>${kind === "share" ? "Falls die Freigabe eines hat." : "App-Passwort."}
-                Leer: das gespeicherte, solange Adresse und Benutzer gleich
-                bleiben.</small
+              <small
+                >${
+                  kind === "share"
+                    ? "Falls die Freigabe eines hat. Leer: das gespeicherte, solange der Link gleich bleibt."
+                    : "App-Passwort. Leer: das gespeicherte, solange Server und Benutzer gleich bleiben."
+                }</small
               ></label
             >`
       }
@@ -322,12 +325,12 @@ export default class CupPhotoSource extends LitElement {
     );
     return html`<div class="fields">
         <label
-          >Zugang
+          >Profil
           <select class="inline" @change=${this.chooseProfile}>
             <option value="" ?selected=${!profile}>Bitte wählen</option>
             ${options}
           </select>
-          <small>Zugänge werden unten bei der Videoqualifikation angelegt.</small></label
+          <small>Profile werden unten bei der Videoqualifikation angelegt.</small></label
         >
       </div>
       ${
@@ -335,7 +338,7 @@ export default class CupPhotoSource extends LitElement {
           ? nothing
           : locked
             ? html`<p class="muted">
-                Ordner: ${this.folder || "alle"}. Diesen Zugang stellt der
+                Ordner: ${this.folder || "alle"}. Dieses Profil stellt der
                 Systemadmin ein.
               </p>`
             : html`<p>Ordner: <b>${this.folder || "alle"}</b></p>

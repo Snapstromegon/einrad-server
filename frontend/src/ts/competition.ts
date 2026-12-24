@@ -141,3 +141,22 @@ export const photoSourceKind = (
     ? "share"
     : "webdav";
 };
+
+/**
+ * Whether an empty password field keeps the stored one, as the server decides
+ * it: for a folder of the same server and user, or the same share link.
+ */
+export const keepsPhotoPassword = (
+  stored: { source: string; user?: string | null },
+  source: string,
+  user: string,
+) => {
+  const kind = photoSourceKind(source);
+  if (kind === "local" || kind !== photoSourceKind(stored.source)) return false;
+  if (kind === "share") return source.trim() === stored.source;
+  const origin = (url: string) => URL.parse(url)?.origin;
+  return (
+    origin(source) === origin(stored.source) &&
+    (stored.user ?? "") === user.trim()
+  );
+};
