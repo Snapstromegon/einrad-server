@@ -23,6 +23,7 @@ import {
   showsNeeded,
   MAX_SESSION_NUMBER,
   splitBody,
+  stillEdited,
   TASKS,
   toggleKeep,
   taskLabels,
@@ -180,10 +181,7 @@ export default class CupJudgesUnits extends LitElement {
   @query("cup-dialog") private dialog?: CupDialog;
 
   override willUpdate() {
-    // The edited unit can vanish in a reload; the edit buttons must come back.
-    if (this.editing && !this.units.some((u) => u.id === this.editing)) {
-      this.editing = null;
-    }
+    this.editing = stillEdited(this.editing, this.units);
   }
 
   override render() {

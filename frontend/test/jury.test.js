@@ -21,6 +21,7 @@ import {
   unitName,
   isJudgeRegistrationOpen,
   judgeRegistrationEnd,
+  stillEdited,
 } from "../src/ts/jury.ts";
 
 const competition = (jury) => ({
@@ -529,4 +530,11 @@ describe("jury", () => {
     );
     assert.equal(registrationNote({ flagged: false }), null);
   });
+});
+
+test("an edit ends when its unit is gone", () => {
+  const units = [{ id: "a" }, { id: "b" }];
+  assert.equal(stillEdited("b", units), "b");
+  assert.equal(stillEdited("c", units), null);
+  assert.equal(stillEdited(null, units), null);
 });
