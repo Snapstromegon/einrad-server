@@ -42,6 +42,12 @@ export default class CupKuerfotoSlideshow extends LitElement {
   @state() private image?: HTMLImageElement;
   private slideshow = new Slideshow(load, (image) => (this.image = image));
 
+  /** Moved within the page, it is disconnected and connected again. */
+  override connectedCallback() {
+    super.connectedCallback();
+    this.slideshow.resume();
+  }
+
   override disconnectedCallback() {
     super.disconnectedCallback?.();
     this.slideshow.stop();

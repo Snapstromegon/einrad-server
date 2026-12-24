@@ -66,8 +66,8 @@ export const visibleBlocks = (
 
 /**
  * The visible blocks plus the random photos, which stay mounted without any
- * so they are asked again. Always in the state's order: moving a block's node
- * would stop the ceremony's slideshow.
+ * so they are asked again. Always in the state's order, so no block moves when
+ * a photo comes or goes.
  */
 export const mountedBlocks = (
   blocks: readonly Block[],

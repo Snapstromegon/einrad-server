@@ -72,22 +72,28 @@ export class Slideshow<T> {
   set(urls: string[]) {
     if (urls.join("\n") === this.urls.join("\n")) return;
     this.urls = urls;
-    this.stop();
-    if (this.current && urls.includes(this.current)) {
-      this.schedule();
-      return;
-    }
     if (!urls.length) {
+      this.stop();
       this.current = undefined;
       this.show(undefined);
       return;
     }
-    void this.advance();
+    this.resume();
   }
 
   stop() {
     this.step++;
     clearTimeout(this.timer);
+  }
+
+  /** Goes on with the photo shown, or loads one if there is none yet. */
+  resume() {
+    this.stop();
+    if (this.current && this.urls.includes(this.current)) {
+      this.schedule();
+    } else if (this.urls.length) {
+      void this.advance();
+    }
   }
 
   private schedule() {

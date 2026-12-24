@@ -114,4 +114,28 @@ describe("Slideshow", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(shown).toEqual([undefined]);
   });
+
+  test("goes on after a stop with the photo shown", async () => {
+    await set("a", "b");
+    slideshow.stop();
+    await next();
+    expect(shown).toEqual(["a"]);
+    slideshow.resume();
+    await next();
+    expect(shown).toEqual(["a", "b"]);
+  });
+
+  test("loads the first photo again if stopped before it was there", async () => {
+    slideshow.set(["a"]);
+    slideshow.stop();
+    slideshow.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown).toEqual(["a"]);
+  });
+
+  test("has nothing to go on with before it has photos", async () => {
+    slideshow.resume();
+    await next();
+    expect(shown).toEqual([]);
+  });
 });
