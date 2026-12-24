@@ -14,19 +14,8 @@
   hosts: preview
   become: true
   tasks:
-    # The docker modules talk to the daemon with requests, which python3-docker
-    # brings along.
     - name: Install Docker
-      ansible.builtin.apt:
-        name: [docker.io, python3-docker]
-        update_cache: true
-        cache_valid_time: 3600
-
-    - name: Start Docker
-      ansible.builtin.systemd_service:
-        name: docker
-        enabled: true
-        state: started
+      ansible.builtin.import_tasks: tasks/docker.yml
 
     - name: Run the container
       ansible.builtin.import_tasks: tasks/mailpit.yml

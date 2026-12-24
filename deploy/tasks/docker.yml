@@ -1,0 +1,16 @@
+# Docker for the containers next to the server (mailpit.yml, tasks/nats.yml).
+# The docker modules talk to the daemon with requests, which python3-docker
+# brings along.
+- name: Install Docker
+  become: true
+  ansible.builtin.apt:
+    name: [docker.io, python3-docker]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Start Docker
+  become: true
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started

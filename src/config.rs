@@ -85,6 +85,17 @@ pub struct CliArgs {
     /// card (remote playback). Needs a build with the `local-audio` feature.
     #[clap(long, env = "LOCAL_PLAYER")]
     pub local_player: Option<String>,
+    /// The NATS server that carries live events between servers (ADR 0038),
+    /// e.g. `nats://127.0.0.1:4222`; without one they stay in the process.
+    #[clap(long, env = "NATS_URL")]
+    pub nats_url: Option<String>,
+    #[clap(long, env = "NATS_USER")]
+    pub nats_user: Option<String>,
+    #[clap(long, env = "NATS_PASSWORD")]
+    pub nats_password: Option<String>,
+    /// Sets this deployment's events apart on a shared NATS server.
+    #[clap(long, env = "NATS_SUBJECT_PREFIX")]
+    pub nats_subject_prefix: Option<String>,
 }
 
 impl std::fmt::Debug for CliArgs {
@@ -107,6 +118,10 @@ impl std::fmt::Debug for CliArgs {
             .field("reload_db_token", &Redacted(&self.reload_db_token))
             .field("metrics_token", &Redacted(&self.metrics_token))
             .field("local_player", &self.local_player)
+            .field("nats_url", &Redacted(&self.nats_url))
+            .field("nats_user", &self.nats_user)
+            .field("nats_password", &Redacted(&self.nats_password))
+            .field("nats_subject_prefix", &self.nats_subject_prefix)
             .finish()
     }
 }
@@ -119,6 +134,7 @@ pub struct ConfigFile {
     pub smtp: SmtpConfig,
     pub auth: AuthConfig,
     pub admin: Option<AdminConfig>,
+    pub nats: NatsConfig,
 }
 
 /// The sections of the competition file, which older system configs
@@ -146,7 +162,7 @@ impl ConfigFile {
                 "{} belong in the competition file now, not in the system config. \
                  Move them into a file of their own (e.g. competition.toml, see \
                  competition.example.toml) and pass it with --competition or COMPETITION; \
-                 [server], [database], [smtp], [auth] and [admin] stay \
+                 [server], [database], [smtp], [auth], [nats] and [admin] stay \
                  in the system config.",
                 moved.join(", ")
             ));
@@ -504,6 +520,28 @@ impl std::fmt::Debug for SmtpConfig {
             .field("server", &self.server)
             .field("user", &self.user)
             .field("password", &Redacted(&self.password))
+            .finish()
+    }
+}
+
+/// `[nats]`: the broker of the live events; see [`crate::live::nats`].
+#[derive(Default, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NatsConfig {
+    pub url: Option<String>,
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub subject_prefix: Option<String>,
+}
+
+// The URL is hidden too: someone may put credentials into it.
+impl std::fmt::Debug for NatsConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NatsConfig")
+            .field("url", &Redacted(&self.url))
+            .field("user", &self.user)
+            .field("password", &Redacted(&self.password))
+            .field("subject_prefix", &self.subject_prefix)
             .finish()
     }
 }
@@ -1234,6 +1272,8 @@ pub struct Settings {
     pub reload_db_token: Option<String>,
     pub metrics_token: Option<String>,
     pub local_player: Option<String>,
+    /// Not checked here: a broker must never keep the server from starting.
+    pub nats: NatsConfig,
     /// The competition file, if one is given or `./competition.toml` exists.
     pub competition_file: Option<PathBuf>,
     /// Whether the competition file replaces the database's competition.
@@ -1258,6 +1298,7 @@ impl std::fmt::Debug for Settings {
             .field("reload_db_token", &Redacted(&self.reload_db_token))
             .field("metrics_token", &Redacted(&self.metrics_token))
             .field("local_player", &self.local_player)
+            .field("nats", &self.nats)
             .field("competition_file", &self.competition_file)
             .field("replace_competition", &self.replace_competition)
             .field("warnings", &self.warnings)
@@ -1447,6 +1488,13 @@ impl Settings {
                 .local_player
                 .or(file.server.local_player)
                 .filter(|name| !name.trim().is_empty()),
+            nats: NatsConfig {
+                url: non_blank(cli.nats_url).or(non_blank(file.nats.url)),
+                user: non_blank(cli.nats_user).or(non_blank(file.nats.user)),
+                password: non_blank(cli.nats_password).or(non_blank(file.nats.password)),
+                subject_prefix: non_blank(cli.nats_subject_prefix)
+                    .or(non_blank(file.nats.subject_prefix)),
+            },
             competition_file,
             replace_competition: cli.replace_competition,
             warnings,
@@ -1485,6 +1533,20 @@ mod tests {
         let settings = resolve(cli, &file).unwrap();
         assert_eq!(settings.http_address, "0.0.0.0:2");
         assert_eq!(settings.database_url, "sqlite://file.sqlite");
+    }
+
+    #[test]
+    fn nats_credentials_stay_out_of_debug_output() {
+        let file =
+            format!("{SMTP}\n[nats]\nurl = \"nats://geheim@localhost\"\npassword = \"geheim\"");
+        let file = ConfigFile::parse(&file).unwrap();
+        let cli = CliArgs {
+            nats_password: Some("geheim".into()),
+            ..Default::default()
+        };
+        assert!(!format!("{cli:?}{:?}", file.nats).contains("geheim"));
+        let settings = Settings::resolve(cli, file).unwrap();
+        assert!(!format!("{settings:?}").contains("geheim"));
     }
 
     #[test]

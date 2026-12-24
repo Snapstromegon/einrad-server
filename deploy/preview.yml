@@ -5,6 +5,10 @@
 #
 #   make deploy-preview   # or: ansible-playbook -i deploy/inventory.yml deploy/preview.yml
 #
+# With nats_enabled: true (group_vars/preview.yml, as deploy-staging.yml passes
+# no flag) it also runs NATS (tasks/nats.yml) and connects the server to it
+# (ADR 0038).
+#
 # It keeps the database, config.toml and secrets.env on the VM. It uploads
 # no config: an instance without config.toml goes through first-run setup (the
 # deploy prints the setup token file's path). An upload is explicit, e.g.
@@ -32,6 +36,10 @@
     # come from secrets.env (the built-in defaults are gone), once on the VM.
     - name: Set up secrets.env
       ansible.builtin.import_tasks: tasks/secrets.yml
+
+    - name: Run NATS
+      ansible.builtin.include_tasks: tasks/nats.yml
+      when: nats_enabled | bool
 
     - name: Find the binary
       ansible.builtin.import_tasks: tasks/binary.yml

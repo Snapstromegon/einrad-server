@@ -15,7 +15,7 @@ use crate::{
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
     kuerfotos,
-    live::LiveBus,
+    live::{self, LiveBus},
     normalize,
     photos::Photos,
     player::PlayerHub,
@@ -82,6 +82,7 @@ pub async fn build(
 
     let photos = Photos::new().map_err(|e| eyre!(e))?;
     let live = LiveBus::default();
+    live::nats::start(&live, &settings.nats);
     let player_hub = PlayerHub::new(db.clone(), live.clone());
     player_hub.load_queue().await?;
     if let Some(name) = settings.local_player {

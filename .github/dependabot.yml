@@ -18,3 +18,8 @@ updates:
     directory: "/deploy/mailpit"
     schedule:
       interval: "weekly"
+  # NATS's image; deploy/tasks/nats.yml reads it from the Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/deploy/nats"
+    schedule:
+      interval: "weekly"

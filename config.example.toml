@@ -1,6 +1,6 @@
 # Example system configuration. Copy to config.toml (ignored by git) and adjust.
 #
-# Every setting in [server], [database], [smtp], [auth] and [admin] can also be
+# Every setting in [server], [database], [smtp], [auth], [nats] and [admin] can also be
 # set by a CLI flag or environment variable (including .env), which take
 # precedence over this file. Secrets are better kept in environment variables.
 #
@@ -40,6 +40,17 @@
 # first-run setup generates a random one if there is none. Use a long random
 # string, e.g. `openssl rand -hex 32`.
 # jwt_secret = "…"                                   # JWT_SECRET
+
+# Optional. Only needed with several servers on one database: a NATS server
+# (core NATS) carries the live events between them. Without a URL they stay in
+# the process. No credentials in the URL; `tls://` for TLS.
+[nats]
+# url = "nats://127.0.0.1:4222"                      # NATS_URL
+# user = "cup"                                       # NATS_USER
+# password = "…"                                     # NATS_PASSWORD
+# Deployments that share a NATS server need different prefixes: letters,
+# digits, `-` and `_`. Default "cup".
+# subject_prefix = "cup"                             # NATS_SUBJECT_PREFIX
 
 # Creates a Systemadmin (role system_admin); only inserted if none exists yet.   # ADMIN (as JSON)
 # [admin]

@@ -52,7 +52,7 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 | client | `{"topics": ["timeplan", "user.<id>"]}` | Every topic wanted from now on; replaces the set. At most 4 KiB, or the socket is closed. |
 | server | `{"type": "subscribed", "topics": [...]}` | Subscribed, whether or not the viewer may see them. Fetch now: later changes are sent. |
 | server | `{"type": "changed", "topic": "timeplan"}` | Refetch. |
-| server | `{"type": "resync"}` | Events may be missing (the socket fell behind, or the database was replaced): refetch everything. |
+| server | `{"type": "resync"}` | Events may be missing (the socket fell behind, the database was replaced, or the server (re)connected to NATS): refetch everything. |
 | server | `{"type": "heartbeat"}` | Sent with every ping: browsers can't see those. |
 | server | `{"type": "error", "message": "..."}` | Unknown topic or message; the set is unchanged. |
 
@@ -63,3 +63,7 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 | `user.<id>` | the user's roles | that user |
 
 Who gets a topic is looked up for every event (`src/live/ws.rs`). A viewer without access gets nothing, so after unpublishing, anonymous clients are not told. Events are at-most-once, and predicted times move with the clock without one: clients keep a slow refresh. The server pings every 10 s and closes a socket that is silent for 30 s or doesn't take a message. A lookup that fails sends `resync` instead.
+
+### Between servers
+
+With `[nats] url` (`NATS_URL`) set, `src/live/nats.rs` carries the live bus over core NATS: one subject `<prefix>.<topic>` or `<prefix>.resync` per event, no payload. Sockets and their access checks stay the same; the broker knows no users. See ADR 0038.
