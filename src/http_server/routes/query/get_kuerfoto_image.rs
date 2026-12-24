@@ -11,6 +11,7 @@ use tracing::instrument;
 use utoipa::IntoParams;
 
 use crate::{
+    awards,
     http_server::{
         ClientError, HttpError, HttpServerOptions,
         extractor::{
@@ -21,7 +22,6 @@ use crate::{
     },
     ids::{ActId, KuerfotoId},
     kuerfotos,
-    player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
 };
@@ -53,11 +53,10 @@ pub struct GetKuerfotoImageQuery {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, options, hub, auth, viewer, headers))]
+#[instrument(skip(db, options, auth, viewer, headers))]
 pub async fn get_kuerfoto_image(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
-    Extension(hub): Extension<Arc<PlayerHub>>,
     // Both: a browser that is also a paired display keeps its user's rights.
     auth: Result<Auth, auth::Error>,
     viewer: Result<InfoBoardViewer, auth::Error>,
@@ -77,7 +76,7 @@ pub async fn get_kuerfoto_image(
             .fetch_optional(&db)
             .await?;
     if !permitted {
-        let shown = hub.shown_kuerfotos().await?;
+        let shown = awards::photo_act(&mut *db.acquire().await?).await?;
         if shown.is_none() || shown != row.as_ref().map(|row| row.0) {
             return Err(HttpError::ForbiddenMessage(
                 "Dafür fehlt die Berechtigung.".to_owned(),

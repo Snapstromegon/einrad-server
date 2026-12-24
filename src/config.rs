@@ -663,6 +663,18 @@ pub struct CompetitionConfig {
         skip_serializing_if = "is_true"
     )]
     pub finals_get_certificates: bool,
+    /// Whether the info board's ceremony screen shows the Kürfotos.
+    #[serde(
+        default = "crate::utils::default_true",
+        skip_serializing_if = "is_true"
+    )]
+    pub award_show_photos: bool,
+    /// Whether it shows place, names, club and act name.
+    #[serde(
+        default = "crate::utils::default_true",
+        skip_serializing_if = "is_true"
+    )]
+    pub award_show_details: bool,
 }
 
 /// A sponsor of the competition file (#291). The image is an inline `svg` or
@@ -1859,15 +1871,18 @@ music_upload_end = 2027-01-20T23:59:59+01:00";
         assert!(!unset.trophy_winners_get_medal);
         assert!(unset.replacements_get_medal);
         assert!(unset.finals_get_certificates);
+        assert!(unset.award_show_photos && unset.award_show_details);
 
         let winner = competition(&format!(
             "{VALID_DATES}\ntrophy_places = 1\ntrophy_winners_get_medal = true\n\
-             replacements_get_medal = false\nfinals_get_certificates = false"
+             replacements_get_medal = false\nfinals_get_certificates = false\n\
+             award_show_photos = false\naward_show_details = false"
         ));
         assert_eq!(winner.trophy_places, 1);
         assert!(winner.trophy_winners_get_medal);
         assert!(!winner.replacements_get_medal);
         assert!(!winner.finals_get_certificates);
+        assert!(!winner.award_show_photos && !winner.award_show_details);
         winner.validate().unwrap();
 
         let err = competition(&format!("{VALID_DATES}\ntrophy_places = 2"))

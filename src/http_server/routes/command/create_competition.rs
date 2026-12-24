@@ -151,6 +151,8 @@ pub async fn create_competition(
             trophy_winners_get_medal: false,
             replacements_get_medal: true,
             finals_get_certificates: true,
+            award_show_photos: true,
+            award_show_details: true,
         },
         categories: vec![],
         heats: vec![],

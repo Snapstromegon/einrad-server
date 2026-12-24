@@ -1150,7 +1150,7 @@ impl Snapshot {
                     jury_missing_deployment_fee, jury_registration_end,
                     feature_jury_registration, photos_source, photos_user, photos_password,
                     trophy_places, trophy_winners_get_medal, replacements_get_medal,
-                    finals_get_certificates)
+                    finals_get_certificates, award_show_photos, award_show_details)
                 FROM competition"#,
             )
             .await?,

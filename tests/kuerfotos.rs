@@ -1046,6 +1046,8 @@ struct Ceremony {
     /// The device cookie of a paired board.
     board: String,
     other_act: ActId,
+    /// The award group with both acts, tied for the first place.
+    group: Value,
 }
 
 impl Ceremony {
@@ -1079,7 +1081,33 @@ impl Ceremony {
             assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
         }
         let board = paired_board(&setup.app, &setup.admin).await;
+        let saved = setup
+            .command("save_award_group", json!({ "id": null, "name": "U15" }))
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+        let group = saved.body["id"].clone();
+        for act_id in [setup.act, other_act] {
+            setup
+                .app
+                .player_hub
+                .command(ControllerMessage::QueueAdd {
+                    act_id,
+                    group_id: Some(serde_json::from_value(group.clone()).unwrap()),
+                })
+                .await
+                .unwrap();
+        }
+        for entry in setup.app.player_hub.subscribe().0.awards.queue {
+            let response = setup
+                .command(
+                    "set_award_place",
+                    json!({ "entry_id": entry.id, "place": 1 }),
+                )
+                .await;
+            assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        }
         Self {
+            group,
             setup,
             remote,
             board,
@@ -1092,27 +1120,58 @@ impl Ceremony {
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     }
 
+    /// Puts the act's place on the ceremony screen, or "Siegerehrung".
     async fn show(&self, act_id: Option<ActId>) -> Result<(), String> {
-        self.setup
+        let admin = Some(self.setup.admin.as_str());
+        let awards = self
+            .setup
             .app
-            .player_hub
-            .command(ControllerMessage::ShowKuerfotos { act_id })
+            .get("/api/query/get_awards", admin)
             .await
+            .body;
+        let to = act_id.map(|act_id| {
+            // An act that is gone keeps the step it had.
+            let entry = awards["queue"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["act_id"] == json!(act_id))
+                .unwrap();
+            json!({ "group_id": self.group, "entry_id": entry["id"] })
+        });
+        let response = self
+            .setup
+            .command("show_award", json!({ "from": awards["screen"], "to": to }))
+            .await;
+        if response.status == StatusCode::OK {
+            Ok(())
+        } else {
+            Err(response.body.to_string())
+        }
     }
 
-    /// What the board is told to show.
+    /// The photos the board is told to show.
     async fn shown(&self) -> Vec<String> {
         let response = self
             .setup
             .app
-            .get("/api/query/get_shown_kuerfotos", Some(&self.board))
+            .get("/api/query/get_award_screen", Some(&self.board))
             .await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-        serde_json::from_value(response.body).unwrap()
+        serde_json::from_value(response.body["screen"]["entry"]["photos"].clone())
+            .unwrap_or_default()
     }
 
-    fn controllers_see(&self) -> Option<ActId> {
-        self.setup.app.player_hub.subscribe().0.shown_kuerfotos
+    /// The act on the screen, as the controllers see it.
+    async fn controllers_see(&self) -> Option<ActId> {
+        self.setup.app.player_hub.load_queue().await.unwrap();
+        let awards = self.setup.app.player_hub.subscribe().0.awards;
+        let entry = awards.screen?.entry_id?;
+        awards
+            .queue
+            .iter()
+            .find(|e| e.id == entry)
+            .map(|e| e.act_id)
     }
 
     async fn image_of(&self, url: &str, cookie: &str) -> common::RawResponse {
@@ -1165,12 +1224,12 @@ async fn paired_board(app: &TestApp, admin: &str) -> String {
 async fn kuerfotos_can_only_be_shown_during_an_award_entry() {
     let ceremony = Ceremony::start().await;
     assert!(ceremony.show(Some(ceremony.setup.act)).await.is_err());
-    assert_eq!(ceremony.controllers_see(), None);
+    assert_eq!(ceremony.controllers_see().await, None);
     assert!(ceremony.shown().await.is_empty());
 
     ceremony.step("timeplan_forward").await;
     ceremony.show(Some(ceremony.setup.act)).await.unwrap();
-    assert_eq!(ceremony.controllers_see(), Some(ceremony.setup.act));
+    assert_eq!(ceremony.controllers_see().await, Some(ceremony.setup.act));
 }
 
 #[tokio::test]
@@ -1229,14 +1288,14 @@ async fn a_state_without_the_ceremony_takes_the_photos_off_the_board() {
     // The entry gets a state without the ceremony.
     ceremony.show(Some(act)).await.unwrap();
     ok("edit_timeplan_entry", choose(clock)).await;
-    assert_eq!(ceremony.controllers_see(), None);
+    assert_eq!(ceremony.controllers_see().await, None);
     assert!(ceremony.show(Some(act)).await.is_err());
 
     // The entry's state loses the block.
     ok("edit_timeplan_entry", choose(own.clone())).await;
     ceremony.show(Some(act)).await.unwrap();
     ok("save_info_board_state", state("Ehrung", own, &["clock"])).await;
-    assert_eq!(ceremony.controllers_see(), None);
+    assert_eq!(ceremony.controllers_see().await, None);
     assert!(ceremony.show(Some(act)).await.is_err());
 }
 
@@ -1342,7 +1401,7 @@ async fn any_login_is_a_board_and_nobody_else_is() {
     let list = ceremony
         .setup
         .app
-        .get("/api/query/get_shown_kuerfotos", Some(&expired))
+        .get("/api/query/get_award_screen", Some(&expired))
         .await;
     assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
     // A paired browser keeps its user's rights.
@@ -1358,7 +1417,7 @@ async fn any_login_is_a_board_and_nobody_else_is() {
     let list = ceremony
         .setup
         .app
-        .get("/api/query/get_shown_kuerfotos", None)
+        .get("/api/query/get_award_screen", None)
         .await;
     assert_eq!(list.status, StatusCode::UNAUTHORIZED);
 }
@@ -1372,7 +1431,7 @@ async fn leaving_the_award_entry_hides_the_photos_for_good() {
 
     // On to the next custom entry.
     ceremony.step("timeplan_forward").await;
-    assert_eq!(ceremony.controllers_see(), None);
+    assert_eq!(ceremony.controllers_see().await, None);
     assert!(ceremony.shown().await.is_empty());
     let image = ceremony.image_of(&url, &ceremony.board).await;
     assert_eq!(image.status, StatusCode::FORBIDDEN);
@@ -1446,14 +1505,16 @@ async fn starting_a_song_shows_nothing_and_a_new_hub_neither() {
     .unwrap();
     hub.command(ControllerMessage::QueueAdd {
         act_id: ceremony.setup.act,
+        group_id: None,
     })
     .await
     .unwrap();
-    let entry = hub.subscribe().0.queue[0].id;
+    let queue = hub.subscribe().0.awards.queue;
+    let entry = queue.iter().find(|e| e.group_id.is_none()).unwrap().id;
     hub.command(ControllerMessage::QueuePlay { id: entry })
         .await
         .unwrap();
-    assert_eq!(ceremony.controllers_see(), None);
+    assert_eq!(ceremony.controllers_see().await, None);
     assert!(ceremony.shown().await.is_empty());
 
     // Nor in a music control's own browser.
@@ -1477,12 +1538,14 @@ async fn starting_a_song_shows_nothing_and_a_new_hub_neither() {
         .await
         .unwrap();
     hub.command(ControllerMessage::Stop).await.unwrap();
-    assert_eq!(ceremony.controllers_see(), Some(ceremony.other_act));
+    assert_eq!(ceremony.controllers_see().await, Some(ceremony.other_act));
     assert_eq!(ceremony.shown().await.len(), 1);
 
-    // Not persisted: after a restart nothing is shown.
+    // Kept in the database: a restarted server still shows it.
     let restarted = PlayerHub::new(ReloadableSqlite::new(app.db.clone(), String::new()));
-    assert_eq!(restarted.shown_kuerfotos().await.unwrap(), None);
+    restarted.load_queue().await.unwrap();
+    assert_eq!(restarted.subscribe().0.awards, hub.subscribe().0.awards);
+    assert!(restarted.subscribe().0.awards.screen.is_some());
 }
 
 #[tokio::test]
