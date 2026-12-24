@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
   canSplit,
-  deleteIds,
+  deletions,
   splitBlocker,
   showsNeeded,
   initialKeep,
@@ -394,8 +394,8 @@ describe("jury sessions: merging", () => {
     assert.deepEqual(
       [...keep],
       [
-        ["x1", { ticked: true, disabled: false }],
-        ["x2", { ticked: true, disabled: false }],
+        ["x1", { ticked: true, blocked: null }],
+        ["x2", { ticked: true, blocked: null }],
       ],
     );
   });
@@ -407,7 +407,7 @@ describe("jury sessions: merging", () => {
     ]);
     assert.deepEqual(initialKeep(rows).get("x1"), {
       ticked: false,
-      disabled: true,
+      blocked: "duplicate",
     });
   });
 
@@ -417,13 +417,13 @@ describe("jury sessions: merging", () => {
       a("x2", "j1", "s3", "performance"),
     ]);
     let keep = initialKeep(rows);
-    assert.deepEqual(keep.get("x1"), { ticked: true, disabled: false });
-    assert.deepEqual(keep.get("x2"), { ticked: false, disabled: true });
+    assert.deepEqual(keep.get("x1"), { ticked: true, blocked: null });
+    assert.deepEqual(keep.get("x2"), { ticked: false, blocked: "duplicate" });
     keep = toggleKeep(keep, rows, "x1");
-    assert.deepEqual(keep.get("x1"), { ticked: false, disabled: false });
-    assert.deepEqual(keep.get("x2"), { ticked: true, disabled: false });
+    assert.deepEqual(keep.get("x1"), { ticked: false, blocked: null });
+    assert.deepEqual(keep.get("x2"), { ticked: true, blocked: null });
     keep = toggleKeep(keep, rows, "x1");
-    assert.deepEqual(keep.get("x2"), { ticked: false, disabled: true });
+    assert.deepEqual(keep.get("x2"), { ticked: false, blocked: "duplicate" });
     assert.deepEqual(keepIds(keep), ["x1"]);
   });
 
@@ -435,7 +435,7 @@ describe("jury sessions: merging", () => {
     const keep = initialKeep(rows);
     assert.deepEqual(toggleKeep(keep, rows, "x1").get("x1"), {
       ticked: false,
-      disabled: true,
+      blocked: "duplicate",
     });
   });
 
@@ -451,18 +451,18 @@ describe("jury sessions: merging", () => {
       "2 Einteilungen werden übernommen, 1 wird gelöscht.",
     );
     const all = new Map(
-      [...keep].map(([id]) => [id, { ticked: true, disabled: false }]),
+      [...keep].map(([id]) => [id, { ticked: true, blocked: null }]),
     );
     assert.equal(mergeSummary(rows, all), "3 Einteilungen werden übernommen.");
     const one = new Map(
-      [...all].map(([id], i) => [id, { ticked: i === 0, disabled: false }]),
+      [...all].map(([id], i) => [id, { ticked: i === 0, blocked: null }]),
     );
     assert.equal(
       mergeSummary(rows, one),
       "1 Einteilung wird übernommen, 2 werden gelöscht.",
     );
     const none = new Map(
-      [...all].map(([id]) => [id, { ticked: false, disabled: false }]),
+      [...all].map(([id]) => [id, { ticked: false, blocked: null }]),
     );
     assert.equal(mergeSummary(rows, none), "3 werden gelöscht.");
     assert.equal(mergeSummary([], new Map()), "");
@@ -607,18 +607,23 @@ describe("jury sessions: saving a split", () => {
       [],
     );
     const keep = initialKeep(rows);
-    assert.deepEqual(keep.get("a"), { ticked: false, disabled: true });
-    assert.deepEqual(deleteIds(keep), ["a"]);
+    assert.deepEqual(keep.get("a"), { ticked: false, blocked: "absent" });
+    assert.deepEqual(deletions(keep), [{ id: "a", reason: "absent" }]);
     assert.deepEqual(keepIds(toggleKeep(keep, rows, "a")), []);
   });
 
-  test("a merge names what it deletes, blocked rows too", () => {
+  test("a merge names what it deletes, and why", () => {
     const keep = new Map([
-      ["a", { ticked: true, disabled: false }],
-      ["b", { ticked: false, disabled: false }],
-      ["c", { ticked: false, disabled: true }],
+      ["a", { ticked: true, blocked: null }],
+      ["b", { ticked: false, blocked: null }],
+      ["c", { ticked: false, blocked: "duplicate" }],
+      ["d", { ticked: false, blocked: "absent" }],
     ]);
-    assert.deepEqual(deleteIds(keep), ["b", "c"]);
+    assert.deepEqual(deletions(keep), [
+      { id: "b", reason: "unwanted" },
+      { id: "c", reason: "duplicate" },
+      { id: "d", reason: "absent" },
+    ]);
     assert.deepEqual(keepIds(keep), ["a"]);
   });
 });

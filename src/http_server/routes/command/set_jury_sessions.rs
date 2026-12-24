@@ -7,7 +7,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     ids::{JuryAssignmentId, JuryUnitId},
     jury::{JuryEnabled, JuryUnitKind},
-    jury_sessions::{self, SessionSplit, SplitResult},
+    jury_sessions::{self, DeleteAssignment, SessionSplit, SplitResult},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
 };
@@ -25,10 +25,10 @@ pub struct SetJurySessionsBody {
     /// The assignments of the removed Durchgänge to keep. They move to the
     /// listed Durchgang that receives most of the removed one's categories.
     pub keep_assignment_ids: Vec<JuryAssignmentId>,
-    /// The assignments of the removed Durchgänge to delete. Each of their
-    /// assignments is in exactly one of the two lists; an absent one can only
-    /// be deleted.
-    pub delete_assignment_ids: Vec<JuryAssignmentId>,
+    /// The assignments of the removed Durchgänge to delete, each with why.
+    /// Each of their assignments is in exactly one of the two lists; an absent
+    /// one can only be deleted, with the reason `absent`.
+    pub delete_assignments: Vec<DeleteAssignment>,
 }
 
 /// Split a jury unit into Durchgänge (jury sessions) or merge them again,
@@ -69,7 +69,7 @@ pub async fn set_jury_sessions(
         body.id,
         body.sessions,
         body.keep_assignment_ids,
-        body.delete_assignment_ids,
+        body.delete_assignments,
     )
     .await?;
     transaction.commit().await?;

@@ -508,7 +508,7 @@ async fn split(
     let body = json!({
         "kind": unit["kind"], "id": unit["id"], "sessions": sessions,
         "keep_assignment_ids": keep.unwrap_or_else(|| json!([])),
-        "delete_assignment_ids": [],
+        "delete_assignments": [],
     });
     app.post("/api/command/set_jury_sessions", body, Some(admin))
         .await
@@ -796,7 +796,7 @@ async fn merging_moves_only_the_kept_assignments_and_deletes_the_rest() {
         &s,
         json!([group(None, &[s.emu17, s.emu23])]),
         &[&max_id, &anna_id],
-        &[&erika_id],
+        &[(&erika_id, "unwanted")],
     )
     .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
@@ -936,7 +936,7 @@ async fn merging_refuses_a_duplicate_judge_in_the_target() {
     assert_eq!(state(&s.app).await, before);
 
     // With only one of them kept it succeeds.
-    let response = merge_split(&s, merged, &[&second_id], &[&first_id]).await;
+    let response = merge_split(&s, merged, &[&second_id], &[(&first_id, "unwanted")]).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(response.body, json!({ "moved": 1, "deleted": 1 }));
 }
@@ -1144,7 +1144,7 @@ async fn unknown_sessions_judges_and_units_are_404_and_foreign_sessions_are_refu
             .status,
         StatusCode::NOT_FOUND
     );
-    // A session of another unit in the list is not found in this unit.
+    // A session of another unit in the list is not one of this unit: stale.
     let other = new_heat(&s.app, &s.admin, "Anders", &["EMU19"]).await;
     let response = split(
         &s.app,
@@ -1157,12 +1157,7 @@ async fn unknown_sessions_judges_and_units_are_404_and_foreign_sessions_are_refu
         None,
     )
     .await;
-    assert_eq!(
-        response.status,
-        StatusCode::NOT_FOUND,
-        "{:?}",
-        response.body
-    );
+    assert_eq!(response.status, StatusCode::CONFLICT, "{:?}", response.body);
 
     // The unit of an assignment is the one of its session, whatever
     // else the body says.
@@ -1180,11 +1175,15 @@ async fn merge_split(
     s: &Split,
     sessions: Value,
     keep: &[&Value],
-    delete: &[&Value],
+    delete: &[(&Value, &str)],
 ) -> common::TestResponse {
+    let delete: Vec<Value> = delete
+        .iter()
+        .map(|(id, reason)| json!({ "id": id, "reason": reason }))
+        .collect();
     let body = json!({
         "kind": s.unit["kind"], "id": s.unit["id"], "sessions": sessions,
-        "keep_assignment_ids": keep, "delete_assignment_ids": delete,
+        "keep_assignment_ids": keep, "delete_assignments": delete,
     });
     s.app
         .post("/api/command/set_jury_sessions", body, Some(&s.admin))
@@ -1203,11 +1202,11 @@ async fn a_merge_never_deletes_an_assignment_it_does_not_name() {
     assert_eq!(state(&s.app).await, before);
 
     let max_row = assignment_id(&s.app, &s.admin, &max, &s.second).await;
-    let both = merge_split(&s, into_first(&s), &[&max_row], &[&max_row]).await;
+    let both = merge_split(&s, into_first(&s), &[&max_row], &[(&max_row, "unwanted")]).await;
     assert_eq!(both.status, StatusCode::CONFLICT, "{:?}", both.body);
     assert_eq!(state(&s.app).await, before);
 
-    let merged = merge_split(&s, into_first(&s), &[], &[&max_row]).await;
+    let merged = merge_split(&s, into_first(&s), &[], &[(&max_row, "unwanted")]).await;
     assert_eq!(merged.status, StatusCode::OK, "{:?}", merged.body);
     assert_eq!(merged.body, json!({ "moved": 0, "deleted": 1 }));
 }
@@ -1242,14 +1241,60 @@ async fn a_merge_is_refused_when_the_plan_changed_meanwhile() {
     for (keep, delete) in [
         (vec![&max_row, &erika_row], vec![]),
         (vec![&erika_row], vec![]),
+        (vec![&erika_row], vec![(&max_row, "unwanted")]),
     ] {
         let stale = merge_split(&s, into_first(&s), &keep, &delete).await;
         assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
         assert_eq!(state(&s.app).await, before);
     }
-    let merged = merge_split(&s, into_first(&s), &[&erika_row], &[&max_row]).await;
+    let merged = merge_split(&s, into_first(&s), &[&erika_row], &[(&max_row, "absent")]).await;
     assert_eq!(merged.status, StatusCode::OK, "{:?}", merged.body);
     assert_eq!(merged.body, json!({ "moved": 1, "deleted": 1 }));
+}
+
+#[tokio::test]
+async fn an_absence_taken_back_meanwhile_keeps_the_assignment() {
+    let s = split_heat().await;
+    let erika = add_judge(&s.app, &s.club.0, s.club.1, "Erika", "Mustermann", true).await;
+    assign_ok(&s.app, &s.admin, &erika, &s.second, "technical").await;
+    let row = assignment_id(&s.app, &s.admin, &erika, &s.second).await;
+    for absent in [true, false] {
+        let response = s
+            .app
+            .post(
+                "/api/command/set_assignment_absent",
+                json!({ "assignment_id": row, "absent": absent }),
+                Some(&s.admin),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+    let before = state(&s.app).await;
+    let stale = merge_split(&s, into_first(&s), &[], &[(&row, "absent")]).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
+    assert_eq!(state(&s.app).await, before);
+}
+
+#[tokio::test]
+async fn a_duplicate_stays_once_the_judge_left_the_remaining_session() {
+    let s = split_heat().await;
+    let max = add_judge(&s.app, &s.club.0, s.club.1, "Max", "Müller", true).await;
+    assign_ok(&s.app, &s.admin, &max, &s.first, "technical").await;
+    assign_ok(&s.app, &s.admin, &max, &s.second, "performance").await;
+    let row = assignment_id(&s.app, &s.admin, &max, &s.second).await;
+    let gone = s
+        .app
+        .post(
+            "/api/command/unassign_judge",
+            json!({ "judge_id": max, "session_id": s.first }),
+            Some(&s.admin),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::OK, "{:?}", gone.body);
+    let before = state(&s.app).await;
+    let stale = merge_split(&s, into_first(&s), &[], &[(&row, "duplicate")]).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
+    assert_eq!(state(&s.app).await, before);
 }
 
 #[tokio::test]

@@ -753,7 +753,7 @@ async fn merging_keeps_a_reserve_on_a_reserve_seat_and_drops_the_absence_history
                     { "category_ids": [categories[1]] },
                 ],
                 "keep_assignment_ids": [],
-                "delete_assignment_ids": [],
+                "delete_assignments": [],
             }),
             Some(&f.admin),
         )
@@ -793,7 +793,7 @@ async fn merging_keeps_a_reserve_on_a_reserve_seat_and_drops_the_absence_history
                 "kind": f.unit["kind"], "id": f.unit["id"],
                 "sessions": [{ "id": f.session, "category_ids": categories }],
                 "keep_assignment_ids": [reserve_row["id"]],
-                "delete_assignment_ids": [regular_row["id"]],
+                "delete_assignments": [{ "id": regular_row["id"], "reason": "absent" }],
             }),
             Some(&f.admin),
         )

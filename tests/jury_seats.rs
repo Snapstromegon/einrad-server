@@ -551,7 +551,7 @@ async fn seats_are_numbered_per_task_and_per_session() {
                     { "id": null, "category_ids": [emu23] },
                 ],
                 "keep_assignment_ids": [],
-                "delete_assignment_ids": [],
+                "delete_assignments": [],
             }),
             Some(&f.admin),
         )
@@ -637,7 +637,7 @@ impl Fixture {
                         { "id": null, "category_ids": [emu23] },
                     ],
                     "keep_assignment_ids": [],
-                    "delete_assignment_ids": [],
+                    "delete_assignments": [],
                 }),
                 Some(&self.admin),
             )
@@ -1075,7 +1075,7 @@ impl Fixture {
                 json!({
                     "kind": self.unit["kind"], "id": self.unit["id"],
                     "sessions": groups, "keep_assignment_ids": keep,
-                    "delete_assignment_ids": delete,
+                    "delete_assignments": delete,
                 }),
                 Some(&self.admin),
             )
@@ -1225,7 +1225,8 @@ async fn a_merge_that_leaves_no_free_seat_is_refused() {
     );
 
     // Not kept, it merges and Anna's assignment is deleted.
-    let response = f.save_split_deleting(merged, vec![], vec![id]).await;
+    let unwanted = json!({ "id": id, "reason": "unwanted" });
+    let response = f.save_split_deleting(merged, vec![], vec![unwanted]).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(f.seat_of(&anna, &f.session).await, None);
     assert_eq!(plan(&f.app, &f.admin).await.len(), 2);

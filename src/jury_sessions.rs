@@ -576,6 +576,25 @@ pub struct SessionSplit {
     pub category_ids: Vec<CategoryId>,
 }
 
+/// Why the client gives up an assignment of a removed Durchgang: what its
+/// question showed, so the save can be refused once that no longer holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DeleteReason {
+    /// The jury lead unticked it.
+    Unwanted,
+    /// Only the history of an absence.
+    Absent,
+    /// Its judge already sits in the target Durchgang.
+    Duplicate,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize, utoipa::ToSchema)]
+pub struct DeleteAssignment {
+    pub id: JuryAssignmentId,
+    pub reason: DeleteReason,
+}
+
 /// What a save of the split changed in the assignments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 pub struct SplitResult {
@@ -597,6 +616,14 @@ struct RemovedAssignment {
 
 fn refuse(message: &str) -> HttpError {
     HttpError::ErrorMessages(message.to_string())
+}
+
+/// The split was chosen on a plan that has changed since.
+fn stale() -> HttpError {
+    HttpError::Conflict(
+        "Die Einteilungen dieser Durchgänge haben sich geändert. Bitte noch einmal speichern."
+            .to_string(),
+    )
 }
 
 fn not_found() -> HttpError {
@@ -653,7 +680,8 @@ async fn shown_seat_name(
 /// assignments only those in `keep` survive, in the listed session that
 /// receives most of its categories (a tie: the earliest in the list); those
 /// in `delete` are deleted, and unless the two name exactly the removed
-/// sessions' assignments (absent ones only in `delete`) the save is refused.
+/// sessions' assignments, or a reason to delete one no longer holds, the save
+/// is refused.
 /// A kept assignment keeps its seat if that is free in its
 /// target (within the target's count), else gets the lowest free one; with
 /// none within the count the save is refused (ADR 0020).
@@ -663,7 +691,7 @@ pub async fn set_sessions(
     unit: JuryUnitId,
     sessions: Vec<SessionSplit>,
     keep: Vec<JuryAssignmentId>,
-    delete: Vec<JuryAssignmentId>,
+    delete: Vec<DeleteAssignment>,
 ) -> Result<SplitResult, HttpError> {
     if jury::unit_is_registrable(conn, kind, unit).await?.is_none() {
         return Err(not_found());
@@ -680,7 +708,7 @@ pub async fn set_sessions(
     let mut listed_ids = HashSet::new();
     for id in sessions.iter().filter_map(|s| s.id) {
         if !existing_set.contains(&id) {
-            return Err(not_found());
+            return Err(stale());
         }
         if !listed_ids.insert(id) {
             return Err(refuse("Ein Durchgang ist doppelt aufgeführt."));
@@ -772,19 +800,20 @@ pub async fn set_sessions(
         }
     }
     let keep: HashSet<JuryAssignmentId> = keep.into_iter().collect();
-    let delete: HashSet<JuryAssignmentId> = delete.into_iter().collect();
+    let delete: HashMap<JuryAssignmentId, DeleteReason> =
+        delete.into_iter().map(|d| (d.id, d.reason)).collect();
     // The two lists name exactly these, so nothing is deleted unasked, also
     // not what a colleague seated meanwhile. An absence can't be kept.
     if keep.len() + delete.len() != of_removed.len()
         || of_removed
             .keys()
-            .any(|id| !keep.contains(id) && !delete.contains(id))
+            .any(|id| !keep.contains(id) && !delete.contains_key(id))
         || keep.iter().any(|id| of_removed[id].absent)
+        || delete
+            .iter()
+            .any(|(id, reason)| of_removed[id].absent != (*reason == DeleteReason::Absent))
     {
-        return Err(HttpError::Conflict(
-            "Die Einteilungen dieser Durchgänge haben sich geändert. Bitte noch einmal speichern."
-                .to_string(),
-        ));
+        return Err(stale());
     }
 
     // One task per judge and Durchgang, also with what the target holds.
@@ -805,6 +834,14 @@ pub async fn set_sessions(
         *judges
             .entry((target_of[&moved.session], moved.judge))
             .or_default() += 1;
+    }
+    // A duplicate's judge must still sit in the target or move there.
+    if delete.iter().any(|(id, reason)| {
+        let gone = &of_removed[id];
+        *reason == DeleteReason::Duplicate
+            && !judges.contains_key(&(target_of[&gone.session], gone.judge))
+    }) {
+        return Err(stale());
     }
     if let Some((_, judge)) = judges.iter().find(|(_, n)| **n > 1).map(|(k, _)| *k) {
         let name = sqlx::query!(
@@ -853,7 +890,7 @@ pub async fn set_sessions(
         moved: 0,
         deleted: 0,
     };
-    for id in &delete {
+    for id in delete.keys() {
         sqlx::query!("DELETE FROM jury_assignments WHERE id = ?", id)
             .execute(&mut *conn)
             .await?;

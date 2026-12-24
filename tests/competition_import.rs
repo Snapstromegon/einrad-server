@@ -365,7 +365,7 @@ async fn replace_recreates_the_sessions_from_the_file() {
             json!({ "kind": unit["kind"], "id": unit["id"], "sessions": [
                 { "id": first, "category_ids": [categories[0]] },
                 { "category_ids": [categories[1], categories[2]] },
-            ], "keep_assignment_ids": [], "delete_assignment_ids": [] }),
+            ], "keep_assignment_ids": [], "delete_assignments": [] }),
             Some(&admin),
         )
         .await;

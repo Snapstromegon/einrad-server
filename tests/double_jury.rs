@@ -91,7 +91,7 @@ async fn setup() -> Setup {
                 { "category_ids": [categories[2]] },
             ],
             "keep_assignment_ids": [],
-            "delete_assignment_ids": [],
+            "delete_assignments": [],
         }),
     )
     .await;
@@ -561,7 +561,7 @@ async fn merge(s: &Setup, keep: usize, kept_assignments: Value) -> TestResponse 
         json!({
             "kind": "heat", "id": je["id"], "sessions": sessions,
             "keep_assignment_ids": kept_assignments,
-            "delete_assignment_ids": [],
+            "delete_assignments": [],
         }),
     )
     .await

@@ -6,7 +6,7 @@ import { client, type schemas } from "../../apiClient";
 import {
   canSplit,
   closedReason,
-  deleteIds,
+  deletions,
   initialKeep,
   type KeepState,
   keepIds,
@@ -505,17 +505,17 @@ export default class CupJudgesUnits extends LitElement {
           ><input
             type="checkbox"
             .checked=${state?.ticked ?? false}
-            ?disabled=${state?.disabled ?? false}
+            ?disabled=${!!state?.blocked}
             data-id=${row.assignment_id}
             @change=${this.onKeepToggle}
           />
           <span
             >${row.judge_name} (${row.club_name}) – ${taskNames[row.task]}, aus
             ${row.from}${
-              state?.disabled
+              state?.blocked
                 ? html`<br /><small class="muted"
                       >${
-                        row.absent
+                        state.blocked === "absent"
                           ? "Als fehlend vermerkt; der Vermerk wird gelöscht"
                           : "Schon im verbleibenden Durchgang eingeteilt"
                       }</small
@@ -630,13 +630,13 @@ export default class CupJudgesUnits extends LitElement {
   private async postSplit(
     body: SessionSplitBody,
     keep_assignment_ids: string[],
-    delete_assignment_ids: string[],
+    delete_assignments: schemas.DeleteAssignment[],
   ) {
     const result = await this.change(
       () =>
         unwrap(
           client.setJurySessions({
-            body: { ...body, keep_assignment_ids, delete_assignment_ids },
+            body: { ...body, keep_assignment_ids, delete_assignments },
           }),
         ),
       "Durchgänge speichern",
@@ -675,7 +675,7 @@ export default class CupJudgesUnits extends LitElement {
     await this.postSplit(
       merging.body,
       keepIds(merging.keep),
-      deleteIds(merging.keep),
+      deletions(merging.keep),
     );
   }
 

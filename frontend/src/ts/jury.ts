@@ -729,7 +729,11 @@ export const mergeRows = (
   return rows;
 };
 
-export type KeepState = Map<string, { ticked: boolean; disabled: boolean }>;
+/** `blocked`: why a row can't be ticked. */
+export type KeepState = Map<
+  string,
+  { ticked: boolean; blocked: "absent" | "duplicate" | null }
+>;
 
 /**
  * Walks the rows in order and blocks an absence, a judge who already sits in
@@ -742,11 +746,15 @@ const settle = (rows: MergeRow[], state: KeepState): KeepState => {
   for (const row of rows) {
     const key = `${row.target_index}:${row.judge_id}`;
     const before = state.get(row.assignment_id);
-    const blocked = row.absent || row.in_target || claimed.has(key);
+    const blocked = row.absent
+      ? "absent"
+      : row.in_target || claimed.has(key)
+        ? "duplicate"
+        : null;
     const ticked = blocked
       ? false
-      : (before?.ticked ?? true) || !!before?.disabled;
-    result.set(row.assignment_id, { ticked, disabled: blocked });
+      : (before?.ticked ?? true) || !!before?.blocked;
+    result.set(row.assignment_id, { ticked, blocked });
     if (ticked) {
       claimed.add(key);
     }
@@ -766,7 +774,7 @@ export const toggleKeep = (
 ): KeepState => {
   const next: KeepState = new Map(map);
   const row = next.get(id);
-  if (row && !row.disabled) {
+  if (row && !row.blocked) {
     next.set(id, { ...row, ticked: !row.ticked });
   }
   return settle(rows, next);
@@ -776,9 +784,11 @@ export const toggleKeep = (
 export const keepIds = (map: KeepState): string[] =>
   [...map].filter(([, state]) => state.ticked).map(([id]) => id);
 
-/** The ids of the unticked Einteilungen, for `delete_assignment_ids`. */
-export const deleteIds = (map: KeepState): string[] =>
-  [...map].filter(([, state]) => !state.ticked).map(([id]) => id);
+/** The unticked Einteilungen with why, for `delete_assignments`. */
+export const deletions = (map: KeepState): schemas.DeleteAssignment[] =>
+  [...map]
+    .filter(([, state]) => !state.ticked)
+    .map(([id, state]) => ({ id, reason: state.blocked ?? "unwanted" }));
 
 /**
  * Why a split or merge can't be saved yet: without the judges and the plan it
