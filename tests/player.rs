@@ -2431,19 +2431,29 @@ struct Restarted {
     state: Value,
     tonpult_id: Value,
     anna: ActId,
+    berta: ActId,
     _before: (TestApp, Ws, Ws),
 }
 
 impl Restarted {
     async fn new(state: &str, grace: Duration) -> Self {
+        Self::after_steps(state, grace, 0).await
+    }
+
+    /// With `steps` times "Weiter" before the report; two start Anna's act.
+    async fn after_steps(state: &str, grace: Duration, steps: usize) -> Self {
         let db = common::in_memory_migrated().await;
         let old = server(&db, LONG).await;
         let admin = old.create_admin().await;
-        let anna = acts_with_songs(&old, &admin, &["Anna"]).await[0];
+        let acts = acts_with_songs(&old, &admin, &["Anna", "Berta"]).await;
+        let (anna, berta) = (acts[0], acts[1]);
         let address = old.serve().await;
         let (mut control, _) = controller(address, &admin).await;
         let (mut tonpult, tonpult_id) = player(address, &admin, &mut control, "Tonpult").await;
         select(&mut control, &tonpult_id).await;
+        for _ in 0..steps {
+            forward(&old, &admin).await;
+        }
         control
             .send(json!({ "type": "volume", "volume": 0.4 }))
             .await;
@@ -2466,6 +2476,7 @@ impl Restarted {
             state,
             tonpult_id,
             anna,
+            berta,
             _before: (old, control, tonpult),
         }
     }
@@ -2979,4 +2990,68 @@ async fn a_queue_song_that_ran_out_during_the_restart_is_marked_played() {
         assert!(Instant::now() < deadline, "still {state}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+#[tokio::test]
+async fn a_weiter_that_ended_the_act_applies_to_the_returning_player() {
+    let mut restarted = Restarted::after_steps("playing", LONG, 2).await;
+    // Ends Anna's act: the music stops, though the player isn't back yet.
+    forward(&restarted.app, &restarted.admin).await;
+    let mut tonpult = restarted.reconnect().await;
+    assert_eq!(
+        tonpult.next().await,
+        cue(original_song(restarted.berta, "Berta"))
+    );
+    tonpult.send(status("ready", 0.0)).await;
+    restarted
+        .controller
+        .wait_state("state ready", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["state"] == "ready"
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_weiter_that_ends_nothing_leaves_the_returning_player_playing() {
+    let mut restarted = Restarted::new("playing", LONG).await;
+    for (act_id, order) in [(restarted.berta, 1), (restarted.anna, 2)] {
+        let body = json!({ "act_id": act_id, "order": order });
+        let response = restarted
+            .app
+            .post("/api/command/set_act_order", body, Some(&restarted.admin))
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    }
+    // Starts the category: Berta is first now, and waits for the music.
+    forward(&restarted.app, &restarted.admin).await;
+    let mut tonpult = restarted.reconnect().await;
+    tonpult.send(playing("playing", 30.0, restarted.anna)).await;
+    let state = restarted
+        .controller
+        .wait_state("state with Berta waiting", |s| {
+            find_player(s, "Tonpult").unwrap()["status"]["position"] == 30.0
+        })
+        .await;
+    assert_eq!(
+        state["pending_cue"],
+        original_song(restarted.berta, "Berta")
+    );
+    assert_nothing_sent(&mut restarted.controller, &mut tonpult).await;
+}
+
+#[tokio::test]
+async fn a_restored_local_playback_that_ran_out_no_longer_plays() {
+    let db = common::in_memory_migrated().await;
+    sqlx::query(
+        "INSERT INTO local_playback
+            (connection_id, original, state, position, position_at, duration)
+        VALUES (randomblob(16), TRUE, 'playing', 10, datetime('now', '-1 hour'), 180)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let app = server(&db, LONG).await;
+    assert!(!app.player_hub.is_playing());
+    let playback = app.player_hub.playback();
+    assert_eq!(playback.state, PlaybackState::Ended);
 }

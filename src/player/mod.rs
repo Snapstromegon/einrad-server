@@ -533,17 +533,12 @@ impl PlayerHub {
                     status.position = 0.0;
                     status.file = None;
                 } else {
-                    status.position = store::moved_on(
+                    (status.state, status.position) = store::after(
                         status.state,
                         status.position,
                         status.duration,
                         (now - player.at).as_seconds_f64(),
                     );
-                    if status.state == PlaybackState::Playing
-                        && status.duration == Some(status.position)
-                    {
-                        status.state = PlaybackState::Ended;
-                    }
                 }
                 inner.players.push(PlayerEntry {
                     info: PlayerInfo {
@@ -569,7 +564,7 @@ impl PlayerHub {
             }
             for report in stored.local {
                 let mut playback = report.playback;
-                playback.position = store::moved_on(
+                (playback.state, playback.position) = store::after(
                     playback.state,
                     playback.position,
                     playback.duration,
@@ -901,6 +896,16 @@ impl PlayerHub {
             id,
             serial,
             commands,
+        }
+    }
+
+    /// Something was done to the music since the restart: that beats what the
+    /// active player still plays when it returns, as after any lost
+    /// connection.
+    fn overrule_returning_player(inner: &mut Inner) {
+        let active = inner.active;
+        if let Some(player) = inner.players.iter_mut().find(|p| Some(p.info.id) == active) {
+            player.restored = false;
         }
     }
 
@@ -1301,6 +1306,7 @@ impl PlayerHub {
                 let mut inner = self.lock();
                 inner.pending_cue = None;
                 inner.cue = Some(song.clone());
+                Self::overrule_returning_player(&mut inner);
                 Self::send_active(&inner, ToPlayer::Cue { song: song.clone() });
                 Self::prefetch_instead(&mut inner, song);
                 self.publish(&inner);
@@ -1538,6 +1544,7 @@ impl PlayerHub {
                     inner.pending_cue.get_or_insert(Some(song));
                 } else {
                     inner.cue = Some(song.clone());
+                    Self::overrule_returning_player(&mut inner);
                     Self::send_active(&inner, ToPlayer::Cue { song });
                 }
             }
@@ -1575,6 +1582,9 @@ impl PlayerHub {
         }
         self.drop_stale_award_screen().await?;
         let mut inner = self.lock();
+        if stop {
+            Self::overrule_returning_player(&mut inner);
+        }
         Self::set_prefetch(&mut inner, songs);
         let same_act = |song: &Option<Song>| {
             song.as_ref().map(|s| s.act_id) == next.as_ref().map(|s| s.act_id)
@@ -1589,6 +1599,7 @@ impl PlayerHub {
         } else {
             inner.pending_cue = None;
             inner.cue = next.clone();
+            Self::overrule_returning_player(&mut inner);
             Self::send_active(&inner, Self::cue_message(next));
         }
         self.publish(&inner);

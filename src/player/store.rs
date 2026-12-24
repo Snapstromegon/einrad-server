@@ -50,13 +50,23 @@ pub(super) struct StoredLocal {
     pub at: OffsetDateTime,
 }
 
-/// Where a song reported at `position` is `seconds` later.
-pub(super) fn moved_on(
+/// Where a song reported as playing at `position` is `seconds` later, and
+/// whether it still plays then.
+pub(super) fn after(
     state: PlaybackState,
     position: f64,
     duration: Option<f64>,
     seconds: f64,
-) -> f64 {
+) -> (PlaybackState, f64) {
+    let position = moved_on(state, position, duration, seconds);
+    if state == PlaybackState::Playing && duration == Some(position) {
+        return (PlaybackState::Ended, position);
+    }
+    (state, position)
+}
+
+/// Where a song reported at `position` is `seconds` later.
+fn moved_on(state: PlaybackState, position: f64, duration: Option<f64>, seconds: f64) -> f64 {
     if state != PlaybackState::Playing {
         return position;
     }
