@@ -302,6 +302,14 @@ The order of acts with their expected start times. Until an Organizer approves i
 **Start number** (Startnummer):
 The event-wide number of a start: an **Act** in its own run (its **Preliminary round**, or as a **Direct act**), or a **Finalist slot**, so an act has another number in the final. Until the numbers are **sealed** (festgeschrieben) they count the planned starts in timeplan order and follow every change. Once sealed they never change: a withdrawn or deleted start leaves a gap, a later start gets the next number. Independent of publishing the **Startlist**. Not the act's order within its category (ADR 0040).
 
+**Rack**:
+The server in the hall that runs the event day on a copy of production's database and pushes its public plan to production; a matter of the system config, not of the database (ADR 0044).
+_Avoid_: Venue laptop, event server (for this role)
+
+**Rack in charge** (Rack-Betrieb):
+The switch on production that hands the event over to the rack: production refuses changes and shows the plan the rack pushed (ADR 0044).
+_Avoid_: Maintenance mode, read-only mode
+
 **Info board** (Info-Board):
 The public screen in the hall showing what's running now and next.
 

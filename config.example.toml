@@ -52,6 +52,14 @@
 # digits, `-` and `_`. Default "cup".
 # subject_prefix = "cup"                             # NATS_SUBJECT_PREFIX
 
+# Optional. The rack in the hall pushes its public plan to production, which
+# shows it while its Systemadmin has handed the event over (System page,
+# ADR 0044). Set the same long random token on both, e.g. `openssl rand -hex 32`;
+# the URL only on the rack. Use HTTPS.
+[rack]
+# push_url = "https://anmeldung.example.org"         # RACK_PUSH_URL
+# token = "…"                                        # RACK_TOKEN
+
 # Creates a Systemadmin (role system_admin); only inserted if none exists yet.   # ADMIN (as JSON)
 # [admin]
 # name = "Admin"

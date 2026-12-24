@@ -16,6 +16,8 @@
 
    `can_register_rider` ×16, `can_register_judge` ×5, `can_upload_music` ×2, `can_register` ×1, `can_create_club` ×1.
 
+Two things sit outside these layers (ADR 0044): while the rack in the hall is in charge, one middleware (`routes/rack_gate.rs`) refuses every command not on its list, and `push_public_plan` authenticates the rack by its token (`RackPush`), not a login.
+
 ## Inconsistencies
 
 | Issue | Where | Target |

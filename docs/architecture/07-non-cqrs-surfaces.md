@@ -59,7 +59,7 @@ Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a c
 
 | Topic | Changes when | Who gets it |
 |---|---|---|
-| `timeplan` | timeplan, its progress and order, heats, finals, and whatever changes the start list | everyone once the start list is published, before that `ViewUnpublishedStartlist` |
+| `timeplan` | timeplan, its progress and order, heats, finals, whatever changes the start list, and a plan pushed by the rack (ADR 0044) | everyone once the start list is published (here or in the rack's plan), before that `ViewUnpublishedStartlist` |
 | `startlist` | acts, their riders and order, categories | like `timeplan` |
 | `checkin` | who has checked in, and which riders there are | `CheckIn` |
 | `displays` | a display is paired, renamed, revoked or deleted | `ControlMusic` |
