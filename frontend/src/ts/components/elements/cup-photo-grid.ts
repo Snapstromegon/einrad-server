@@ -19,6 +19,9 @@ import "./cup-folder-tree.js";
 
 type PhotoInfo = schemas.PhotoInfo;
 
+/** How long one page of photos may take to load. */
+const PAGE_TIMEOUT_MS = 15_000;
+
 const FOLDERS_PREF = "photos.folders";
 
 const photoTime = new Intl.DateTimeFormat("de-DE", {
@@ -225,7 +228,13 @@ export default class CupPhotoGrid extends LitElement {
   }
 
   private fetchPage(after?: string) {
-    return unwrap(client.listPhotos({ query: { folder: this.chosen, after } }));
+    return unwrap(
+      client.listPhotos({
+        query: { folder: this.chosen, after },
+        // Loads run one after another: a lost request must not hold up all.
+        signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
+      }),
+    );
   }
 
   /** Loads from the newest on, as far as was loaded before: new photos can
@@ -506,6 +515,8 @@ export default class CupPhotoGrid extends LitElement {
     this.anchor = undefined;
     this.scrollTop = 0;
     this.load(() => this.reload()).catch((error) => {
+      // The next poll tries again.
+      this.listed = undefined;
       this.error = failureText("Fotos nicht geladen", error);
     });
   }

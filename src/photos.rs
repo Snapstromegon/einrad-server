@@ -929,6 +929,8 @@ impl Dav {
             let room = MAX_FOLDERS.saturating_sub(tree.len());
             if level.len() > room {
                 warn!("More than {MAX_FOLDERS} photo folders; the deepest are left out");
+                // The same ones with every poll.
+                level.sort_by(|a, b| a.path.cmp(&b.path));
                 level.truncate(room);
             }
             let mut next = vec![];
