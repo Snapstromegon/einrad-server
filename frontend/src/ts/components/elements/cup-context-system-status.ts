@@ -3,6 +3,7 @@ import { html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
 import { unwrap } from "../../api";
 import { client } from "../../apiClient.js";
+import { LivePoll } from "../../live-socket.js";
 import {
   SYSTEM_STATUS_CHANGED,
   type SystemStatus,
@@ -10,7 +11,7 @@ import {
 } from "../../contexts/systemStatus.js";
 import "./cup-centered-icon-box.js";
 import "../views/cup-view-setup.js";
-import { Task } from "@lit/task";
+import { Task, TaskStatus } from "@lit/task";
 
 /**
  * The pages that work without a competition (setup mode): the import and
@@ -39,7 +40,14 @@ export default class CupContextSystemStatus extends LitElement {
     args: () => [],
   });
 
-  private reload = () => void this.SystemStatusTask.run();
+  /** Returns whether it worked, so a failed live refetch is tried again. */
+  private reload = async () => {
+    await this.SystemStatusTask.run();
+    return this.SystemStatusTask.status !== TaskStatus.ERROR;
+  };
+
+  // E.g. sealing the start numbers or publishing the start list elsewhere.
+  live = new LivePoll(this, () => ["startlist"], this.reload, Infinity);
 
   override connectedCallback() {
     super.connectedCallback?.();
@@ -53,11 +61,14 @@ export default class CupContextSystemStatus extends LitElement {
 
   override render() {
     return this.SystemStatusTask.render({
-      // A reload keeps the page.
+      // A reload keeps the page, a failed one too.
       pending: () =>
         this.systemStatus ? this.renderPage(this.systemStatus) : nothing,
       complete: (status) => this.renderPage(status),
-      error: (error) => html`<p>${error}</p>`,
+      error: (error) =>
+        this.systemStatus
+          ? this.renderPage(this.systemStatus)
+          : html`<p>${error}</p>`,
     });
   }
 
