@@ -132,6 +132,16 @@ export default class CupTimeline extends LitElement {
         right: calc(6rem + 4px);
       }
 
+      @media (max-width: 700px) {
+        :host([vertical]) .empties {
+          width: 4.5rem;
+        }
+
+        :host([vertical]) .lane.with-empties {
+          right: calc(4.5rem + 4px);
+        }
+      }
+
       .tick {
         position: absolute;
         top: 0;

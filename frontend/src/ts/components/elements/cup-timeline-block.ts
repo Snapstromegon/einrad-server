@@ -44,6 +44,8 @@ export const partRiders = (part: Part, performer?: Performer) =>
     ? performer.riders
     : "";
 
+const badges = { male: "♂", female: "♀", pair: "P", group: "G", none: "" };
+
 /**
  * One start block or entry of the timeline, positioned by the custom
  * properties `--s` (start) and `--l` (length) in minutes and the inherited
@@ -380,6 +382,11 @@ export default class CupTimelineBlock extends LitElement {
     ]
       .filter(Boolean)
       .join(", ");
+    // In a mixed block, colour alone must not say whose act it is.
+    const other =
+      item.act_id && part.discipline !== this.clip.discipline
+        ? `${badges[part.discipline]} `
+        : "";
     return html`<button
       class="part ${item.kind} ${part.status} ${this.itemId === item.id ? "selected" : ""}"
       data-d=${part.discipline}
@@ -392,7 +399,7 @@ export default class CupTimelineBlock extends LitElement {
     >
       <span class="text">
         <b class="name"
-          >${part.status === "running" ? "▶ " : part.status === "ended" ? "✓ " : ""}${performer?.video ? "🎞 " : ""}${name}${item.rerun ? ` (${RERUN_LABEL})` : ""}</b
+          >${part.status === "running" ? "▶ " : part.status === "ended" ? "✓ " : ""}${other}${performer?.video ? "🎞 " : ""}${name}${item.rerun ? ` (${RERUN_LABEL})` : ""}</b
         >
         ${riders ? html`<span class="more">${riders}</span>` : nothing}
         <span class="more">${formatTime(item.predicted_start)}</span>
@@ -417,9 +424,7 @@ export default class CupTimelineBlock extends LitElement {
     ]
       .filter(Boolean)
       .join(", ");
-    const badge = { male: "♂", female: "♀", pair: "P", group: "G", none: "" }[
-      clip.discipline
-    ];
+    const badge = badges[clip.discipline];
     return html`<button
         class="head"
         data-d=${clip.discipline}
