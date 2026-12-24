@@ -82,7 +82,9 @@ async fn whoami_lists_roles_and_their_permissions() {
             "view_club_balances",
             "view_club_contacts",
             "view_clubs",
-            "view_riders"
+            "view_playback",
+            "view_riders",
+            "view_unpublished_startlist"
         ]
     );
 }
@@ -737,6 +739,7 @@ async fn whoami_lists_the_permissions_of_the_photographer() {
             "manage_act_photos",
             "view_internal_entries",
             "view_moderation",
+            "view_playback",
             "view_unpublished_startlist"
         ]
     );

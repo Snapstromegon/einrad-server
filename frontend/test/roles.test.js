@@ -186,3 +186,17 @@ describe("the system page", () => {
     assert.ok(!adminPages(["manage_users"]).includes("/admin-system"));
   });
 });
+
+describe("the Fotograf page", () => {
+  test("is the Fotograf's first page, and only for who manages act photos", () => {
+    const photographer = [
+      "view_moderation",
+      "view_internal_entries",
+      "view_unpublished_startlist",
+      "manage_act_photos",
+      "hide_photos",
+    ];
+    assert.equal(adminPages(photographer)[0], "/admin-photographer");
+    assert.ok(!canOpen("/admin-photographer", ["view_moderation"]));
+  });
+});

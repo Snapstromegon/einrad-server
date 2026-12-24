@@ -8,6 +8,7 @@ use common::{TestApp, TestResponse};
 use einrad_server::live::{Event, Topic};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::TryRecvError;
+use uuid::Uuid;
 
 const PAIRED_ONLY: &[&str] = &[
     "/api/query/list_sponsors",
@@ -365,4 +366,82 @@ async fn the_admin_view_lists_renames_and_deletes_displays() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(poll(&app, &display).await.body["state"], "unpaired");
+}
+
+#[tokio::test]
+async fn a_paired_display_loads_videos_and_a_stale_login_does_not_block_it() {
+    let app = TestApp::new(common::in_memory_migrated().await).await;
+    let user = music_user(&app).await;
+    let display = paired_display(&app, &user, "Eingang").await;
+    let (owner, club_id) = app.create_club_owner("Owner", "RSV").await;
+    let act = app.add_single_act(&owner, club_id, "Anna").await;
+    let file = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO video_applications
+            (id, act_id, video_url, submitted_at, updated_at,
+             download_state, video_file, video_size, video_content_type)
+        VALUES (?, ?, 'https://example.org/v', '', '', 'ready', ?, 5, 'video/mp4')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(act)
+    .bind(&file)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let path = einrad_server::video_download::video_path(app.data_path(), &file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "video").unwrap();
+
+    let uri = format!("/api/query/get_video_application_media?act_id={act}");
+    let ok = app.get_raw(&uri, &[(header::COOKIE, &display)]).await;
+    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.bytes, b"video");
+    let range = [
+        (header::COOKIE, display.as_str()),
+        (header::RANGE, "bytes=1-2"),
+    ];
+    let part = app.get_raw(&uri, &range).await;
+    assert_eq!(part.status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.bytes, b"id");
+
+    // An old login cookie on the display.
+    let stale = format!("jwt=expired; {display}");
+    assert_eq!(
+        app.get_raw(&uri, &[(header::COOKIE, &stale)]).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.get("/api/query/get_video_playback", Some(&stale))
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    let refused = async || {
+        assert_eq!(
+            app.get_raw(&uri, &[(header::COOKIE, &display)])
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+    };
+    sqlx::query("UPDATE competition SET end_date = date('now', '-2 days')")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    refused().await;
+    sqlx::query("UPDATE competition SET end_date = date('now')")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let list = app.get("/api/query/list_displays", Some(&user)).await.body;
+    let revoked = app
+        .post(
+            "/api/command/revoke_display",
+            json!({ "id": list[0]["id"] }),
+            Some(&user),
+        )
+        .await;
+    assert_eq!(revoked.status, StatusCode::OK);
+    refused().await;
 }

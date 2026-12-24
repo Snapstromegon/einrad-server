@@ -46,7 +46,7 @@ The canonical query is the same without `debug_handler`, `begin_write` and `info
 |---|---|---|
 | `#[axum::debug_handler]` | 91 / 97 commands | Only 1 / 43 queries. It's a compile-time aid only; pick one rule (all handlers, or none). |
 | `#[instrument(skip(db))]` | All 140 handlers have `instrument` | 18 different `skip(...)` lists. See **secrets in spans** below. |
-| Transaction for multi-statement writes | 61 commands use `begin_write` | Multiple `sqlx::query` calls without one: `register`, `rename_club`, `request_password_reset`, `resend_mail_validation`, `reset_password`, `save_act_song`, `verify_email`. A crash between statements leaves half a write. |
+| Transaction for multi-statement writes | 61 commands use `begin_write` | Several dependent writes without one: `create_club`, `register`, `request_password_reset`, `resend_mail_validation`, `reset_password`, `verify_email`. A crash between statements leaves half a write. |
 | `info!` log line per command | 58 / 97 | 39 commands log nothing (list via the audit command). Either every command logs what it did, or none does and the span is enough. |
 | Request type name | `<Name>Body` (80 commands), `<Name>Query` (13 queries) | `BookingInput`, `JuryUnitFields`, `ClubMailInput`, `CompetitionFileBody` are shared across commands (fine, but the rule should say so); `ReloadDBQuery` and `SaveActSongQuery` are query params on commands. |
 | Response type | `Json<<Name>Response>` | `preview_club_mail` → `PreparedMails`, `send_club_mail` → `SentClubMail`, `set_jury_sessions` → `SplitResult`, `preview_competition_import` → bare `CompetitionFile`/`Preview`: domain types leak into the API contract, so a domain rename changes the generated client. |
@@ -58,15 +58,7 @@ The canonical query is the same without `debug_handler`, `begin_write` and `info
 
 ## Secrets in spans (security)
 
-`#[instrument(skip(db))]` records every other argument with `Debug`, which includes `Json(body)`. Bodies with secrets derive `Debug`:
-
-- `command/login.rs`: `LoginBody { password }`; on an unknown email the handler logs `tracing::error!` inside the span, and the `FmtSubscriber` prints the span fields, so the typed password lands in the log.
-- `command/register.rs`: `password`.
-- `command/reset_password.rs`: `new_password` (plus the reset token).
-- `command/verify_email.rs`: the verification `token`.
-- `command/reload_db.rs`: the reload `token` query param.
-
-Fix: `skip_all` plus explicit `fields(...)`, or a manual `Debug` that redacts. Then make "bodies with secrets never derive `Debug`" a rule.
+`#[instrument(skip(db))]` records every other argument with `Debug`, including `Json(body)`, and a logged error prints the span fields. So a secret must not reach a span: the type holding it has a manual `Debug` that redacts with `Redacted` (see `command/login.rs`), or the argument is skipped. `tests/no_secrets_in_logs.rs` covers some of these paths (login, video share and download passwords, display pairing).
 
 ## Audit commands
 

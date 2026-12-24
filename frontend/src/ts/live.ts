@@ -17,8 +17,10 @@ import {
   lastEndedSlot,
   lastTimeplanEntry,
   nextTimeplanEntry,
+  runKey,
   runningSlot,
   slotAct,
+  slotKey,
   slotStart,
   type TimeplanFinalist,
   type TimeplanStart,
@@ -143,7 +145,7 @@ export const entryTitle = (item: TimeplanItem) =>
  */
 export const actPosition = (block: ActsEntry, act: TimeplanStart) => {
   const starts = blockStarts(block);
-  const index = starts.findIndex((a) => a.id === act.id) + 1;
+  const index = starts.findIndex((a) => runKey(a) === runKey(act)) + 1;
   if (isFinalist(act)) {
     return `Finalplatz ${index} von ${starts.length}`;
   }
@@ -198,8 +200,7 @@ export const endedActIds = (before: Timeplan, after: Timeplan) => {
     timeplan.items.flatMap((item) =>
       (blockOf(item)?.slots ?? []).flatMap((slot) => {
         const act = slotAct(slot);
-        const key = "Finalist" in slot ? slot.Finalist.id : act?.id;
-        return act && key ? [{ key, act }] : [];
+        return act ? [{ key: slotKey(slot), act }] : [];
       }),
     );
   const running = new Set(

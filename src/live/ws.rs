@@ -87,11 +87,16 @@ impl Viewer {
     /// Whether the viewer holds `permission` now; `None` if the database
     /// couldn't be read.
     pub(crate) async fn may(&self, permission: Permission) -> Option<bool> {
-        match Auth::lookup(&self.cookies, &self.jwt, &self.db).await {
+        match self.auth().await {
             Ok(auth) => Some(auth.is_some_and(|auth| auth.can(permission))),
             Err(auth::Error::Database) => None,
             Err(_) => Some(false),
         }
+    }
+
+    /// Who is on the other end, as the database knows them now.
+    async fn auth(&self) -> Result<Option<Auth>, auth::Error> {
+        Auth::lookup(&self.cookies, &self.jwt, &self.db).await
     }
 
     /// The one audience rule of each topic.
@@ -103,10 +108,11 @@ impl Viewer {
                     .inspect_err(|e| error!("Couldn't check access to {topic}: {e}"))
                     .unwrap_or(false)
             }
-            Topic::Playback => self.may(Permission::ViewModeration).await == Some(true),
+            Topic::Playback => self.may(Permission::ViewPlayback).await == Some(true),
             Topic::CheckIn => self.may(Permission::CheckIn).await == Some(true),
             Topic::Displays => self.may(Permission::ControlMusic).await == Some(true),
-            Topic::User(user_id) => Auth::lookup(&self.cookies, &self.jwt, &self.db)
+            Topic::User(user_id) => self
+                .auth()
                 .await
                 .is_ok_and(|auth| auth.is_some_and(|auth| auth.user_id == user_id)),
         }
@@ -195,11 +201,17 @@ async fn run(mut socket: WebSocket, live: LiveBus, viewer: Viewer) {
                     LiveMessage::Changed { topic }
                 }
                 Ok(Event::Playback(playback)) => {
-                    let topic = Topic::Playback;
-                    if !topics.contains(&topic) || !viewer.may_see(topic).await {
+                    if !topics.contains(&Topic::Playback) {
                         continue;
                     }
-                    LiveMessage::Playback { playback }
+                    // Looked up once: whether, and how much of it.
+                    let Ok(Some(auth)) = viewer.auth().await else {
+                        continue;
+                    };
+                    if !auth.can(Permission::ViewPlayback) {
+                        continue;
+                    }
+                    LiveMessage::Playback { playback: playback.seen_by(&auth) }
                 }
                 Ok(Event::Resync) | Err(RecvError::Lagged(_)) => LiveMessage::Resync,
                 Err(RecvError::Closed) => return,

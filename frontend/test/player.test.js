@@ -7,8 +7,10 @@ import {
   mediaErrorMessage,
   PlayerSocket,
   playbackState,
+  newPlayerId,
   playerSocketUrl,
   prefetchPlan,
+  REPLACED,
   reconnectDelay,
   SongCache,
   silentWav,
@@ -42,6 +44,25 @@ describe("playerSocketUrl", () => {
       playerSocketUrl(location, "player", "   "),
       "ws://h/api/ws/player?mode=player",
     );
+  });
+
+  test("carries the player's id", () => {
+    const location = { protocol: "http:", host: "h" };
+    const id = newPlayerId();
+    assert.match(id, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    assert.equal(
+      playerSocketUrl(location, "player", "", id),
+      `ws://h/api/ws/player?mode=player&id=${id}`,
+    );
+    assert.notEqual(newPlayerId(), id);
+  });
+
+  test("has an id on plain http too, where randomUUID is missing", () => {
+    vi.stubGlobal("crypto", {
+      getRandomValues: (bytes) => bytes.fill(10),
+    });
+    assert.equal(newPlayerId(), "0a".repeat(16));
+    vi.unstubAllGlobals();
   });
 });
 
@@ -425,6 +446,30 @@ describe("PlayerSocket", () => {
     // Late events of the closed socket change nothing.
     first.onmessage?.({ data: '{"type":"play"}' });
     assert.deepEqual(messages, []);
+  });
+
+  test("a replaced connection stays closed until reconnect", () => {
+    const socket = create();
+    socket.open();
+    FakeSocket.all[0].serverOpens();
+    FakeSocket.all[0].serverCloses(REPLACED);
+    vi.advanceTimersByTime(60_000);
+    assert.equal(FakeSocket.all.length, 1);
+    assert.equal(connectionLabel(socket), "in einem anderen Tab geöffnet");
+    socket.reconnect();
+    assert.equal(FakeSocket.all.length, 2);
+    assert.equal(socket.refused, null);
+  });
+
+  test("a replaced connection stays closed when the role goes and returns", () => {
+    const socket = create();
+    socket.open();
+    FakeSocket.all[0].serverOpens();
+    FakeSocket.all[0].serverCloses(REPLACED);
+    socket.allow(false);
+    socket.allow(true);
+    assert.equal(FakeSocket.all.length, 1);
+    assert.equal(connectionLabel(socket), "in einem anderen Tab geöffnet");
   });
 
   test("reconnect uses the current URL", () => {

@@ -1,14 +1,18 @@
-use axum::{Extension, Json};
+use crate::live::{LiveBus, Topic};
+use std::sync::Arc;
+
+use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 use utoipa::ToSchema;
 
 use crate::{
     act_format::ActFormat,
-    http_server::{ClientError, HttpError, extractor::auth::Granted},
+    http_server::{ClientError, HttpError, extractor::auth::Auth},
     ids::ActId,
+    player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
-    roles::permit,
+    roles::Permission,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -22,7 +26,9 @@ pub struct SetActFormatBody {
 
 /// Sets an act's format, live or video, by hand. Deciding a video application
 /// sets it too (`decide_video_application`), and moves the act to the end of
-/// its category. This command leaves the order alone.
+/// its category. This command leaves the order alone. Also for the music
+/// control, e.g. when a rider with a confirmed video rides after all. The
+/// act's video stops, and the player gets the song now due.
 #[utoipa::path(
     post,
     tags=["command", "admin"],
@@ -36,12 +42,17 @@ pub struct SetActFormatBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, player_hub, auth, live))]
 pub async fn set_act_format(
+    Extension(live): Extension<LiveBus>,
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::ManageCompetition>,
+    Extension(player_hub): Extension<Arc<PlayerHub>>,
+    auth: Auth,
     Json(body): Json<SetActFormatBody>,
 ) -> Result<Json<SetActFormatResponse>, HttpError> {
+    if !auth.can(Permission::ControlMusic) && !auth.can(Permission::ManageCompetition) {
+        return Err(HttpError::StatusCode(StatusCode::FORBIDDEN));
+    }
     let db = db.get().await.clone();
     info!("Setting act {} to {:?}", body.act_id, body.act_format);
     let updated = sqlx::query("UPDATE acts SET act_format = ? WHERE id = ?")
@@ -52,6 +63,14 @@ pub async fn set_act_format(
         .rows_affected();
     if updated == 0 {
         return Err(HttpError::NotFound);
+    }
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
+    sqlx::query!("DELETE FROM video_playback WHERE act_id = ?", body.act_id)
+        .execute(&db)
+        .await?;
+    if let Err(e) = player_hub.cue_from_timeplan().await {
+        warn!("Couldn't cue the song after the format change: {e}");
     }
     Ok(Json(SetActFormatResponse {}))
 }

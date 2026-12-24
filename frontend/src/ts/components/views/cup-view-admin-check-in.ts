@@ -20,6 +20,7 @@ import {
   actTypeLabels,
   actTypeShort,
   blockActs,
+  RERUN_LABEL,
   type CheckInMap,
   checkInStats,
   formatAge,
@@ -63,6 +64,8 @@ interface Start {
   /** Predicted start (ms), if the act is in the timeplan. */
   time: number | null;
   status: TimeplanItemStatus | null;
+  /** `time` and `status` are those of a rerun (Wiederholung), the later run. */
+  rerun?: boolean;
   /** Shown as a warning chip, e.g. a pair registration without a pair act. */
   warn?: boolean;
   /** Tooltip instead of the act details. */
@@ -1070,6 +1073,8 @@ export default class CupViewAdminCheckIn extends LitElement {
       title=${this.startTitle(row, start)}
       ><b>${start.short}</b>${
         start.label ? html`<span class="lbl">${start.label}</span>` : nothing
+      }${
+        start.rerun ? html`<span class="lbl">${RERUN_LABEL}</span>` : nothing
       }${start.warn ? html`<span aria-hidden="true">⚠</span>` : nothing}${
         start.partnerId
           ? html`<span
@@ -1190,6 +1195,9 @@ export default class CupViewAdminCheckIn extends LitElement {
     }
     if (start.time !== null) {
       const time = formatClock(start.time, this.now);
+      if (start.rerun) {
+        lines.push(RERUN_LABEL);
+      }
       lines.push(
         start.status === "Ended"
           ? `Start ${time} (beendet)`
@@ -1211,7 +1219,7 @@ export default class CupViewAdminCheckIn extends LitElement {
     }
     const times = new Map<
       string,
-      { time: number | null; status: TimeplanItemStatus }
+      { time: number | null; status: TimeplanItemStatus; rerun: boolean }
     >();
     for (const item of this.timeplan?.items ?? []) {
       for (const act of blockActs(item)) {
@@ -1219,6 +1227,7 @@ export default class CupViewAdminCheckIn extends LitElement {
         times.set(act.id, {
           time: Number.isNaN(time) ? null : time,
           status: act.status,
+          rerun: !!act.rerun,
         });
       }
     }
@@ -1317,7 +1326,9 @@ export default class CupViewAdminCheckIn extends LitElement {
   private toStart(
     rider: Rider,
     act: Act,
-    timing: { time: number | null; status: TimeplanItemStatus } | undefined,
+    timing:
+      | { time: number | null; status: TimeplanItemStatus; rerun: boolean }
+      | undefined,
   ): Start {
     const self = act.participants.find((p) => p.id === rider.id);
     const start: Start = {
@@ -1328,6 +1339,7 @@ export default class CupViewAdminCheckIn extends LitElement {
       replacement: !!self?.is_replacement,
       time: timing?.time ?? null,
       status: timing?.status ?? null,
+      rerun: timing?.rerun,
     };
     if (act.act_type === "single") {
       start.short = rider.single_male
