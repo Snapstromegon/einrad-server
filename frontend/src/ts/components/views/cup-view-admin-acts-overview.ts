@@ -1484,7 +1484,10 @@ export default class CupViewAdminActsOverview extends LitElement {
     }${this.renderVideoUpload(act, video)}`;
   }
 
-  private renderVideoChip(act: Act, { application, upload }: ActVideo) {
+  private renderVideoChip(
+    act: Act,
+    { application, upload, version }: ActVideo,
+  ) {
     const status = STATUS.find(([value]) => value === application?.status);
     const download = application?.download.state;
     const title = [
@@ -1500,6 +1503,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       act.id,
       !!upload || download === "ready",
       application?.video_url,
+      version,
     );
     return href
       ? html`<a

@@ -26,6 +26,8 @@ pub struct ActVideo {
     pub application: Option<ActVideoApplication>,
     /// Wins over the downloaded copy.
     pub upload: Option<UploadInfo>,
+    /// Changes with the video on the server; `null` without one.
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -97,6 +99,12 @@ pub async fn list_act_videos(
         .into_iter()
         .map(|(act_id, size, uploaded_at)| (act_id, UploadInfo { size, uploaded_at }))
         .collect();
+    let mut versions: HashMap<ActId, String> =
+        sqlx::query_as("SELECT act_id, file FROM view_act_video")
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect();
     let mut videos: Vec<ActVideo> = rows
         .into_iter()
         .map(|(act_id, status, url, download)| ActVideo {
@@ -107,12 +115,14 @@ pub async fn list_act_videos(
                 video_url: may_play.then_some(url),
             }),
             upload: uploads.remove(&act_id),
+            version: versions.remove(&act_id),
         })
         .collect();
     videos.extend(uploads.into_iter().map(|(act_id, upload)| ActVideo {
         act_id,
         application: None,
         upload: Some(upload),
+        version: versions.remove(&act_id),
     }));
     Ok(Json(videos))
 }

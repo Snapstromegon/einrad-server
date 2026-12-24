@@ -17,6 +17,8 @@ pub struct VideoPlayback {
     position: f64,
     /// Plays, else it is paused.
     playing: bool,
+    /// Changes with the video, e.g. when the organizer replaces the upload.
+    version: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -50,7 +52,8 @@ pub async fn get_video_playback(
         SELECT
             act_id as "act_id!: ActId",
             position as "position!: f64",
-            playing as "playing!: bool"
+            playing as "playing!: bool",
+            version as "version!: String"
         FROM view_video_playback
         "#
     )
@@ -60,6 +63,7 @@ pub async fn get_video_playback(
         act_id: row.act_id,
         position: row.position,
         playing: row.playing,
+        version: row.version,
     });
     Ok(Json(GetVideoPlaybackResponse { playback }))
 }

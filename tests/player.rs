@@ -2182,9 +2182,10 @@ async fn the_video_playback_is_kept_for_the_running_video_act() {
         StatusCode::OK
     );
     let playback = video(&app, &admin).await;
+    let version = &playback["version"];
     assert_eq!(
         playback,
-        json!({ "act_id": anna, "position": 20.5, "playing": false })
+        json!({ "act_id": anna, "position": 20.5, "playing": false, "version": version })
     );
     // A late stop of another act's video changes nothing.
     assert_eq!(
@@ -2444,4 +2445,61 @@ async fn an_uploaded_video_is_the_halls_video() {
         StatusCode::OK
     );
     assert_eq!(video(&app, &admin).await["act_id"], json!(anna));
+}
+
+/// The version boards put into the media URL: a new one for every new video,
+/// the same as long as it stays.
+#[tokio::test]
+async fn a_replaced_or_deleted_upload_changes_the_videos_version() {
+    let db = common::in_memory_migrated().await;
+    let app = TestApp::new(db).await;
+    let admin = app.create_admin().await;
+    let anna = acts_with_songs(&app, &admin, &["Anna"]).await[0];
+    make_video_act(&app, anna).await;
+    forward(&app, &admin).await;
+    forward(&app, &admin).await;
+    assert_eq!(
+        set_video(&app, &admin, anna, playing_at(1.0)).await,
+        StatusCode::OK
+    );
+    // The board's playback, the timeplan and the Küren page agree.
+    let version = async || {
+        let plan = app.get("/api/query/predict_timeplan", Some(&admin)).await;
+        let slot = &plan.body["items"][0]["timeplan_entry"]["Acts"]["slots"][0]["Act"];
+        let version = slot["video_version"].clone();
+        assert!(version.is_string(), "{slot}");
+        assert_eq!(video(&app, &admin).await["version"], version);
+        let videos = app.get("/api/query/list_act_videos", Some(&admin)).await;
+        assert_eq!(videos.body[0]["version"], version, "{}", videos.body);
+        version
+    };
+    let upload = async || {
+        let response = app
+            .post_multipart(
+                &format!("/api/command/upload_act_video?act_id={anna}"),
+                &[],
+                ("kuer.mp4", "video/mp4", b"\x00\x00\x00\x18ftypmp42"),
+                Some(&admin),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    };
+
+    let downloaded = version().await;
+    assert_eq!(version().await, downloaded);
+    upload().await;
+    let first = version().await;
+    assert_ne!(first, downloaded);
+    upload().await;
+    let replaced = version().await;
+    assert_ne!(replaced, first);
+    let response = command(
+        &app,
+        &admin,
+        "delete_act_video_upload",
+        json!({ "act_id": anna }),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(version().await, downloaded);
 }

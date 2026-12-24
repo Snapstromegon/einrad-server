@@ -1433,11 +1433,12 @@ export default class CupViewAdminMusicControl extends LitElement {
       return nothing;
     }
     // Every run of the act (e.g. a rerun) gets a fresh player, at the video's
-    // start.
+    // start, and so does a replaced video.
     return keyed(
-      `${start.id}|${start.started_at}`,
+      `${start.id}|${start.started_at}|${start.video_version}`,
       html`<cup-act-video
         .actId=${start.id}
+        .version=${start.video_version ?? null}
         .running=${live.phase === "act"}
         @video-started=${this.onVideoStarted}
         @video-error=${this.onVideoError}

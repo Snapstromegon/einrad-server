@@ -46,7 +46,8 @@ CREATE VIEW "view_video_playback" AS
 SELECT
   p.act_id,
   p.started_at IS NOT NULL AS playing,
-  COALESCE(p.paused_position, MAX(0.0, (julianday('now') - julianday(p.started_at)) * 86400.0)) AS position
+  COALESCE(p.paused_position, MAX(0.0, (julianday('now') - julianday(p.started_at)) * 86400.0)) AS position,
+  v.file AS version
 FROM video_playback p
 JOIN acts a ON a.id = p.act_id AND a.act_format = 'video'
 JOIN view_act_video v ON v.act_id = a.id

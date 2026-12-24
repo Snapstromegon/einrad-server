@@ -583,8 +583,10 @@ export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;
 
 /** The downloaded copy of an act's video application (`get_video_application_media`). */
-export const videoMediaUrl = (actId: string) =>
-  `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}`;
+export const videoMediaUrl = (actId: string, version?: string | null) =>
+  `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}${
+    version ? `&v=${encodeURIComponent(version)}` : ""
+  }`;
 
 /**
  * Where an act's video is watched, in a new tab: the server's video when it
@@ -595,7 +597,8 @@ export const videoViewUrl = (
   actId: string,
   onServer: boolean,
   url: string | null | undefined,
-) => (onServer ? videoMediaUrl(actId) : (url ?? null));
+  version?: string | null,
+) => (onServer ? videoMediaUrl(actId, version) : (url ?? null));
 
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>
