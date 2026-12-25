@@ -155,6 +155,7 @@ pub async fn create_competition(
         categories: vec![],
         heats: vec![],
         finals: vec![],
+        info_board_states: Vec::new(),
         timeplan: vec![],
     };
     let db = db.get().await.clone();

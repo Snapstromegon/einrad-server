@@ -108,10 +108,12 @@ export default class CupFotobox extends LitElement {
     console.error("Image failed to load", event);
     this.invisible = true;
     this.loaded = false;
+    this.dispatchEvent(new Event("loadchange"));
   }
 
   loadSuccess() {
     this.loaded = true;
     this.invisible = false;
+    this.dispatchEvent(new Event("loadchange"));
   }
 }

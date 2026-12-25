@@ -298,15 +298,19 @@ export const currentTimeplanBreak = (timeplan: Timeplan) => {
   return slot && "Break" in slot ? slot.Break : undefined;
 };
 
+/** The end of something that started at `startedAt` and takes `seconds`. */
+export const plannedEnd = (
+  startedAt: string | null | undefined,
+  seconds: number,
+) => (startedAt ? new Date(Date.parse(startedAt) + seconds * 1000) : undefined);
+
 /**
  * The planned end of a started break: `started_at + duration_seconds`. It
  * doesn't end by itself there, only with "Weiter". `undefined` before it
  * started.
  */
 export const breakEnd = (pause: TimeplanBreak) =>
-  pause.started_at
-    ? new Date(Date.parse(pause.started_at) + pause.duration_seconds * 1000)
-    : undefined;
+  plannedEnd(pause.started_at, pause.duration_seconds);
 
 /** The next act (or finalist) to start. */
 export const nextTimeplanAct = (timeplan: Timeplan) => {
@@ -1039,10 +1043,3 @@ export const formatSize = (bytes: number) => {
     bytes < 1024 ** 3 ? [bytes / 1024 ** 2, "MB"] : [bytes / 1024 ** 3, "GB"];
   return `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} ${unit}`;
 };
-
-/**
- * What an award entry shows while no Kürfotos are: the break image, never
- * random photos; nothing if the entry asks for the clock alone.
- */
-export const awardPicture = (custom: { show_photos: boolean } | undefined) =>
-  custom?.show_photos === false ? undefined : breakImage();

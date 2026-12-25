@@ -1174,6 +1174,120 @@ async fn kuerfotos_can_only_be_shown_during_an_award_entry() {
 }
 
 #[tokio::test]
+async fn a_state_without_the_ceremony_takes_the_photos_off_the_board() {
+    let ceremony = Ceremony::start().await;
+    ceremony.step("timeplan_forward").await;
+    let act = ceremony.setup.act;
+    let state = |name: &'static str, id: Value, blocks: &[&str]| {
+        json!({ "id": id, "name": name, "mode": "together",
+            "rotation_seconds": null, "blocks": blocks })
+    };
+    let ok = |command: &'static str, body: Value| {
+        let ceremony = &ceremony;
+        async move {
+            let response = ceremony.setup.command(command, body).await;
+            assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+            response.body
+        }
+    };
+    let states = ceremony
+        .setup
+        .app
+        .get(
+            "/api/query/list_info_board_states",
+            Some(&ceremony.setup.admin),
+        )
+        .await
+        .body;
+    let clock = states
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Nur Uhr")
+        .unwrap()["id"]
+        .clone();
+    let own = ok(
+        "save_info_board_state",
+        state("Ehrung", Value::Null, &["award"]),
+    )
+    .await["id"]
+        .clone();
+    let entry = ceremony
+        .setup
+        .app
+        .get("/api/query/list_timeplan", Some(&ceremony.setup.admin))
+        .await
+        .body[0]
+        .clone();
+    let choose = |state: Value| {
+        json!({ "id": entry["id"], "kind": "custom", "label": entry["label"],
+            "duration_seconds": entry["duration_seconds"],
+            "earliest_start_time": entry["earliest_start_time"],
+            "info_board_state_id": state })
+    };
+
+    // The entry gets a state without the ceremony.
+    ceremony.show(Some(act)).await.unwrap();
+    ok("edit_timeplan_entry", choose(clock)).await;
+    assert_eq!(ceremony.controllers_see(), None);
+    assert!(ceremony.show(Some(act)).await.is_err());
+
+    // The entry's state loses the block.
+    ok("edit_timeplan_entry", choose(own.clone())).await;
+    ceremony.show(Some(act)).await.unwrap();
+    ok("save_info_board_state", state("Ehrung", own, &["clock"])).await;
+    assert_eq!(ceremony.controllers_see(), None);
+    assert!(ceremony.show(Some(act)).await.is_err());
+}
+
+#[tokio::test]
+async fn a_break_with_the_ceremony_block_shows_photos() {
+    let ceremony = Ceremony::start().await;
+    sqlx::query("DELETE FROM timeplan")
+        .execute(&ceremony.setup.app.db)
+        .await
+        .unwrap();
+    let block = ceremony
+        .setup
+        .command(
+            "add_timeplan_entry",
+            json!({ "kind": "acts", "label": "Ehrungen", "duration_seconds": null,
+                "earliest_start_time": "2026-04-19T09:00:00Z" }),
+        )
+        .await;
+    assert_eq!(block.status, StatusCode::OK, "{:?}", block.body);
+    let states = ceremony
+        .setup
+        .app
+        .get(
+            "/api/query/list_info_board_states",
+            Some(&ceremony.setup.admin),
+        )
+        .await
+        .body;
+    let award = states
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Siegerehrung")
+        .unwrap()["id"]
+        .clone();
+    let order = ceremony
+        .setup
+        .command(
+            "set_block_order",
+            json!({ "timeplan_id": block.body["id"], "slots": [{ "Break": { "id": null,
+                "label": "Ehrung", "duration_seconds": 600, "info_board_state_id": award } },
+                // A block without any start is skipped.
+                { "Act": { "act_id": ceremony.setup.act } }] }),
+        )
+        .await;
+    assert_eq!(order.status, StatusCode::OK, "{:?}", order.body);
+    ceremony.step("timeplan_forward").await;
+    ceremony.show(Some(ceremony.setup.act)).await.unwrap();
+}
+
+#[tokio::test]
 async fn the_board_gets_the_shown_acts_photos_and_switches_and_hides() {
     let ceremony = Ceremony::start().await;
     ceremony.step("timeplan_forward").await;

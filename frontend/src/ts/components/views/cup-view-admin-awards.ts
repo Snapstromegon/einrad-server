@@ -7,6 +7,7 @@ import { PollController, unwrap } from "../../api";
 import { client } from "../../apiClient";
 import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
 import { boardAction, thumbnailUrl } from "../../kuerfotos";
+import { runningBoardState } from "../../info-board";
 import type { schemas } from "../../apiClient";
 import {
   type ControllerMessage,
@@ -27,8 +28,6 @@ import {
   actParticipantsLabel,
   songFile,
   songUrl,
-  TimeplanStatus,
-  timeplanStatus,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
 import "../elements/cup-waveform.js";
@@ -146,7 +145,13 @@ export default class CupViewAdminAwards extends LitElement {
         border-radius: 2px;
       }
 
+      /* Photos, board button and arrows go under a narrow label. */
+      ol li {
+        flex-wrap: wrap;
+      }
+
       ol li .label {
+        flex-basis: 12rem;
         font-size: 1.15em;
       }
 
@@ -186,7 +191,7 @@ export default class CupViewAdminAwards extends LitElement {
 
       @media (max-width: 50rem) {
         #wrapper {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
           grid-template-rows: auto auto auto auto;
           grid-template-areas: "header" "errors" "queue" "search";
           height: auto;
@@ -227,7 +232,7 @@ export default class CupViewAdminAwards extends LitElement {
     const timeplan = await unwrap(
       client.predictTimeplan({ signal, query: { public: true } }),
     );
-    this.atAward = timeplanStatus(timeplan) === TimeplanStatus.Award;
+    this.atAward = !!runningBoardState(timeplan)?.blocks.includes("award");
   });
   // The connection label counts down to the next attempt.
   clock = new PollController(this, 1000, () => this.requestUpdate());
@@ -420,8 +425,8 @@ export default class CupViewAdminAwards extends LitElement {
         this.atAward
           ? nothing
           : html`<span class="muted small"
-              >Kürfotos lassen sich nur während der Siegerehrung im Zeitplan
-              zeigen.</span
+              >Kürfotos lassen sich nur zeigen, während das Info-Board im
+              Zeitplan die Siegerehrung vorsieht.</span
             >`
       }
       ${
@@ -541,7 +546,7 @@ export default class CupViewAdminAwards extends LitElement {
       aria-label="${text}: ${label}"
       title=${
         action === "blocked"
-          ? "Nur während der Siegerehrung im Zeitplan"
+          ? "Nur während das Info-Board die Siegerehrung vorsieht"
           : "Kürfotos auf dem Info-Board"
       }
       data-act=${hide ? nothing : act_id}
