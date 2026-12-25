@@ -30,4 +30,4 @@ The rules and their reasons: [ADR 0042](../adr/0042-shared-frontend-parts-are-st
 - What every use has (an icon, a title, a close button, a row for buttons) belongs to the element, as an attribute or a named slot, never as markup each page repeats.
 - Other content is slotted; style it in the page. Colours only from the tokens (`test/literal-colors.test.js`).
 - Keep form controls native and in the view's tree.
-- Write an error's text right after the `cup-banner`'s opening tag: newlines inside it show.
+- Only error banners show line breaks. Write their text right after the `cup-banner`'s opening tag, or the template's newlines show too.
