@@ -8,7 +8,7 @@ Views grew up to 94 kB, several of them with their own copy of a message box, a 
 
 We deliberately have **no `cup-button`, `cup-input` or `cup-field`**. A control inside another shadow root is not part of the view's `<form>`: it is missing from `FormData`, Enter no longer submits, validation and password managers lose it, and `<label>` can't reach it. Buttons and inputs stay native and get their look from the shared styles.
 
-Elements take **properties in and send events out**, slot their content so the page's styles still apply to it, and use only the colour tokens (ADR 0008). One exception: where an element needs a command's result, e.g. to close its editor only on success, the page passes the command runner in as a property (`change` of `cup-judges-units`).
+Elements take **properties in and send events out**, own what every use has (the tone's icon, the title, the close button) as attributes and named slots, slot the rest so the page's styles still apply to it, and use only the colour tokens (ADR 0008). One exception: where an element needs a command's result, e.g. to close its editor only on success, the page passes the command runner in as a property (`change` of `cup-judges-units`).
 
 `cup-dialog` is a `popover="auto"`, not a `<dialog>` with `showModal()`: it keeps what the questions it replaces did, a click on the backdrop dismisses it without more code. The price: the page behind is not inert, and the focus stays on the opener until the user moves it into the dialog.
 

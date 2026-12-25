@@ -707,10 +707,7 @@ export default class CupClubPortal extends LitElement {
     if (!data) {
       return this.data.status === TaskStatus.ERROR
         ? html`<div class="layout">
-            <cup-banner tone="error">
-              Der Verein konnte nicht geladen werden:
-              ${errorMessage(this.data.error)}
-            </cup-banner>
+            <cup-banner tone="error">Der Verein konnte nicht geladen werden: ${errorMessage(this.data.error)}</cup-banner>
           </div>`
         : html`<p class="loading">Lädt Verein…</p>`;
     }

@@ -64,8 +64,7 @@ export default class CupViewVerifyEmail extends LitElement {
           pending: () => html`<p>Verifiziere Email...</p>`,
           error: () =>
             html`<cup-banner tone="error"
-              >Fehler: ${(this.verificationTask.error as Error).message}</cup-banner
-            >`,
+              >Fehler: ${(this.verificationTask.error as Error).message}</cup-banner>`,
         })}
         <a href="/">Zurück zur Startseite</a>
       </div>

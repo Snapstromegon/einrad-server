@@ -406,8 +406,7 @@ export default class CupViewAdminMails extends LitElement {
           ? html`, ${mailCount(notSent)} nicht – siehe „Gesendet“. Du kannst
               die Vereine erneut auswählen und noch einmal senden.`
           : "."
-      }</cup-banner
-    >`;
+      }</cup-banner>`;
   }
 
   private renderLog(log: SentClubMail[]) {

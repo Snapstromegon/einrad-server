@@ -50,18 +50,8 @@ export default class CupJudgesDoubleJury extends LitElement {
         --dialog-width: 36rem;
       }
 
-      cup-dialog h3 {
-        margin-top: 0;
-      }
-
       cup-dialog select {
         max-width: 100%;
-      }
-
-      cup-dialog .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
       }
 
       .members-list {
@@ -187,8 +177,10 @@ export default class CupJudgesDoubleJury extends LitElement {
           ${sessionLabel(unit, session)}
         </option>`,
     );
-    return html`<cup-dialog label="Doppeljury" @closed=${this.onClosed}>
-      <h3>Doppeljury ${draft.id ? "bearbeiten" : "anlegen"}</h3>
+    return html`<cup-dialog
+      heading="Doppeljury ${draft.id ? "bearbeiten" : "anlegen"}"
+      @closed=${this.onClosed}
+    >
       <p class="muted small">
         Durchgänge eines Tages an einem Tisch: ihre Platznummern laufen in
         dieser Reihenfolge weiter. Leere Felder zählen automatisch nach den
@@ -208,16 +200,15 @@ export default class CupJudgesDoubleJury extends LitElement {
           ${options}
         </select>
       </p>
-      <div class="actions">
-        <button
-          class="btn primary"
-          ?disabled=${this.saving || draft.members.length < 2}
-          @click=${this.onDoubleSave}
-        >
-          Speichern
-        </button>
-        <button class="btn" @click=${this.close}>Abbrechen</button>
-      </div>
+      <button slot="actions" class="btn" @click=${this.close}>Abbrechen</button>
+      <button
+        slot="actions"
+        class="btn primary"
+        ?disabled=${this.saving || draft.members.length < 2}
+        @click=${this.onDoubleSave}
+      >
+        Speichern
+      </button>
     </cup-dialog>`;
   }
 

@@ -974,9 +974,8 @@ export default class CupClubStepJury extends LitElement {
         </p>
       </div>
 
-      <cup-banner tone="info">
-        <i class="material-icon">gavel</i>
-        <span class="grow">${this.infoText(rules?.min_age ?? 15)}</span>
+      <cup-banner tone="info" icon="gavel">
+        ${this.infoText(rules?.min_age ?? 15)}
       </cup-banner>
       ${this.renderObligation()}
       ${

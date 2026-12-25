@@ -229,18 +229,7 @@ export default class CupClubActRiders extends LitElement {
     if (!text) {
       return nothing;
     }
-    return html`<cup-banner tone=${level} role="alert">
-      <i class="material-icon">${level === "error" ? "error" : "warning"}</i>
-      <span class="grow">${text}</span>
-      <button
-        class="icon-btn"
-        title="Schließen"
-        aria-label="Schließen"
-        @click=${level === "error" ? this.clearError : this.clearWarning}
-      >
-        close
-      </button>
-    </cup-banner>`;
+    return html`<cup-banner tone=${level} role="alert" dismissible @dismiss=${level === "error" ? this.clearError : this.clearWarning}>${text}</cup-banner>`;
   }
 
   renderGroupNote(group: ClubGroup) {

@@ -1,7 +1,7 @@
-// The shared elements in both schemes side by side, for checking them while
-// working on them: `npm run dev`, then /gallery.html. Not part of the build.
-import { css, html, LitElement } from "lit";
-import { customElement } from "lit/decorators.js";
+// The shared elements in both schemes side by side, for checking them:
+// /gallery.html on the dev server and on every instance, not linked anywhere.
+import { css, html, LitElement, nothing } from "lit";
+import { customElement, query, state } from "lit/decorators.js";
 import "./components/ui/cup-banner.js";
 import type CupDialog from "./components/ui/cup-dialog.js";
 import "./components/ui/cup-dialog.js";
@@ -10,17 +10,19 @@ import { darkColors, lightColors } from "./styles/theme";
 
 const tones = ["error", "warn", "ok", "info"] as const;
 
-const banners = () =>
-  tones.map(
-    (tone) =>
-      html`<cup-banner tone=${tone}
-        ><i class="material-icon">info</i
-        ><span class="grow">cup-banner ${tone}</span
-        ><button class="icon-btn" aria-label="Schließen">
-          close
-        </button></cup-banner
-      >`,
-  );
+const banners = () => [
+  ...tones.map(
+    (tone) => html`<cup-banner tone=${tone}>tone: ${tone}</cup-banner>`,
+  ),
+  html`<cup-banner tone="info" icon="lock">icon="lock"</cup-banner>`,
+  html`<cup-banner tone="ok" dismissible>dismissible</cup-banner>`,
+  html`<cup-banner tone="warn" dismissible>
+    With a button in the actions slot, which moves below the text where there is
+    little space.
+    <button slot="actions">Action</button>
+  </cup-banner>`,
+  html`<cup-banner tone="error">Two lines\nfrom the server</cup-banner>`,
+];
 
 @customElement("cup-gallery")
 export class CupGallery extends LitElement {
@@ -45,21 +47,48 @@ export class CupGallery extends LitElement {
     `,
   ];
 
+  /** The scheme whose dialog is open. */
+  @state() private asking?: string;
+  @state() private warning = false;
+  @query("cup-dialog") private dialog?: CupDialog;
+
   override render() {
     return ["light", "dark"].map(
       (scheme) =>
         html`<section class=${scheme}>
           ${banners()}
-          <button @click=${this.open}>cup-dialog</button>
+          <button data-scheme=${scheme} @click=${this.open}>cup-dialog</button>
+          <button data-scheme=${scheme} data-warning @click=${this.open}>
+            cup-dialog warning
+          </button>
+          ${this.asking === scheme ? this.renderDialog() : nothing}
         </section>`,
     );
   }
 
-  private open() {
-    const dialog = document.createElement("cup-dialog") as CupDialog;
-    dialog.label = "Beispiel";
-    dialog.textContent = "cup-dialog: Escape oder Klick daneben schließt.";
-    dialog.addEventListener("closed", () => dialog.remove());
-    this.shadowRoot?.append(dialog);
+  private open(e: Event) {
+    const { scheme, warning } = (e.currentTarget as HTMLElement).dataset;
+    this.warning = warning !== undefined;
+    this.asking = scheme;
+  }
+
+  private close() {
+    this.dialog?.close();
+  }
+
+  private onClosed() {
+    this.asking = undefined;
+  }
+
+  private renderDialog() {
+    return html`<cup-dialog
+      heading="heading"
+      ?warning=${this.warning}
+      @closed=${this.onClosed}
+    >
+      <p>Escape or a click beside it closes it.</p>
+      <button slot="actions" @click=${this.close}>Cancel</button>
+      <button slot="actions" @click=${this.close}>Save</button>
+    </cup-dialog>`;
   }
 }

@@ -136,20 +136,10 @@ export default class CupJudgesUnits extends LitElement {
         --dialog-width: 36rem;
       }
 
-      cup-dialog h3 {
-        margin-top: 0;
-      }
-
       cup-dialog li label {
         display: flex;
         gap: 0.5rem;
         align-items: flex-start;
-      }
-
-      cup-dialog .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
       }
     `,
     cardTableStyles,
@@ -511,10 +501,10 @@ export default class CupJudgesUnits extends LitElement {
       </li>`;
     });
     return html`<cup-dialog
-      label="Durchgänge zusammenführen"
+      heading="Durchgänge zusammenführen"
+      warning
       @closed=${this.onMergeClosed}
     >
-      <h3>Durchgänge zusammenführen</h3>
       <p>
         Welche Einteilungen sollen im verbleibenden Durchgang bleiben? Die
         anderen werden gelöscht.
@@ -523,16 +513,17 @@ export default class CupJudgesUnits extends LitElement {
         ${items}
       </ul>
       <p><b>${mergeSummary(rows, keep)}</b></p>
-      <div class="actions">
-        <button
-          class="btn danger"
-          ?disabled=${this.saving}
-          @click=${this.onMergeConfirm}
-        >
-          Zusammenführen
-        </button>
-        <button class="btn" @click=${this.closeMerge}>Abbrechen</button>
-      </div>
+      <button slot="actions" class="btn" @click=${this.closeMerge}>
+        Abbrechen
+      </button>
+      <button
+        slot="actions"
+        class="btn danger"
+        ?disabled=${this.saving}
+        @click=${this.onMergeConfirm}
+      >
+        Zusammenführen
+      </button>
     </cup-dialog>`;
   }
 

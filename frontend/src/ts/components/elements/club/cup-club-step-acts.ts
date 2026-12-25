@@ -597,8 +597,7 @@ export default class CupClubStepActs extends LitElement {
         }
         ${
           this.onlyOpen && total > 0 && openCount === 0
-            ? html`<cup-banner tone="ok">
-              <i class="material-icon">task_alt</i> Bei allen Küren ist alles
+            ? html`<cup-banner tone="ok" icon="task_alt">Bei allen Küren ist alles
               erledigt.
             </cup-banner>`
             : nothing
@@ -673,15 +672,10 @@ export default class CupClubStepActs extends LitElement {
           >${riderName(s)}</span
         >`,
     );
-    return html`<cup-banner tone="warn">
-      <i class="material-icon">person_off</i>
-      <span class="grow"
-        >${
-          riders.length === 1 ? "Diese FahrerIn ist" : "Diese FahrerInnen sind"
-        }
+    return html`<cup-banner tone="warn" icon="person_off">
+      ${riders.length === 1 ? "Diese FahrerIn ist" : "Diese FahrerInnen sind"}
         noch in keiner Kür. Legt eine Kür für sie an oder fügt sie einer Kür
-        hinzu. <span class="unassigned">${chips}</span></span
-      >
+        hinzu. <span class="unassigned">${chips}</span>
     </cup-banner>`;
   }
 
@@ -692,24 +686,19 @@ export default class CupClubStepActs extends LitElement {
     return html`${
       this.canRegister
         ? nothing
-        : html`<cup-banner tone="info">
-          <i class="material-icon">lock</i>
-          <span class="grow"
-            >Der Meldeschluss ist vorbei – Küren können nicht mehr angelegt oder
+        : html`<cup-banner tone="info" icon="lock">
+          Der Meldeschluss ist vorbei – Küren können nicht mehr angelegt oder
             entfernt
             werden.${
               this.canUpload ? " Titel und Musik könnt ihr noch ändern." : ""
-            }</span
-          >
+            }
         </cup-banner>`
     }
     ${
       this.canUpload
         ? nothing
-        : html`<cup-banner tone="warn">
-          <i class="material-icon">music_off</i>
-          <span class="grow"
-            >Der Musik-Einsendeschluss${musicEnd ? ` am ${musicEnd}` : ""} ist
+        : html`<cup-banner tone="warn" icon="music_off">
+          Der Musik-Einsendeschluss${musicEnd ? ` am ${musicEnd}` : ""} ist
             vorbei: Kürtitel, Beschreibung und Musik können nur noch vom
             Veranstalter geändert
             werden.${
@@ -719,39 +708,18 @@ export default class CupClubStepActs extends LitElement {
                     >${this.competition.contact_email}</a
                   >.`
                 : nothing
-            }</span
-          >
+            }
         </cup-banner>`
     }
     ${
       this.error
-        ? html`<cup-banner tone="error">
-          <i class="material-icon">error</i>
-          <span class="grow">${this.error}</span>
-          <button
-            class="icon-btn"
-            title="Schließen"
-            aria-label="Schließen"
-            @click=${this.clearError}
-          >
-            close
-          </button>
-        </cup-banner>`
+        ? html`<cup-banner tone="error" dismissible @dismiss=${this.clearError}>${this.error}</cup-banner>`
         : nothing
     }
     ${
       this.notice
-        ? html`<cup-banner tone="ok">
-          <i class="material-icon">check_circle</i>
-          <span class="grow">${this.notice}</span>
-          <button
-            class="icon-btn"
-            title="Schließen"
-            aria-label="Schließen"
-            @click=${this.clearNotice}
-          >
-            close
-          </button>
+        ? html`<cup-banner tone="ok" dismissible @dismiss=${this.clearNotice}>
+          ${this.notice}
         </cup-banner>`
         : nothing
     }`;
@@ -913,9 +881,8 @@ export default class CupClubStepActs extends LitElement {
     if (this.data.riders.length === 0) {
       return html`<div class="new-form">
         <cup-banner tone="info">
-          <i class="material-icon">info</i>
-          <span class="grow">Legt zuerst FahrerInnen an.</span>
-          <button class="btn small" @click=${this.goToRiders}>
+          Legt zuerst FahrerInnen an.
+          <button slot="actions" class="btn small" @click=${this.goToRiders}>
             Zu den FahrerInnen
           </button>
         </cup-banner>
@@ -984,11 +951,8 @@ export default class CupClubStepActs extends LitElement {
   renderNoRiders(text: string) {
     return html`<div class="new-form">
       <cup-banner tone="info">
-        <i class="material-icon">info</i>
-        <span class="grow"
-          >${text} Legt eine neue FahrerIn an oder ändert die Küren unten.</span
-        >
-        <button class="btn small" @click=${this.goToRiders}>
+        ${text} Legt eine neue FahrerIn an oder ändert die Küren unten.
+        <button slot="actions" class="btn small" @click=${this.goToRiders}>
           <i class="material-icon">person_add</i> Zu den FahrerInnen
         </button>
       </cup-banner>
@@ -1161,10 +1125,8 @@ export default class CupClubStepActs extends LitElement {
             Ihr habt schon eine Gruppe „${action.group.group_name}“.
           </p>`
           : action?.kind === "join"
-            ? html`<cup-banner tone="info">
-                <i class="material-icon">handshake</i>
-                <span class="grow"
-                  >„${action.group.group_name}“ gibt es schon:
+            ? html`<cup-banner tone="info" icon="handshake">
+                „${action.group.group_name}“ gibt es schon:
                   ${actTypeLabels[action.group.act_type]} von
                   ${action.group.owner_club_name ?? "einem anderen Verein"}
                   (${countRiders(action.group.regular_count)}${
@@ -1173,8 +1135,7 @@ export default class CupClubStepActs extends LitElement {
                       : ""
                   }).
                   Wählt eure FahrerInnen, um der gemeinsamen Gruppe
-                  beizutreten.</span
-                >
+                  beizutreten.
               </cup-banner>
               ${this.renderPickerGrid(
                 this.joinMembers,
@@ -1607,31 +1568,17 @@ export default class CupClubStepActs extends LitElement {
         : nothing;
     }
     const bad = problem.tone === "bad";
-    return html`<cup-banner tone=${bad ? "error" : "warn"} role="alert">
-      <i class="material-icon">${bad ? "error" : "warning"}</i>
-      <span class="grow">${problem.label}</span>
-    </cup-banner>`;
+    return html`<cup-banner tone=${bad ? "error" : "warn"} role="alert">${problem.label}</cup-banner>`;
   }
 
   /** The error of the act's last music upload, right below its upload form. */
   renderUploadError(act: ClubAct) {
     const message = this.uploadErrors.get(act.id);
     return message
-      ? html`<cup-banner tone="error">
-          <i class="material-icon">error</i>
-          <span class="grow">${message}</span>
-          <button
-            class="icon-btn"
-            title="Schließen"
-            aria-label="Schließen"
-            @click=${
-              // eslint-disable-next-line lit/no-template-arrow
-              () => this.setUploadError(act.id, null)
-            }
-          >
-            close
-          </button>
-        </cup-banner>`
+      ? html`<cup-banner tone="error" dismissible @dismiss=${
+          // eslint-disable-next-line lit/no-template-arrow
+          () => this.setUploadError(act.id, null)
+        }>${message}</cup-banner>`
       : nothing;
   }
 
