@@ -2472,8 +2472,8 @@ export default class CupViewAdminTimeplan extends LitElement {
     ) {
       return;
     }
+    // The server hands the start on.
     await this.command("Löschen fehlgeschlagen", async () => {
-      await applyCarryOver(carry);
       await unwrap(
         client.deleteTimeplanEntry({
           body: { id: entry.id },

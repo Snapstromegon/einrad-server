@@ -2,7 +2,7 @@ import { Task, TaskStatus } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, PollController, unwrap } from "../../api";
+import { errorMessage, failureText, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -60,9 +60,13 @@ interface Data {
   finals: schemas.Final[];
 }
 
-/** Sends one command of an edit. */
-const send = async ({ command, body }: Step) =>
-  unwrap(client[command]({ body: body as never }));
+/** Sends the command of an edit. Returns whether it changed something. */
+const send = async ({ command, body }: Step) => {
+  const answer: { changed?: boolean } = await unwrap(
+    client[command]({ body: body as never }),
+  );
+  return answer.changed !== false;
+};
 
 const LEVELS = Object.keys(levelNames) as Level[];
 const DISCIPLINES = ["male", "female", "pair", "group"] as const;
@@ -195,6 +199,8 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   @state() private problem = "";
 
   @state() private busy = false;
+  /** A change made here can be taken back. */
+  @state() private undoable = false;
 
   @query("cup-timeline") private timeline?: CupTimeline;
   @query("cup-timeline-form") private form?: CupTimelineForm;
@@ -397,8 +403,6 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     this.problem = "";
     const intent = e.detail;
     let next: TimelineSelect | undefined;
-    let done = 0;
-    let total = 0;
     let saved = false;
     try {
       const [entries, prediction] = await Promise.all([
@@ -410,10 +414,8 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         this.problem = planned.refusal;
         return;
       }
-      total = planned.steps.length;
-      for (const step of planned.steps) {
-        await send(step);
-        done++;
+      if (planned.step && (await send(planned.step))) {
+        this.undoable = true;
       }
       if (intent.type === "add") {
         this.adding = undefined;
@@ -423,8 +425,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         next = { clip: `block:${intent.to}`, part: intent.slot };
       }
     } catch (error) {
-      const partly = done ? ` nach ${done} von ${total} Schritten` : "";
-      this.problem = `Speichern${partly} fehlgeschlagen: ${errorMessage(error)}`;
+      this.problem = failureText("Speichern fehlgeschlagen", error);
     } finally {
       await this.data.run();
       // Only now is it there to select.
@@ -433,6 +434,23 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
       if (saved) {
         this.form?.saved();
       }
+    }
+  }
+
+  private async onUndo() {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.problem = "";
+    try {
+      await unwrap(client.undoTimeplanChange());
+    } catch (error) {
+      this.problem = failureText("Rückgängig fehlgeschlagen", error);
+    } finally {
+      this.undoable = false;
+      await this.data.run();
+      this.busy = false;
     }
   }
 
@@ -539,6 +557,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         </button>
       </span>
       <button class="btn small" @click=${this.onAddButton}>Hinzufügen</button>
+      ${this.renderUndo()}
       <button class="btn small" @click=${this.onNow}>Zu jetzt</button>
       <button class="btn small" aria-pressed=${this.vertical} @click=${this.onOrientation}>
         Vertikal
@@ -557,9 +576,18 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     </div>`;
   }
 
+  private renderUndo() {
+    return this.undoable
+      ? html`<button class="btn small" ?disabled=${this.busy} @click=${this.onUndo}>
+          Rückgängig
+        </button>`
+      : nothing;
+  }
+
   private renderTimeline(data: Data, list: Clip[]) {
     if (!list.length) {
       return html`<p class="empty">Der Zeitplan ist noch leer.</p>
+        ${this.renderUndo()}
         <cup-timeline-inspector @close=${this.onClose}>
           ${this.renderProblem()} ${this.renderForm(data, list)}
         </cup-timeline-inspector>`;
