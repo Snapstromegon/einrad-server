@@ -282,13 +282,25 @@ a Systemadmin turns that on in the System view ("Videos der Videoqualifikation
 auf dem Server herunterladen"). It is off by default; then nothing is fetched
 or stored and the submitted link is kept. When on, a competition with the video
 qualification enabled downloads, whatever its submission. A video may be 10 GiB
-and all copies are unlimited together unless a Systemadmin sets other limits in the
+and all videos are unlimited together unless a Systemadmin sets other limits in the
 System view (both in GiB). The copies live
 in `data_path/video_downloads` and are served only to the Musiksteuerung and
 admins. The server fetches only public internet addresses (loopback, private,
 link-local and metadata addresses are refused). See ADR 0035.
 
+An organizer can also upload a video file for a video act, or one with a video
+application, on the Küren page or in the application's review, e.g. when a
+download doesn't work, whether downloads are on or not. It wins
+over a downloaded copy, counts towards the same limits and is kept in
+`data_path/video_uploads`: **back that folder up yourself**, it can't be
+fetched again. A reverse proxy in front of the server has to allow request
+bodies of that size.
+
 ## Kürfotos
+
+The Fotograf links photos to acts on their page (tab "Fotos") or at an act:
+any photo of the source, narrowed by folder, one by one or as a range. The
+chosen folders are remembered per device.
 
 Photos linked to acts are kept on the server, the originals in
 `data_path/photos/original` (`photos/resized` is rebuilt from them). Database
@@ -377,9 +389,17 @@ Event day setup:
   „Pause“ of the same length instead.
 - **Photos:** set `[competition.photos] source` (see
   `competition.example.toml`): a Nextcloud folder over WebDAV with a user and
-  an app password, a Nextcloud share link, or a local folder. The server lists
-  it every 5 s (the folder and its direct subfolders) and gets the images from
-  Nextcloud scaled down to 1920 px where it can. It reads the competition's
+  an app password, a Nextcloud share link, or a local folder. Instead of typing
+  a folder, the competition editor can use a saved Nextcloud login (see the
+  Nextcloud profiles of the video qualification) with a folder picked in its
+  tree, one of the event or of the system. "Verbindung
+  testen" checks the source before saving. The login is not part of the
+  competition file. The server lists
+  its whole folder tree every 5 s (from Nextcloud only the folders that
+  changed) and gets the images from Nextcloud scaled down to 1920 px where it
+  can. The info board only shows photos of the folder and its direct
+  subfolders; deeper ones can still be linked as Kürfotos. It reads the
+  competition's
   photo settings just as often, so a changed source is picked up without a
   restart. The music control shows the newest photo below the act ("Nach der
   Kür auf dem Info-Board") and can hide it from the info board until the

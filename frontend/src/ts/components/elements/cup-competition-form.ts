@@ -1,7 +1,7 @@
 import { Task } from "@lit/task";
 import { renderLoadingTask } from "../../task";
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, query, state } from "lit/decorators.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import {
@@ -24,6 +24,8 @@ import { SYSTEM_STATUS_CHANGED } from "../../contexts/systemStatus";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { darkColors, displayColors, lightColors } from "../../styles/theme";
+import "./cup-photo-source.js";
+import type CupPhotoSource from "./cup-photo-source.js";
 
 type Settings = schemas.CompetitionSettings;
 type Competition = schemas.Competition;
@@ -90,16 +92,6 @@ export default class CupCompetitionForm extends LitElement {
 
       label small {
         color: var(--color-text-muted);
-      }
-
-      .password {
-        display: flex;
-        gap: 0.25rem;
-      }
-
-      .password input {
-        flex: 1;
-        min-width: 0;
       }
 
       input[readonly] {
@@ -202,7 +194,6 @@ export default class CupCompetitionForm extends LitElement {
   @state() private error = "";
   @state() private saved = false;
   @state() private warnings: string[] = [];
-  @state() private showPassword = false;
   /** Whether the jury rules' fields show. */
   @state() private jury = false;
   /** The Verwendungszweck's prefix as typed, for its example. */
@@ -213,6 +204,8 @@ export default class CupCompetitionForm extends LitElement {
   @state() private colorErrors: Partial<Record<ColorRole, string>> = {};
   /** The default colors built into the frontend. */
   private defaults = defaultColors();
+
+  @query("cup-photo-source") private photoSource!: CupPhotoSource;
 
   private settings = new Task(this, {
     task: async () => {
@@ -248,7 +241,6 @@ export default class CupCompetitionForm extends LitElement {
   private renderForm(settings: Settings) {
     const c = settings.competition;
     const jury = c.jury;
-    const photos = settings.photos;
     const defaults = settings.feature_defaults;
     const warnings = this.warnings.map(
       (warning) =>
@@ -564,50 +556,8 @@ export default class CupCompetitionForm extends LitElement {
               />
               <small>Der QR-Code auf dem Info-Board.</small></label
             >
-            <label
-              >Fotoquelle
-              <input
-                class="inline"
-                name="photos_source"
-                .value=${photos?.source ?? ""}
-              />
-              <small>Nextcloud-Ordner (WebDAV), Freigabe-Link oder lokaler
-                Ordner. Leer: keine Fotos.</small></label
-            >
-            <label
-              >Benutzer
-              <input
-                class="inline"
-                name="photos_user"
-                autocomplete="off"
-                .value=${photos?.user ?? ""}
-              />
-              <small>Nur für einen Nextcloud-Ordner.</small></label
-            >
-            <label
-              >Passwort
-              <span class="password">
-                <input
-                  class="inline"
-                  type=${this.showPassword ? "text" : "password"}
-                  name="photos_password"
-                  autocomplete="off"
-                  .value=${photos?.password ?? ""}
-                />
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title=${this.showPassword ? "Passwort verbergen" : "Passwort zeigen"}
-                  aria-label=${this.showPassword ? "Passwort verbergen" : "Passwort zeigen"}
-                  aria-pressed=${this.showPassword}
-                  @click=${this.togglePassword}
-                >
-                  ${this.showPassword ? "visibility_off" : "visibility"}
-                </button>
-              </span>
-              <small>App-Passwort oder das Passwort der Freigabe.</small></label
-            >
           </div>
+          <cup-photo-source .settings=${settings}></cup-photo-source>
         </fieldset>
 
         <fieldset>
@@ -808,10 +758,6 @@ export default class CupCompetitionForm extends LitElement {
     this.jury = (event.target as HTMLInputElement).checked;
   }
 
-  private togglePassword() {
-    this.showPassword = !this.showPassword;
-  }
-
   private async save(event: SubmitEvent) {
     event.preventDefault();
     const settings = this.settings.value;
@@ -870,20 +816,17 @@ export default class CupCompetitionForm extends LitElement {
       replacements_get_medal: form.has("replacements_get_medal"),
       finals_get_certificates: form.has("finals_get_certificates"),
     };
-    const source = text("photos_source");
-    const photos = source
-      ? {
-          source,
-          user: optional("photos_user"),
-          password: raw("photos_password") || null,
-        }
-      : null;
+    const photos = this.photoSource.value();
+    if (!photos) {
+      this.error = "Bitte ein Nextcloud-Profil wählen.";
+      return;
+    }
     this.error = "";
     this.warnings = [];
     this.busy = true;
     try {
       const result = await unwrap(
-        client.editCompetition({ body: { competition, photos } }),
+        client.editCompetition({ body: { competition, ...photos } }),
       );
       this.warnings = result.warnings;
       this.saved = true;

@@ -1,10 +1,13 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
+import "./cup-video-upload.js";
+import "./cup-video-watch.js";
 
 type Application = schemas.VideoApplicationSummary;
 
@@ -91,8 +94,11 @@ export default class CupVideoApplications extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback?.();
-    void this.run("Anträge nicht geladen", () => Promise.resolve());
+    void this.reload();
   }
+
+  private reload = () =>
+    this.run("Anträge nicht geladen", () => Promise.resolve());
 
   /** Runs `change`, then shows the applications it leaves. */
   private async run(context: string, change: () => Promise<unknown>) {
@@ -179,9 +185,9 @@ export default class CupVideoApplications extends LitElement {
     const applications = this.applications ?? [];
     // The overview shows the panel only once there is something to check.
     if (!applications.length && !this.error) return nothing;
-    const shown = applications
-      .filter((a) => !this.filter || a.status === this.filter)
-      .map((a) => this.renderApplication(a));
+    const shown = applications.filter(
+      (a) => !this.filter || a.status === this.filter,
+    );
     return html`<section>
       <h2>Anträge auf Videoqualifikation</h2>
       ${
@@ -190,7 +196,14 @@ export default class CupVideoApplications extends LitElement {
           : nothing
       }
       <div class="toolbar">${this.renderFilters(applications)}</div>
-      ${shown}
+      ${
+        // Keyed: a row's running upload stays with its act.
+        repeat(
+          shown,
+          (a) => a.act_id,
+          (a) => this.renderApplication(a),
+        )
+      }
     </section>`;
   }
 
@@ -299,6 +312,10 @@ export default class CupVideoApplications extends LitElement {
       a.status,
       "muted",
     ];
+    // Changes with the video on the server; without one, `undefined`.
+    const version =
+      a.upload?.uploaded_at ??
+      (a.download.state === "ready" ? a.download.downloaded_at : undefined);
     const history = a.history
       .map((entry) => `${time(entry.at)} ${KIND[entry.kind] ?? entry.kind}`)
       .join(" · ");
@@ -334,6 +351,28 @@ export default class CupVideoApplications extends LitElement {
         }
       </p>
       ${this.renderDownload(a)}
+      ${
+        version
+          ? html`<p>
+              Video auf dem Server:
+              <cup-video-watch
+                act-id=${a.act_id}
+                act-name=${a.act_name}
+                .version=${version}
+              ></cup-video-watch>
+            </p>`
+          : nothing
+      }
+      <p>
+        ${a.upload ? "Hochgeladene Videodatei (hat Vorrang):" : nothing}
+        <cup-video-upload
+          act-id=${a.act_id}
+          act-name=${a.act_name}
+          takes-video
+          ?uploaded=${!!a.upload}
+          @changed=${this.reload}
+        ></cup-video-upload>
+      </p>
       <form data-act-id=${a.act_id} @submit=${this.decide}>
         <input
           class="inline"

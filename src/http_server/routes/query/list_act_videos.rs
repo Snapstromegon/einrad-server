@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use axum::{Extension, Json};
 use serde::Serialize;
+use time::OffsetDateTime;
 use tracing::instrument;
 use utoipa::ToSchema;
 
@@ -12,23 +15,35 @@ use crate::{
     video_applications::{
         ApplicationStatus, DownloadInfo, DownloadRow, download_info, load_settings,
     },
+    video_uploads::UploadInfo,
 };
 
-/// An act's video application as the Küren page shows it.
+/// An act's video as the Küren page shows it: its application, its uploaded
+/// file, or both.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ActVideo {
     pub act_id: ActId,
+    pub application: Option<ActVideoApplication>,
+    /// Wins over the downloaded copy.
+    pub upload: Option<UploadInfo>,
+    /// Changes with the video on the server; `null` without one.
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ActVideoApplication {
     pub status: ApplicationStatus,
     pub download: DownloadInfo,
-    /// The submitted URL, to play when there is no downloaded copy. Only for
-    /// who can play videos; `null` for everyone else.
+    /// The submitted URL, to play when the server has no video. Only for who
+    /// can play videos; `null` for everyone else.
     pub video_url: Option<String>,
 }
 
-/// The video applications of all acts with their review status and download
-/// state, for the chip on the Küren page, and the submitted URL for who may
-/// play it (`ControlMusic` or `ManageCompetition`). For everyone who sees the
-/// Küren page: `PlanCompetition` or `CheckSongs`.
+/// The videos of all acts: the applications with their review status and
+/// download state, for the chip on the Küren page, and the submitted URL for
+/// who may play it (`ControlMusic` or `ManageCompetition`), and the uploaded
+/// files. For everyone who sees the Küren page: `PlanCompetition` or
+/// `CheckSongs`.
 #[utoipa::path(
     get,
     tags=["query", "video-qualification"],
@@ -76,14 +91,38 @@ pub async fn list_act_videos(
     })
     .fetch_all(&mut *conn)
     .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(act_id, status, url, download)| ActVideo {
-                act_id,
+    let uploads: Vec<(ActId, i64, OffsetDateTime)> =
+        sqlx::query_as("SELECT act_id, size, uploaded_at FROM act_video_uploads")
+            .fetch_all(&mut *conn)
+            .await?;
+    let mut uploads: HashMap<ActId, UploadInfo> = uploads
+        .into_iter()
+        .map(|(act_id, size, uploaded_at)| (act_id, UploadInfo { size, uploaded_at }))
+        .collect();
+    let mut versions: HashMap<ActId, String> =
+        sqlx::query_as("SELECT act_id, file FROM view_act_video")
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect();
+    let mut videos: Vec<ActVideo> = rows
+        .into_iter()
+        .map(|(act_id, status, url, download)| ActVideo {
+            act_id,
+            application: Some(ActVideoApplication {
                 status,
                 download: download_info(download, active),
                 video_url: may_play.then_some(url),
-            })
-            .collect(),
-    ))
+            }),
+            upload: uploads.remove(&act_id),
+            version: versions.remove(&act_id),
+        })
+        .collect();
+    videos.extend(uploads.into_iter().map(|(act_id, upload)| ActVideo {
+        act_id,
+        application: None,
+        upload: Some(upload),
+        version: versions.remove(&act_id),
+    }));
+    Ok(Json(videos))
 }

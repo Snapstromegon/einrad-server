@@ -44,6 +44,10 @@ pub struct SystemSettingsView {
     /// How many downloaded copies are stored now, and their bytes.
     pub stored_videos: i64,
     pub stored_video_bytes: i64,
+    /// How many uploaded videos are stored, and their bytes. The storage cap
+    /// counts them together with the downloaded copies.
+    pub uploaded_videos: i64,
+    pub uploaded_video_bytes: i64,
     /// The Nextcloud profiles of all events, without secrets.
     pub nextcloud_profiles: Vec<NextcloudProfile>,
     /// The share roots of all events, without secrets.
@@ -78,6 +82,10 @@ pub async fn get_system_settings(
     )
     .fetch_one(&db)
     .await?;
+    let (uploaded_videos, uploaded_video_bytes): (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM act_video_uploads")
+            .fetch_one(&db)
+            .await?;
     Ok(Json(SystemSettingsView {
         jwt_secret_set: settings.jwt_secret.is_some(),
         official_video_form_url: settings.official_video_form_url,
@@ -90,6 +98,8 @@ pub async fn get_system_settings(
         ffmpeg_max_jobs_default: system_settings::DEFAULT_FFMPEG_MAX_JOBS,
         stored_videos,
         stored_video_bytes,
+        uploaded_videos,
+        uploaded_video_bytes,
         nextcloud_profiles,
         share_roots,
     }))

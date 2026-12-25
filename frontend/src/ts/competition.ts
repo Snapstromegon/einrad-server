@@ -128,3 +128,42 @@ export const deriveCompetitionId = (
   const base = slug.slice(0, room).replace(/-$/, "");
   return [base, suffix].filter(Boolean).join("-");
 };
+
+/**
+ * What a typed photo source is, as the server reads it (`Source::parse`): it
+ * decides whether a user and a password apply.
+ */
+export const photoSourceKind = (
+  source: string,
+): "webdav" | "share" | "local" => {
+  if (!/^\s*https?:\/\//.test(source)) return "local";
+  return source.includes("/s/") && !source.includes(".php/dav")
+    ? "share"
+    : "webdav";
+};
+
+/**
+ * Whether an empty password field keeps the stored one, as the server decides
+ * it: for a folder of the same server and user, or the same share link.
+ */
+export const keepsPhotoPassword = (
+  stored: { source: string; user?: string | null },
+  source: string,
+  user: string,
+) => {
+  const kind = photoSourceKind(source);
+  if (kind === "local" || kind !== photoSourceKind(stored.source)) return false;
+  if (kind === "share") return source.trim() === stored.source;
+  // `URL.parse` needs Safari 18.
+  const origin = (url: string) => {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return undefined;
+    }
+  };
+  return (
+    origin(source) === origin(stored.source) &&
+    (stored.user ?? "") === user.trim()
+  );
+};

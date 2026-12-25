@@ -26,7 +26,7 @@ pub struct SaveNextcloudProfileBody {
     /// The dedicated read-only WebDAV account.
     username: String,
     /// The app password; write-only. Left out when changing a profile, the
-    /// stored one stays.
+    /// stored one stays, unless the URL or the username changes.
     app_password: Option<String>,
 }
 
@@ -114,6 +114,22 @@ pub async fn save_nextcloud_profile(
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
     let id = if let Some(id) = body.id {
+        // The stored password only ever goes to the address it was typed for.
+        if password.is_none() {
+            let moved = sqlx::query_scalar!(
+                r#"SELECT instance_url <> ? OR username <> ? as "moved!: bool"
+                FROM nextcloud_profiles WHERE id = ? AND scope = ?"#,
+                instance_url,
+                username,
+                id,
+                body.scope
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if moved == Some(true) {
+                return Err(password_again());
+            }
+        }
         let changed = sqlx::query!(
             "UPDATE nextcloud_profiles SET name = ?, instance_url = ?, username = ?,
                 app_password = COALESCE(?, app_password) WHERE id = ? AND scope = ?",
@@ -154,6 +170,13 @@ pub async fn save_nextcloud_profile(
     tx.commit().await?;
     info!("Saved Nextcloud profile {id}");
     Ok(Json(SaveNextcloudProfileResponse { id }))
+}
+
+pub(super) fn password_again() -> HttpError {
+    HttpError::BadRequestMessage(
+        "Bei geänderter URL oder geändertem Benutzernamen braucht es das App-Passwort erneut."
+            .into(),
+    )
 }
 
 /// The UNIQUE constraint on the name is the rule; this words its violation.

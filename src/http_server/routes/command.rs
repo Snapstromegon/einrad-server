@@ -17,6 +17,7 @@ mod create_club_group;
 mod create_competition;
 mod create_db_backup;
 mod decide_video_application;
+mod delete_act_video_upload;
 mod delete_all_video_downloads;
 mod delete_booking;
 mod delete_category;
@@ -137,12 +138,14 @@ mod set_video_playback;
 mod set_video_size_limits;
 mod substitute_reserve;
 mod test_nextcloud_profile;
+pub(super) mod test_photo_source;
 mod test_video_share_root;
 mod timeplan_backward;
 mod timeplan_forward;
 mod unassign_judge;
 mod unlink_kuerfoto;
 mod update_sponsor;
+mod upload_act_video;
 mod upload_sponsor_image;
 mod verify_email;
 
@@ -263,6 +266,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(delete_video_share_root::delete_video_share_root))
         .routes(routes!(test_nextcloud_profile::test_nextcloud_profile))
         .routes(routes!(test_video_share_root::test_video_share_root))
+        .routes(routes!(test_photo_source::test_photo_source))
         .routes(routes!(set_video_form_pdf::set_video_form_pdf))
         .routes(routes!(
             delete_federation_representative::delete_federation_representative
@@ -286,6 +290,7 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(
             delete_all_video_downloads::delete_all_video_downloads
         ))
+        .routes(routes!(delete_act_video_upload::delete_act_video_upload))
         .routes(routes!(
             delete_video_application_pdf::delete_video_application_pdf
         ))
@@ -321,6 +326,12 @@ pub fn get_command_router() -> OpenApiRouter {
                 .routes(routes!(set_competition_logo::set_competition_logo))
                 .routes(routes!(set_break_image::set_break_image))
                 .routes(routes!(upload_sponsor_image::upload_sponsor_image))
+                .layer(DefaultBodyLimit::disable()),
+        )
+        // Videos are streamed to disk, which enforces the system's size limits.
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(upload_act_video::upload_act_video))
                 .layer(DefaultBodyLimit::disable()),
         )
 }

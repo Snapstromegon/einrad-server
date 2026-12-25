@@ -582,19 +582,26 @@ export const songFileForAct = (act: {
 export const songUrl = (file: string) =>
   `/api/query/get_song?file=${encodeURIComponent(file)}`;
 
-/** The downloaded copy of an act's video application (`get_video_application_media`). */
-export const videoMediaUrl = (actId: string) =>
-  `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}`;
+/** An act's video on the server, uploaded or downloaded (`get_video_application_media`). */
+export const videoMediaUrl = (actId: string, version?: string | null) =>
+  `/api/query/get_video_application_media?act_id=${encodeURIComponent(actId)}${
+    version ? `&v=${encodeURIComponent(version)}` : ""
+  }`;
 
 /**
- * Where an act's video is watched, in a new tab: the downloaded copy when the
- * server has one, else the submitted URL (`null` if the caller may not see it).
+ * Where an act's video is watched, in a new tab: the server's video when it
+ * has one (upload or downloaded copy), else the submitted URL (`null` if the
+ * caller may not see it).
  */
 export const videoViewUrl = (
   actId: string,
-  downloadState: string,
+  onServer: boolean,
   url: string | null | undefined,
-) => (downloadState === "ready" ? videoMediaUrl(actId) : (url ?? null));
+) => (onServer ? videoMediaUrl(actId) : (url ?? null));
+
+/** The same video as a download, named after its act. */
+export const videoDownloadUrl = (actId: string, version?: string | null) =>
+  `${videoMediaUrl(actId, version)}&download=true`;
 
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>

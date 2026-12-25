@@ -277,6 +277,8 @@ pub struct ActSlot {
     pub music_started_at: Option<OffsetDateTime>,
     pub act_format: ActFormat,
     pub hall_video: HallVideo,
+    /// Changes with the act's video on the server; `None` without one.
+    pub video_version: Option<String>,
     /// Whether it sits in its block's stored slots, rather than coming from
     /// the block's home category.
     pub stored: bool,
@@ -767,10 +769,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             ended_at as "ended_at: OffsetDateTime",
             music_started_at as "music_started_at: OffsetDateTime",
             act_format as "act_format!: ActFormat",
-            EXISTS (
-                SELECT 1 FROM video_applications
-                WHERE act_id = view_act.id AND download_state = 'ready'
-            ) as "has_video!: bool"
+            (SELECT file FROM view_act_video WHERE act_id = view_act.id)
+                as "video_version: String"
         FROM view_act
         WHERE category_id IS NOT NULL AND withdrawn_at IS NULL
         ORDER BY "order"
@@ -788,11 +788,12 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
         ended_at: row.ended_at,
         music_started_at: row.music_started_at,
         act_format: row.act_format,
-        hall_video: match (hall_video, row.has_video) {
+        hall_video: match (hall_video, row.video_version.is_some()) {
             (false, _) => HallVideo::Off,
             (true, true) => HallVideo::Ready,
             (true, false) => HallVideo::Missing,
         },
+        video_version: row.video_version,
         stored: false,
     })
     .collect();

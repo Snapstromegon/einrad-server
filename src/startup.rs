@@ -21,6 +21,7 @@ use crate::{
     seed::{self, Report},
     setup, system_settings,
     video_download::{DownloadSettings, VideoDownloads},
+    video_uploads,
 };
 
 /// The normal-mode server, ready to serve.
@@ -91,6 +92,7 @@ pub async fn build(
     kuerfotos::start_cleaner(db.clone(), settings.data_path.clone());
     let video_downloads = VideoDownloads::new(DownloadSettings::default());
     video_downloads.start(db.clone(), settings.data_path.clone());
+    video_uploads::start_cleaner(db.clone(), settings.data_path.clone());
 
     let server = HttpServer::new(
         HttpServerOptions {
@@ -150,6 +152,7 @@ fn ensure_data_folders(data_path: &std::path::Path) -> eyre::Result<()> {
         "video_forms",
         "video_applications",
         "video_downloads",
+        "video_uploads",
     ] {
         let path = data_path.join(folder);
         std::fs::create_dir_all(&path)

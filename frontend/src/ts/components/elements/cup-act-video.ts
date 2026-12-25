@@ -41,6 +41,7 @@ export default class CupActVideo extends LitElement {
   ];
 
   @property({ attribute: "act-id" }) actId = "";
+  @property() version: string | null = null;
   /** The act runs, so its video is the hall's. */
   @property({ type: Boolean }) running = false;
 
@@ -145,7 +146,7 @@ export default class CupActVideo extends LitElement {
         preload="auto"
         aria-label="Video der Kür (ohne Ton)"
         .muted=${true}
-        src=${videoMediaUrl(this.actId)}
+        src=${videoMediaUrl(this.actId, this.version)}
         @loadedmetadata=${this.onLoaded}
         @playing=${this.onStateChange}
         @pause=${this.onStateChange}

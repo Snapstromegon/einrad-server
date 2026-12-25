@@ -108,7 +108,7 @@ Not answered; built with the plan's defaults, which can still be changed.
 | ID | Question | Decision | Status |
 |---|---|---|---|
 | PHOTO-1 | Where the photos are | All three: a Nextcloud account folder (WebDAV with an app password), a share link, or a local folder. | done |
-| PHOTO-2 | Subfolders | The folder and its direct subfolders. | done |
+| PHOTO-2 | Subfolders | The info board: the folder and its direct subfolders. Kürfotos: the whole tree. | done |
 | PHOTO-3 | Hiding a photo | Yes, "Nicht zeigen" on the music control's preview, which sits below the act (your call); kept until the server restarts. | done |
 | PHOTO-4 | Breaks | Random photos from the 30 newest, as before. | done |
 

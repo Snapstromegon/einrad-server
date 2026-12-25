@@ -50,7 +50,9 @@ mod list_jury_plan;
 mod list_jury_units;
 mod list_kuerfotos;
 mod list_missing_songs;
+mod list_nextcloud_folders;
 mod list_pair_requests;
+mod list_photo_folders;
 mod list_photos;
 mod list_riders;
 mod list_sponsors;
@@ -66,6 +68,8 @@ pub fn get_query_router() -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(get_kuerfoto_image::get_kuerfoto_image))
         .routes(routes!(list_kuerfotos::list_kuerfotos))
+        .routes(routes!(list_nextcloud_folders::list_nextcloud_folders))
+        .routes(routes!(list_photo_folders::list_photo_folders))
         .routes(routes!(get_shown_kuerfotos::get_shown_kuerfotos))
         .routes(routes!(list_photos::list_photos))
         .routes(routes!(get_act::get_act))
