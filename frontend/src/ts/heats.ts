@@ -1,3 +1,5 @@
+import { dayKey, formatDay } from "./utils";
+
 /** A heat as far as the timeplan cares: its name and categories. */
 export interface HeatCategories {
   name: string;
@@ -27,6 +29,46 @@ export const heatsOnSeveralDays = (
     ].sort();
     return days.length > 1 ? [{ name: heat.name, days }] : [];
   });
+
+/**
+ * `heatsOnSeveralDays` from the categories and the timeplan's entries with
+ * the start each is planned at.
+ */
+export const splitHeats = (
+  categories: Iterable<{ name: string; heat?: string | null }>,
+  entries: { category?: string | null; start?: string | null }[],
+): HeatOnSeveralDays[] => {
+  const heats = new Map<string, string[]>();
+  for (const category of categories) {
+    if (category.heat) {
+      heats.set(category.heat, [
+        ...(heats.get(category.heat) ?? []),
+        category.name,
+      ]);
+    }
+  }
+  const days = new Map<string, string[]>();
+  for (const { category, start } of entries) {
+    if (category && start) {
+      days.set(category, [...(days.get(category) ?? []), dayKey(start)]);
+    }
+  }
+  return heatsOnSeveralDays(
+    [...heats].map(([name, categories]) => ({ name, categories })),
+    days,
+  );
+};
+
+/** The words of the warning about split heats, behind their count. */
+export const splitHeatsText = (split: HeatOnSeveralDays[]) => ({
+  label: `${split.length === 1 ? "Vorlaufklasse" : "Vorlaufklassen"} an mehreren Tagen`,
+  title: `Die Kategorien einer Vorlaufklasse sollten am selben Tag laufen, damit ihre Küren zusammen gewertet werden:\n${split
+    .map(
+      (heat) =>
+        `${heat.name}: ${heat.days.map((day) => formatDay(day)).join(", ")}`,
+    )
+    .join("\n")}`,
+});
 
 /** A heat as far as skipping its Vorlauf cares. */
 export interface HeatSkip {

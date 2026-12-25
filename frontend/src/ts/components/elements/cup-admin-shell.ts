@@ -39,6 +39,7 @@ const adminLinks: NavLink[] = [
   { href: "/admin-categories", label: "Kategorien" },
   { href: "/admin-structure", label: "Struktur" },
   { href: "/admin-timeplan", label: "Zeitplan" },
+  { href: "/admin-timeplan-v2", label: "Zeitplan V2" },
   { href: "/admin-music-control", label: "Musik" },
   { href: "/admin-awards", label: "Siegerehrung" },
   { href: "/admin-displays", label: "Anzeigen" },

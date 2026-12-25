@@ -6,7 +6,11 @@ import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
-import { heatsOnSeveralDays, skippedWithoutPlannedFinal } from "../../heats";
+import {
+  skippedWithoutPlannedFinal,
+  splitHeats,
+  splitHeatsText,
+} from "../../heats";
 import {
   SYSTEM_STATUS_CHANGED,
   type SystemStatus,
@@ -25,6 +29,8 @@ import {
   blockStarts,
   startCountLabel,
   dayKey,
+  lockedCount,
+  slotInput,
   formatDateTime,
   formatDay,
   formatDuration,
@@ -186,39 +192,6 @@ const predictionErrorMessage = (message: string) => {
     return "Ein Eintrag ist unvollständig: eigene Einträge brauchen Bezeichnung und Dauer.";
   }
   return message;
-};
-
-/** A slot as `set_block_order` takes it back. */
-const slotInput = (slot: TimeplanSlot): SlotInput => {
-  if ("Break" in slot) {
-    return {
-      Break: {
-        id: slot.Break.id,
-        label: slot.Break.label,
-        duration_seconds: slot.Break.duration_seconds,
-      },
-    };
-  }
-  const rerun = slotStart(slot)?.rerun;
-  if (rerun) {
-    return { Rerun: { id: rerun } };
-  }
-  return "Act" in slot
-    ? { Act: { act_id: slot.Act.id } }
-    : {
-        Finalist: {
-          heat_id: slot.Finalist.heat_id,
-          number: slot.Finalist.number,
-        },
-      };
-};
-
-/** The started and ended slots: they come first and stay where they are. */
-const lockedCount = (block: ActsEntry) => {
-  const index = block.slots.findIndex(
-    (slot) => slotItem(slot).status === "Planned",
-  );
-  return index === -1 ? block.slots.length : index;
 };
 
 /**
@@ -711,7 +684,14 @@ export default class CupViewAdminTimeplan extends LitElement {
       .filter((f) => f.timeplan_id === null || f.timeplan_id === undefined)
       .map((f) => f.name);
     const running = data.entries.find((e) => entryStatus(e) === "started");
-    const splitHeats = this.heatsOnSeveralDays(data);
+    const split = splitHeats(
+      data.categories.values(),
+      data.entries.map((e) => ({
+        category: e.category,
+        start:
+          data.predictions.get(e.id)?.planned_start ?? e.earliest_start_time,
+      })),
+    );
     const unplannedSkips = skippedWithoutPlannedFinal(
       data.heats,
       new Set(
@@ -776,18 +756,9 @@ export default class CupViewAdminTimeplan extends LitElement {
           : nothing
       }
       ${
-        splitHeats.length
-          ? html`<span
-              class="kpi warn"
-              title=${`Die Kategorien einer Vorlaufklasse sollten am selben Tag laufen, damit ihre Küren zusammen gewertet werden:\n${splitHeats
-                .map(
-                  (heat) =>
-                    `${heat.name}: ${heat.days.map((day) => formatDay(day)).join(", ")}`,
-                )
-                .join("\n")}`}
-              ><b>${splitHeats.length}</b>
-              ${splitHeats.length === 1 ? "Vorlaufklasse" : "Vorlaufklassen"} an mehreren
-              Tagen</span
+        split.length
+          ? html`<span class="kpi warn" title=${splitHeatsText(split).title}
+              ><b>${split.length}</b> ${splitHeatsText(split).label}</span
             >`
           : nothing
       }
@@ -993,38 +964,6 @@ export default class CupViewAdminTimeplan extends LitElement {
         </tr>
       </tfoot>
     </table>`;
-  }
-
-  /**
-   * The heats whose categories' blocks land on different days (HEAT-4), by
-   * the planned start (or the earliest start, without a prediction).
-   */
-  private heatsOnSeveralDays(data: Data) {
-    const heats = new Map<string, string[]>();
-    for (const category of data.categories.values()) {
-      if (category.heat) {
-        heats.set(category.heat, [
-          ...(heats.get(category.heat) ?? []),
-          category.name,
-        ]);
-      }
-    }
-    const days = new Map<string, string[]>();
-    for (const entry of data.entries) {
-      const start =
-        data.predictions.get(entry.id)?.planned_start ??
-        entry.earliest_start_time;
-      if (entry.category && start) {
-        days.set(entry.category, [
-          ...(days.get(entry.category) ?? []),
-          dayKey(start),
-        ]);
-      }
-    }
-    return heatsOnSeveralDays(
-      [...heats].map(([name, categories]) => ({ name, categories })),
-      days,
-    );
   }
 
   /**
