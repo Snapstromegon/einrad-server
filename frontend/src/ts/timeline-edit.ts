@@ -195,6 +195,12 @@ const changeBreak = (
   if (found.Break.status !== "Planned") {
     return { refusal: FIXED };
   }
+  if (
+    change?.label === found.Break.label &&
+    change.duration_seconds === found.Break.duration_seconds
+  ) {
+    return { step: null };
+  }
   return order(
     id,
     block.slots.flatMap((s) => {

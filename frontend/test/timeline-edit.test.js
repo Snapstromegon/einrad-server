@@ -130,6 +130,18 @@ describe("moving starts", () => {
     assert.equal(drop.body.slots.length, 2);
   });
 
+  test("a break saved as it was plans nothing", () => {
+    const { Break } = pause(7);
+    const save = (label, seconds) =>
+      plan(
+        { type: "edit-break", block: 1, slot: "break:7", label, seconds },
+        blocks(),
+      ).step;
+    assert.equal(save(Break.label, Break.duration_seconds), null);
+    assert.ok(save("Eis", Break.duration_seconds));
+    assert.ok(save(Break.label, Break.duration_seconds + 60));
+  });
+
   test("ids match the flat order's", () => {
     assert.equal(flowId({ Act: { id: "x", rerun: 3 } }), "rerun:3");
     assert.equal(

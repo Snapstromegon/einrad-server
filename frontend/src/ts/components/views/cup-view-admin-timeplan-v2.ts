@@ -2,7 +2,13 @@ import { Task, TaskStatus } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, failureText, PollController, unwrap } from "../../api";
+import {
+  ApiError,
+  errorMessage,
+  failureText,
+  PollController,
+  unwrap,
+} from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
@@ -443,10 +449,14 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     this.problem = "";
     try {
       await unwrap(client.undoTimeplanChange());
+      this.undoable = false;
     } catch (error) {
+      // Refused, or never arrived: then it can be tried again.
+      if (error instanceof ApiError && error.fromServer) {
+        this.undoable = false;
+      }
       this.problem = failureText("Rückgängig fehlgeschlagen", error);
     } finally {
-      this.undoable = false;
       await this.data.run();
       this.busy = false;
     }
