@@ -294,6 +294,10 @@ The maximum length of an act's performance in a category.
 **Judging time** (Wertungszeit):
 The time the jury gets after each act before the next one starts.
 
+**Undo** (Rückgängig):
+Taking back the last change of the **Timeplan** made by the own user, as long as nothing else has changed it or its progress (ADR 0042).
+_Avoid_: History, revert
+
 **Delay** (Verzug):
 How far the live event runs behind or ahead of the timeplan.
 

@@ -48,6 +48,9 @@
 //! "Weiter" never stops on them. A skipped block is marked as started and
 //! ended at the same time, so "ended and empty" means "skipped".
 
+pub mod edit;
+pub mod undo;
+
 use crate::act_format::ActFormat;
 use crate::competition::{Competition, Features};
 use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId, InfoBoardStateId};
@@ -1253,11 +1256,12 @@ pub async fn swap_with_neighbour(
     id: i64,
     up: bool,
 ) -> sqlx::Result<bool> {
-    let entries = load(&mut *db).await?.entries;
-    let mut ids: Vec<i64> = entries
+    let timeplan = load(&mut *db).await?;
+    let rows: Vec<edit::Row> = timeplan.entries.iter().map(Into::into).collect();
+    let mut ids: Vec<i64> = rows
         .iter()
-        .filter(|e| e.merged_into.is_none())
-        .map(|e| e.id)
+        .filter(|row| row.merged_into.is_none())
+        .map(|row| row.id)
         .collect();
     let Some(index) = ids.iter().position(|&e| e == id) else {
         return Ok(false);
@@ -1271,14 +1275,7 @@ pub async fn swap_with_neighbour(
         return Ok(false);
     };
     ids.swap(index, other);
-    let order: Vec<i64> = ids
-        .into_iter()
-        .flat_map(|id| {
-            let merged = entries.iter().filter(move |e| e.merged_into == Some(id));
-            std::iter::once(id).chain(merged.map(|e| e.id))
-        })
-        .collect();
-    set_entry_order(db, &order).await?;
+    set_entry_order(db, &edit::with_merged(&ids, &rows)).await?;
     Ok(true)
 }
 

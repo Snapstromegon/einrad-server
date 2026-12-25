@@ -13,7 +13,7 @@ use crate::{
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{EntryFields, EntryKind, load},
+    timeplan::{EntryFields, EntryKind, load, undo},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -65,12 +65,12 @@ pub struct EditTimeplanEntryBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, auth, player_hub))]
 #[axum::debug_handler]
 pub async fn edit_timeplan_entry(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
-    _: Granted<permit::PlanCompetition>,
+    auth: Granted<permit::PlanCompetition>,
     Json(body): Json<EditTimeplanEntryBody>,
 ) -> Result<Json<EditTimeplanEntryResponse>, HttpError> {
     let fields = EntryFields::new(
@@ -85,6 +85,7 @@ pub async fn edit_timeplan_entry(
     .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    let before = undo::snapshot(&mut tx).await?;
     if let Some(state) = body.info_board_state_id {
         let known = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM info_board_states WHERE id = ?) as "known!: bool""#,
@@ -167,6 +168,7 @@ pub async fn edit_timeplan_entry(
             .execute(&mut *tx)
             .await?;
     }
+    undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
     // The new state may not show Kürfotos.
     player_hub.drop_stale_kuerfotos().await?;

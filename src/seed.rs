@@ -1452,6 +1452,10 @@ async fn write(
         .execute(&mut *conn)
         .await
         .map_err(db_error)?;
+    sqlx::query!("DELETE FROM timeplan_undo")
+        .execute(&mut *conn)
+        .await
+        .map_err(db_error)?;
     let categories = &file.categories;
     let finals = &file.finals;
     let timeplan = &file.timeplan;

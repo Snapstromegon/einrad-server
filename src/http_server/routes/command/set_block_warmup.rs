@@ -7,7 +7,7 @@ use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{EntryKind, load},
+    timeplan::{EntryKind, load, undo},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -38,11 +38,11 @@ pub struct SetBlockWarmupBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, auth))]
 #[axum::debug_handler]
 pub async fn set_block_warmup(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::PlanCompetition>,
+    auth: Granted<permit::PlanCompetition>,
     Json(body): Json<SetBlockWarmupBody>,
 ) -> Result<Json<SetBlockWarmupResponse>, HttpError> {
     if body.einfahrzeit_seconds.is_some_and(|s| s < 0) {
@@ -52,6 +52,7 @@ pub async fn set_block_warmup(
     }
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    let before = undo::snapshot(&mut tx).await?;
     let timeplan = load(&mut tx).await?;
     let block = timeplan
         .entries
@@ -79,6 +80,7 @@ pub async fn set_block_warmup(
     )
     .execute(&mut *tx)
     .await?;
+    undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
     Ok(Json(SetBlockWarmupResponse {}))

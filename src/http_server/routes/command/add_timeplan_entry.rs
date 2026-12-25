@@ -10,7 +10,7 @@ use crate::{
     info_board::DEFAULT_ENTRY_STATE,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{EntryFields, EntryKind, entry_ids, set_entry_order},
+    timeplan::{EntryFields, EntryKind, entry_ids, set_entry_order, undo},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -67,11 +67,11 @@ pub struct AddTimeplanEntryBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, auth))]
 #[axum::debug_handler]
 pub async fn add_timeplan_entry(
     Extension(db): Extension<ReloadableSqlite>,
-    _: Granted<permit::PlanCompetition>,
+    auth: Granted<permit::PlanCompetition>,
     Json(body): Json<AddTimeplanEntryBody>,
 ) -> Result<Json<AddTimeplanEntryResponse>, HttpError> {
     let fields = EntryFields::new(
@@ -86,6 +86,7 @@ pub async fn add_timeplan_entry(
     .map_err(|e| HttpError::ErrorMessages(e.to_string()))?;
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    let before = undo::snapshot(&mut tx).await?;
     if let Some(state) = body.info_board_state_id {
         let known = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM info_board_states WHERE id = ?) as "known!: bool""#,
@@ -152,6 +153,7 @@ pub async fn add_timeplan_entry(
         ids.insert(index + 1, id);
         set_entry_order(&mut tx, &ids).await?;
     }
+    undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
     Ok(Json(AddTimeplanEntryResponse { id }))

@@ -12,7 +12,7 @@ use crate::{
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{EntryKind, Slot, load},
+    timeplan::{EntryKind, Slot, load, undo},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -75,16 +75,17 @@ fn invalid(message: &str) -> HttpError {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, auth, player_hub))]
 #[axum::debug_handler]
 pub async fn set_block_order(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
-    _: Granted<permit::PlanCompetition>,
+    auth: Granted<permit::PlanCompetition>,
     Json(body): Json<SetBlockOrderBody>,
 ) -> Result<Json<SetBlockOrderResponse>, HttpError> {
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    let before = undo::snapshot(&mut tx).await?;
     let timeplan = load(&mut tx).await?;
     let block = timeplan
         .entries
@@ -391,6 +392,7 @@ pub async fn set_block_order(
             }
         }
     }
+    undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
     // The next act may be another one now.

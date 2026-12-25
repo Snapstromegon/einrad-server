@@ -145,6 +145,11 @@ async fn timeplan_commands_require_admin() {
         ("/api/command/delete_timeplan_entry", json!({ "id": 1 })),
         ("/api/command/move_timeplan_up", json!({ "id": 2 })),
         ("/api/command/move_timeplan_down", json!({ "id": 1 })),
+        (
+            "/api/command/move_timeplan_entry",
+            json!({ "id": 1, "before_id": null, "opens_day": false }),
+        ),
+        ("/api/command/undo_timeplan_change", json!(null)),
         ("/api/command/timeplan_forward", json!(null)),
         ("/api/command/timeplan_backward", json!(null)),
         (

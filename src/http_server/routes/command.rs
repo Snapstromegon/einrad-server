@@ -62,6 +62,7 @@ mod move_category_down;
 mod move_category_up;
 mod move_judge_registrations;
 mod move_timeplan_down;
+mod move_timeplan_entry;
 mod move_timeplan_up;
 mod pair_display;
 mod poll_display;
@@ -143,6 +144,7 @@ mod test_video_share_root;
 mod timeplan_backward;
 mod timeplan_forward;
 mod unassign_judge;
+mod undo_timeplan_change;
 mod unlink_kuerfoto;
 mod update_sponsor;
 mod upload_sponsor_image;
@@ -241,6 +243,8 @@ pub fn get_command_router() -> OpenApiRouter {
         .routes(routes!(move_timeplan_up::move_timeplan_up))
         .routes(routes!(move_timeplan_down::move_timeplan_down))
         .routes(routes!(set_block_order::set_block_order))
+        .routes(routes!(move_timeplan_entry::move_timeplan_entry))
+        .routes(routes!(undo_timeplan_change::undo_timeplan_change))
         .routes(routes!(schedule_rerun::schedule_rerun))
         .routes(routes!(remove_rerun::remove_rerun))
         .routes(routes!(combine_blocks::combine_blocks))
