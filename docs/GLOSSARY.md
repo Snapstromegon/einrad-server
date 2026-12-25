@@ -84,6 +84,10 @@ The end of the judge registration; the Meldeschluss unless the competition sets 
 **Music upload deadline** (Musik-Upload bis):
 The last day clubs can upload their acts' music.
 
+**Guide** (Hilfe):
+The documentation that comes with the system, for one kind of reader: the organizer team, the clubs, the system admin, or external developers who use the API. It describes the version it comes with.
+_Avoid_: Manual, Wiki, Handbuch
+
 **Organizer** (Veranstalter, Ausrichter):
 Whoever runs the competition, here the host club; acts in the tool through its organizer team and the **Organizer role**.
 _Avoid_: Admin (for the organizer itself), host
@@ -121,10 +125,6 @@ _Avoid_: Photographer (as a role name)
 **Email verification** (E-Mail-Bestätigung):
 Where a user's email address stands: _pending_ (a verification mail was sent and its link is not followed yet), _verified_, or _skipped_ (the user registered while no SMTP was set, so no mail could be sent). Skipped is not unverified: nothing is waiting, and no prompt asks for it (ADR 0033).
 _Avoid_: Email confirmed, activated
-
-**Guide** (Hilfe):
-The documentation that comes with the system, for one kind of reader: the organizer team, the clubs, the system admin, or external developers who use the API. It describes the version it comes with.
-_Avoid_: Manual, Wiki, Handbuch
 
 ### Clubs and riders
 
