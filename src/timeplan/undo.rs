@@ -72,11 +72,11 @@ pub async fn snapshot(db: &mut SqliteConnection) -> sqlx::Result<String> {
 }
 
 /// Saves a change made since the `before` snapshot as the one to take back.
-/// A change of nothing keeps the last one.
-pub async fn record(db: &mut SqliteConnection, user: UserId, before: &str) -> sqlx::Result<()> {
+/// A change of nothing keeps the last one. Returns whether it saved one.
+pub async fn record(db: &mut SqliteConnection, user: UserId, before: &str) -> sqlx::Result<bool> {
     let after = snapshot(&mut *db).await?;
     if after == before {
-        return Ok(());
+        return Ok(false);
     }
     sqlx::query!(
         r#"
@@ -89,7 +89,7 @@ pub async fn record(db: &mut SqliteConnection, user: UserId, before: &str) -> sq
     )
     .execute(db)
     .await?;
-    Ok(())
+    Ok(true)
 }
 
 /// Writes the rows of a snapshot back, with their ids. Entries that still

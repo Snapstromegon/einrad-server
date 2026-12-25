@@ -17,7 +17,10 @@ use crate::{
 };
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct EditTimeplanEntryResponse {}
+pub struct EditTimeplanEntryResponse {
+    /// Whether it changed something, so there is something new to undo.
+    changed: bool,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct EditTimeplanEntryBody {
@@ -168,10 +171,10 @@ pub async fn edit_timeplan_entry(
             .execute(&mut *tx)
             .await?;
     }
-    undo::record(&mut tx, auth.user_id, &before).await?;
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
     // The new state may not show Kürfotos.
     player_hub.drop_stale_kuerfotos().await?;
 
-    Ok(Json(EditTimeplanEntryResponse {}))
+    Ok(Json(EditTimeplanEntryResponse { changed }))
 }

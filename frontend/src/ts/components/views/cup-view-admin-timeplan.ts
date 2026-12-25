@@ -2451,22 +2451,19 @@ export default class CupViewAdminTimeplan extends LitElement {
 
   private async onDelete(e: Event) {
     const entry = this.entryById((e.currentTarget as HTMLElement).dataset.id);
-    const entries = this.current?.entries ?? [];
     if (!entry || this.busy) {
       return;
     }
     const block = blockOf(this.current?.predictions.get(entry.id));
-    // Deleting the first entry makes the second one the first.
-    const carry = entry === entries[0] ? carryOver(entries, entries[1]) : null;
     if (
       !confirm(
         `Zeitplan-Eintrag „${this.entryName(entry)}“ löschen?` +
           (block?.manually_ordered
             ? "\n\nSeine Pausen werden gelöscht; Küren aus anderen Kategorien gehen zurück in deren Blöcke."
             : "") +
-          (carry
-            ? `\n\n„${this.entryName(carry.entry)}“ wird der erste Eintrag und ` +
-              `übernimmt die früheste Startzeit ${formatDateTime(carry.start)}.`
+          (entry.earliest_start_time
+            ? `\n\nBeginnt ein Tag mit ihm, geht seine früheste Startzeit ` +
+              `${formatDateTime(entry.earliest_start_time)} an den nächsten Eintrag ohne eigene über.`
             : ""),
       )
     ) {

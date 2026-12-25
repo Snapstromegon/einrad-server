@@ -15,7 +15,7 @@ use crate::{
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MoveTimeplanEntryResponse {
-    /// Whether the move changed anything.
+    /// Whether it changed something, so there is something new to undo.
     changed: bool,
 }
 
@@ -76,12 +76,12 @@ pub async fn move_timeplan_entry(
         .await?;
     }
     set_entry_order(&mut tx, &planned.order).await?;
-    undo::record(&mut tx, auth.user_id, &before).await?;
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
     // The next act may be another one now.
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");
     }
-    Ok(Json(MoveTimeplanEntryResponse { changed: true }))
+    Ok(Json(MoveTimeplanEntryResponse { changed }))
 }

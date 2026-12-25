@@ -181,6 +181,29 @@ async fn a_move_of_nothing_keeps_the_last_change() {
 }
 
 #[tokio::test]
+async fn saving_something_unchanged_keeps_the_last_change() {
+    let s = setup().await;
+    let block = s.block("EWU13", Some(DAY1)).await;
+    let before = s.dump().await;
+    s.pause("Mittagessen").await;
+    let category_id = s.app.category_id("EWU13").await;
+    for (command, body) in [
+        (
+            "edit_timeplan_entry",
+            json!({ "id": block, "category_id": category_id, "earliest_start_time": DAY1 }),
+        ),
+        (
+            "set_block_warmup",
+            json!({ "timeplan_id": block, "einfahrzeit_seconds": null }),
+        ),
+    ] {
+        assert_eq!(s.ok(command, body).await["changed"], false, "{command}");
+    }
+    s.ok("undo_timeplan_change", json!(null)).await;
+    assert_eq!(s.dump().await, before);
+}
+
+#[tokio::test]
 async fn a_refused_move_changes_nothing() {
     let s = setup().await;
     let first = s.pause("Eröffnung").await;

@@ -17,6 +17,8 @@ use crate::{
 pub struct AddTimeplanEntryResponse {
     /// The new entry's id.
     id: i64,
+    /// Whether it changed something, so there is something new to undo.
+    changed: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -153,8 +155,8 @@ pub async fn add_timeplan_entry(
         ids.insert(index + 1, id);
         set_entry_order(&mut tx, &ids).await?;
     }
-    undo::record(&mut tx, auth.user_id, &before).await?;
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
-    Ok(Json(AddTimeplanEntryResponse { id }))
+    Ok(Json(AddTimeplanEntryResponse { id, changed }))
 }

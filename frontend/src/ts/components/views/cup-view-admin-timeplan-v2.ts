@@ -62,10 +62,8 @@ interface Data {
 
 /** Sends the command of an edit. Returns whether it changed something. */
 const send = async ({ command, body }: Step) => {
-  const answer: { changed?: boolean } = await unwrap(
-    client[command]({ body: body as never }),
-  );
-  return answer.changed !== false;
+  const { changed } = await unwrap(client[command]({ body: body as never }));
+  return changed;
 };
 
 const LEVELS = Object.keys(levelNames) as Level[];

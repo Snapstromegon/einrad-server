@@ -11,7 +11,10 @@ use crate::{
 };
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct SetBlockWarmupResponse {}
+pub struct SetBlockWarmupResponse {
+    /// Whether it changed something, so there is something new to undo.
+    changed: bool,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct SetBlockWarmupBody {
@@ -80,8 +83,8 @@ pub async fn set_block_warmup(
     )
     .execute(&mut *tx)
     .await?;
-    undo::record(&mut tx, auth.user_id, &before).await?;
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
-    Ok(Json(SetBlockWarmupResponse {}))
+    Ok(Json(SetBlockWarmupResponse { changed }))
 }

@@ -16,7 +16,10 @@ use crate::{
 };
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct SetBlockOrderResponse {}
+pub struct SetBlockOrderResponse {
+    /// Whether it changed something, so there is something new to undo.
+    changed: bool,
+}
 
 /// One slot of a start block.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -392,12 +395,12 @@ pub async fn set_block_order(
             }
         }
     }
-    undo::record(&mut tx, auth.user_id, &before).await?;
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
     // The next act may be another one now.
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");
     }
-    Ok(Json(SetBlockOrderResponse {}))
+    Ok(Json(SetBlockOrderResponse { changed }))
 }

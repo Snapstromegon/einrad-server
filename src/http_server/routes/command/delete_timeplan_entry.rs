@@ -11,7 +11,10 @@ use crate::{
 };
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct DeleteTimeplanEntryResponse {}
+pub struct DeleteTimeplanEntryResponse {
+    /// Whether it changed something, so there is something new to undo.
+    changed: bool,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct DeleteTimeplanEntryBody {
@@ -80,8 +83,8 @@ pub async fn delete_timeplan_entry(
     if result.rows_affected() == 0 {
         return Err(HttpError::StatusCode(StatusCode::NOT_FOUND));
     }
-    undo::record(&mut tx, auth.user_id, &before).await?;
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
-    Ok(Json(DeleteTimeplanEntryResponse {}))
+    Ok(Json(DeleteTimeplanEntryResponse { changed }))
 }
