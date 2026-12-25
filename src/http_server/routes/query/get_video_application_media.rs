@@ -17,14 +17,9 @@ use crate::{
     groups::ensure_act_access,
     http_server::{
         ClientError, HttpError, HttpServerOptions,
+        download_name::{content_disposition, sanitize_file_name},
         extractor::display::InfoBoardViewer,
-        routes::{
-            http_types::ActParticipant,
-            query::{
-                get_act_song_download::{content_disposition, sanitize_file_name},
-                get_song::SongBytes,
-            },
-        },
+        routes::{http_types::ActParticipant, query::get_song::SongBytes},
     },
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,

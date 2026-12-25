@@ -112,7 +112,7 @@ export default class CupVideoWatch extends LitElement {
         play_circle</button
       ><a
         class="icon-btn"
-        href=${videoDownloadUrl(this.actId)}
+        href=${videoDownloadUrl(this.actId, this.version)}
         download
         title="Video herunterladen"
         aria-label="Video herunterladen"

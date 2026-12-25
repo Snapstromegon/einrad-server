@@ -258,9 +258,11 @@ async fn a_download_is_named_after_its_act() {
         .await
         .unwrap();
     let name = named().await;
-    println!("{name}");
     assert!(name.starts_with("attachment; "), "{name}");
-    assert!(name.contains("-Regen_Sonne.mp4\""), "{name}");
+    assert!(
+        name.contains("\"EWU13-Anna Muster-Regen_Sonne.mp4\""),
+        "{name}"
+    );
     assert!(
         media(&s)
             .await

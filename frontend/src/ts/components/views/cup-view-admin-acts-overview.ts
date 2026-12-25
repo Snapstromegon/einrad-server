@@ -268,7 +268,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       }
 
       col.w-original {
-        width: 7em;
+        width: 8em;
       }
 
       col.w-checked {
@@ -276,7 +276,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       }
 
       /* Medium screens: narrower text columns leave room for the riders. */
-      @media (max-width: 1100px) {
+      @media (max-width: 1300px) {
         col.w-move {
           width: 6.75em;
         }
@@ -296,7 +296,7 @@ export default class CupViewAdminActsOverview extends LitElement {
        * tables scroll sideways on their own instead of the page. Sticky
        * headers then stick inside the table only.
        */
-      @media (max-width: 860px) {
+      @media (max-width: 1100px) {
         table.acts {
           table-layout: auto;
         }

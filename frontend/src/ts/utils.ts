@@ -597,12 +597,11 @@ export const videoViewUrl = (
   actId: string,
   onServer: boolean,
   url: string | null | undefined,
-  version?: string | null,
-) => (onServer ? videoMediaUrl(actId, version) : (url ?? null));
+) => (onServer ? videoMediaUrl(actId) : (url ?? null));
 
 /** The same video as a download, named after its act. */
-export const videoDownloadUrl = (actId: string) =>
-  `${videoMediaUrl(actId)}&download=true`;
+export const videoDownloadUrl = (actId: string, version?: string | null) =>
+  `${videoMediaUrl(actId, version)}&download=true`;
 
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>
