@@ -367,8 +367,8 @@ export default class CupInfoBoardStates extends LitElement {
     const chosen = draftBlocks(draft);
     return html`<fieldset>
       <legend>Auf dem Board</legend>
-      ${this.renderSwitch("Seitenleiste", draft.showSidebar, this.onShowSidebar)}
-      ${this.renderSwitch("Name des Eintrags", draft.showName, this.onShowName)}
+      ${this.renderSwitch("sidebar", "Seitenleiste", draft.showSidebar, this.onShowSidebar)}
+      ${this.renderSwitch("name", "Name des Eintrags", draft.showName, this.onShowName)}
       ${repeat(
         draft.order,
         (block) => block,
@@ -380,7 +380,7 @@ export default class CupInfoBoardStates extends LitElement {
               ${
                 draft.mode === "rotation"
                   ? "Die Pfeile ändern, was nacheinander kommt."
-                  : "Die Pfeile ändern, was weiter oben steht."
+                  : "Die Pfeile ändern die Reihenfolge nebeneinander; Bilder stehen immer über den Texten."
               }
             </p>`
           : nothing
@@ -389,16 +389,17 @@ export default class CupInfoBoardStates extends LitElement {
   }
 
   private renderSwitch(
+    id: string,
     label: string,
     checked: boolean,
     onChange: (e: Event) => void,
   ) {
     return html`<div class="setting">
-      <span>${label}</span>
+      <label for=${id}>${label}</label>
       <input
+        id=${id}
         type="checkbox"
         role="switch"
-        aria-label=${label}
         .checked=${checked}
         @change=${onChange}
       />
@@ -409,12 +410,12 @@ export default class CupInfoBoardStates extends LitElement {
     const index = chosen.indexOf(block);
     const label = BLOCK_LABELS[block];
     return html`<div class="setting">
-      <span
+      <label for=${block}
         >${label}${
           block === "break_image"
             ? html`<small>mit Siegerehrung nur, wenn diese kein Foto zeigt</small>`
             : nothing
-        }</span
+        }</label
       >
       ${
         index >= 0 && chosen.length > 1
@@ -424,8 +425,8 @@ export default class CupInfoBoardStates extends LitElement {
                 class="icon-btn"
                 data-block=${block}
                 data-by="-1"
-                title="Früher zeigen"
-                aria-label="${label} nach oben"
+                title="Weiter nach vorn"
+                aria-label="${label} weiter nach vorn"
                 ?disabled=${index === 0}
                 @click=${this.onMove}
               >
@@ -435,8 +436,8 @@ export default class CupInfoBoardStates extends LitElement {
                 class="icon-btn"
                 data-block=${block}
                 data-by="1"
-                title="Später zeigen"
-                aria-label="${label} nach unten"
+                title="Weiter nach hinten"
+                aria-label="${label} weiter nach hinten"
                 ?disabled=${index === chosen.length - 1}
                 @click=${this.onMove}
               >
@@ -446,9 +447,9 @@ export default class CupInfoBoardStates extends LitElement {
           : nothing
       }
       <input
+        id=${block}
         type="checkbox"
         role="switch"
-        aria-label=${label}
         data-block=${block}
         .checked=${index >= 0}
         @change=${this.onToggle}
