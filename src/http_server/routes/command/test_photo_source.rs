@@ -7,11 +7,7 @@ use utoipa::ToSchema;
 
 use crate::{
     competition::Competition,
-    http_server::{
-        ClientError, HttpError,
-        extractor::auth::{Auth, Granted},
-        routes::command::edit_video_qualification_settings::Scope,
-    },
+    http_server::{ClientError, HttpError, extractor::auth::Granted},
     photos::{
         Password, PasswordMoved, Photos, PhotosLogin, PhotosSettings, TEST_TIMEOUT, USERINFO,
         has_userinfo, login_settings,
@@ -86,23 +82,14 @@ pub(super) fn photo_form(
     })
 }
 
-/// The source of `login`, if `auth` may use its profile: the system's ones only
-/// the system admin, or anyone allowed could browse the operator's account.
-pub(in crate::http_server::routes) async fn usable_login(
+/// The source of `login`, a profile of the system or the event.
+pub(in crate::http_server::routes) async fn saved_login(
     db: &mut sqlx::SqliteConnection,
-    auth: &Auth,
     login: &PhotosLogin,
 ) -> Result<PhotosSettings, HttpError> {
-    let missing = || HttpError::BadRequestMessage("Das Nextcloud-Profil gibt es nicht.".into());
-    let scope = sqlx::query_scalar!(
-        r#"SELECT scope as "scope: Scope" FROM nextcloud_profiles WHERE id = ?"#,
-        login.profile_id
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or_else(missing)?;
-    scope.ensure_may_edit(auth)?;
-    login_settings(db, login).await?.ok_or_else(missing)
+    login_settings(db, login)
+        .await?
+        .ok_or_else(|| HttpError::BadRequestMessage("Das Nextcloud-Profil gibt es nicht.".into()))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -126,8 +113,7 @@ pub struct TestPhotoSourceResponse {
 }
 
 /// Tests the competition form's current, unsaved photo source. An empty
-/// password uses the stored one as saving does. A system
-/// login needs the system admin. Admin.
+/// password uses the stored one as saving does. Admin.
 #[utoipa::path(
     post,
     tags=["command", "competition"],
@@ -145,7 +131,7 @@ pub struct TestPhotoSourceResponse {
 pub async fn test_photo_source(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
-    auth: Granted<permit::ManageCompetition>,
+    _: Granted<permit::ManageCompetition>,
     Json(body): Json<TestPhotoSourceBody>,
 ) -> Result<Json<TestPhotoSourceResponse>, HttpError> {
     let db = db.get().await.clone();
@@ -155,7 +141,7 @@ pub async fn test_photo_source(
     let form = photo_form(body.photos, body.photos_login, current.photos.as_ref())?;
     let settings = match (form.photos, form.login) {
         (Some(typed), _) => typed,
-        (None, Some(login)) => usable_login(&mut *db.acquire().await?, &auth, &login).await?,
+        (None, Some(login)) => saved_login(&mut *db.acquire().await?, &login).await?,
         (None, None) => {
             return Err(HttpError::BadRequestMessage(
                 "Es ist keine Fotoquelle angegeben.".into(),

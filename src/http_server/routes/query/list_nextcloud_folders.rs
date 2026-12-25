@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     http_server::{
         ClientError, HttpError, extractor::auth::Granted,
-        routes::command::test_photo_source::usable_login,
+        routes::command::test_photo_source::saved_login,
     },
     photos::{Photos, PhotosLogin},
     reloadable_sqlite::ReloadableSqlite,
@@ -34,7 +34,7 @@ pub struct NextcloudFolders {
 }
 
 /// The folders in one folder of a saved Nextcloud login, to choose the photo
-/// source. A system login needs the system admin. Admin.
+/// source. Admin.
 #[utoipa::path(
     get,
     tags=["query", "competition"],
@@ -51,7 +51,7 @@ pub struct NextcloudFolders {
 pub async fn list_nextcloud_folders(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
-    auth: Granted<permit::ManageCompetition>,
+    _: Granted<permit::ManageCompetition>,
     Query(params): Query<ListNextcloudFoldersParams>,
 ) -> Result<Json<NextcloudFolders>, HttpError> {
     let db = db.get().await.clone();
@@ -61,7 +61,7 @@ pub async fn list_nextcloud_folders(
     }
     .normalized()
     .ok_or_else(|| HttpError::BadRequestMessage("Der Ordner ist ungültig.".into()))?;
-    let settings = usable_login(&mut *db.acquire().await?, &auth, &login).await?;
+    let settings = saved_login(&mut *db.acquire().await?, &login).await?;
     Ok(Json(match photos.subfolders(&settings).await {
         Ok(folders) => NextcloudFolders {
             folders,

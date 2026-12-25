@@ -12,7 +12,7 @@ use crate::{
     http_server::{
         ClientError, HttpError,
         extractor::auth::Granted,
-        routes::command::test_photo_source::{PhotoForm, filled, photo_form, usable_login},
+        routes::command::test_photo_source::{PhotoForm, filled, photo_form, saved_login},
     },
     photos::{Photos, PhotosLogin, PhotosSettings, current_settings},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
@@ -58,7 +58,7 @@ pub struct EditCompetitionResponse {
 pub async fn edit_competition(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
-    auth: Granted<permit::ManageCompetition>,
+    _: Granted<permit::ManageCompetition>,
     Json(body): Json<EditCompetitionBody>,
 ) -> Result<Json<EditCompetitionResponse>, HttpError> {
     let db = db.get().await.clone();
@@ -71,10 +71,8 @@ pub async fn edit_competition(
         login,
         warning,
     } = photo_form(body.photos, body.photos_login, current.photos.as_ref())?;
-    if let Some(login) = &login
-        && current.photos_login.as_ref() != Some(login)
-    {
-        usable_login(&mut transaction, &auth, login).await?;
+    if let Some(login) = &login {
+        saved_login(&mut transaction, login).await?;
     }
     let edited = body.competition;
     let mut warnings: Vec<String> = warning.into_iter().map(Into::into).collect();

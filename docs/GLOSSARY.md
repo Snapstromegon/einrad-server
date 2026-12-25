@@ -450,7 +450,7 @@ An award with a sticker for each regular rider of the first three places of a ca
 An award for each rider of a final's trophy places, and for each group act on a trophy place of its category (whose final it counts). The competition sets the trophy places: the podium (1–3) or only the winner.
 
 **Photo source** (Fotoquelle):
-Where the info board's photos come from: a typed WebDAV address, Nextcloud share link or local folder, or a saved **Nextcloud profile** with a folder in its account. A system profile can only be chosen by a Systemadmin. Its passwords are write-only. (ADR 0005)
+Where the info board's photos come from: a typed WebDAV address, Nextcloud share link or local folder, or a saved **Nextcloud profile** with a folder in its account. The organizer can choose the event's and the system's profiles. Its passwords are write-only. (ADR 0005)
 
 **Kürfoto** (Kürfoto):
 A photo linked to one act, shown on the info board during the award ceremonies.

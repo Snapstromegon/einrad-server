@@ -392,7 +392,7 @@ Event day setup:
   an app password, a Nextcloud share link, or a local folder. Instead of typing
   a folder, the competition editor can use a saved Nextcloud login (see the
   Nextcloud profiles of the video qualification) with a folder picked in its
-  tree; the system's logins only the Systemadmin can choose. "Verbindung
+  tree, one of the event or of the system. "Verbindung
   testen" checks the source before saving. The login is not part of the
   competition file. The server lists
   its whole folder tree every 5 s (from Nextcloud only the folders that

@@ -1,12 +1,9 @@
-import { consume } from "@lit/context";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import { keepsPhotoPassword, photoSourceKind } from "../../competition";
-import { type User, userContext } from "../../contexts/user";
-import { can } from "../../roles";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import "./cup-folder-tree.js";
@@ -77,9 +74,6 @@ export default class CupPhotoSource extends LitElement {
   ];
 
   @property({ attribute: false }) settings!: schemas.CompetitionSettings;
-
-  @consume({ context: userContext, subscribe: true })
-  user: User | null = null;
 
   @state() private kind: "address" | "login" = "address";
   @state() private source = "";
@@ -158,11 +152,6 @@ export default class CupPhotoSource extends LitElement {
     return this.profiles.find((profile) => profile.id === this.profileId);
   }
 
-  /** The system's logins are the system admin's. */
-  private usable(profile: Profile) {
-    return profile.scope === "event" || can(this.user, "manage_system");
-  }
-
   private loadProfiles = async () => {
     try {
       const { nextcloud_profiles } = await unwrap(
@@ -182,7 +171,7 @@ export default class CupPhotoSource extends LitElement {
     this.folders = [];
     this.loaded = new Set();
     const profile = this.profile;
-    if (this.kind !== "login" || !profile || !this.usable(profile)) return;
+    if (this.kind !== "login" || !profile) return;
     const parts = this.folder ? this.folder.split("/") : [];
     for (let depth = 0; depth < Math.max(parts.length, 1); depth++) {
       await this.loadFolder(parts.slice(0, depth).join("/"));
@@ -313,11 +302,7 @@ export default class CupPhotoSource extends LitElement {
 
   private renderLogin() {
     const profile = this.profile;
-    const locked = !!profile && !this.usable(profile);
-    const offered = this.profiles.filter(
-      (p) => this.usable(p) || p.id === this.profileId,
-    );
-    const options = offered.map(
+    const options = this.profiles.map(
       (p) =>
         html`<option value=${p.id} ?selected=${p.id === this.profileId}>
           ${p.name}${p.scope === "system" ? " (System)" : ""}
@@ -336,12 +321,7 @@ export default class CupPhotoSource extends LitElement {
       ${
         !profile
           ? nothing
-          : locked
-            ? html`<p class="muted">
-                Ordner: ${this.folder || "alle"}. Dieses Profil stellt der
-                Systemadmin ein.
-              </p>`
-            : html`<p>Ordner: <b>${this.folder || "alle"}</b></p>
+          : html`<p>Ordner: <b>${this.folder || "alle"}</b></p>
                 <div class="tree">
                   ${keyed(
                     this.profileId,
@@ -370,10 +350,7 @@ export default class CupPhotoSource extends LitElement {
 
   private renderTest() {
     const profile = this.profile;
-    const testable =
-      this.kind === "login"
-        ? !!profile && this.usable(profile)
-        : !!this.source.trim();
+    const testable = this.kind === "login" ? !!profile : !!this.source.trim();
     if (!testable) return nothing;
     const result = this.result;
     const error = this.testError || result?.error;

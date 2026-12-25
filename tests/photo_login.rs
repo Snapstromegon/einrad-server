@@ -283,61 +283,41 @@ async fn a_login_and_folder_is_the_photo_source() {
 }
 
 #[tokio::test]
-async fn a_system_login_is_for_the_system_admin() {
+async fn the_organizer_uses_a_system_login() {
     let s = setup().await;
     let system = profile(&s, "system").await;
     let chosen = login(&system, "Fotos Süd");
-    let forbidden = async || {
-        assert_eq!(
-            save(&s, &s.organizer, Value::Null, chosen.clone())
-                .await
-                .status,
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            test(&s, &s.organizer, Value::Null, chosen.clone())
-                .await
-                .status,
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            folders(&s, &s.organizer, &system, "").await.status,
-            StatusCode::FORBIDDEN
-        );
-    };
-    forbidden().await;
-    assert!(s.seen.lock().unwrap().is_empty());
 
+    let listed = folders(&s, &s.organizer, &system, "").await;
+    assert_eq!(listed.status, StatusCode::OK, "{:?}", listed.body);
+    assert_eq!(listed.body["error"], Value::Null);
+    let tested = test(&s, &s.organizer, Value::Null, chosen.clone()).await;
+    assert_eq!(tested.status, StatusCode::OK, "{:?}", tested.body);
+    assert_eq!(tested.body["error"], Value::Null);
+    let saved = save(&s, &s.organizer, Value::Null, chosen.clone()).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    assert_eq!(settings(&s, &s.organizer).await["photos_login"], chosen);
+}
+
+#[tokio::test]
+async fn an_unknown_login_or_a_folder_outside_is_refused() {
+    let s = setup().await;
     let unknown = Uuid::now_v7().to_string();
     let guessed = login(&unknown, "");
+    let system = profile(&s, "system").await;
     for status in [
         save(&s, &s.organizer, Value::Null, guessed.clone())
             .await
             .status,
         test(&s, &s.organizer, Value::Null, guessed).await.status,
         folders(&s, &s.organizer, &unknown, "").await.status,
+        save(&s, &s.organizer, Value::Null, login(&system, "../bob"))
+            .await
+            .status,
     ] {
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
-
-    let response = save(&s, &s.system_admin, Value::Null, chosen.clone()).await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    // The organizer saves other settings, keeping it, but nothing else of it.
-    let response = save(&s, &s.organizer, Value::Null, chosen.clone()).await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(settings(&s, &s.organizer).await["photos_login"], chosen);
-    let elsewhere = save(&s, &s.organizer, Value::Null, login(&system, "Musik")).await;
-    assert_eq!(elsewhere.status, StatusCode::FORBIDDEN);
-    assert_eq!(
-        test(&s, &s.organizer, Value::Null, chosen.clone())
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
-
-    // A folder can't leave the account.
-    let outside = save(&s, &s.system_admin, Value::Null, login(&system, "../bob")).await;
-    assert_eq!(outside.status, StatusCode::BAD_REQUEST);
+    assert!(s.seen.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
