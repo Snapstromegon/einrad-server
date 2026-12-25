@@ -62,9 +62,7 @@ export default class CupApp extends LitElement {
       path: new URLPattern({ pathname: "/admin-awards" }),
       load: loadAdmin(() => import("./views/cup-view-admin-awards.js")),
       render: () =>
-        admin(() => html`<cup-view-admin-awards></cup-view-admin-awards>`, {
-          fullscreen: true,
-        }),
+        admin(() => html`<cup-view-admin-awards></cup-view-admin-awards>`),
     },
     {
       // The web player of remote playback, e.g. on the sound-desk laptop.

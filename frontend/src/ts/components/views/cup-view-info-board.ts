@@ -4,7 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { PollController, unwrap } from "../../api";
 import { pairingUrl } from "../../displays";
-import { nextItemName, runningBoardState } from "../../info-board";
+import { boardKey, nextItemName, runningBoardState } from "../../info-board";
 import { client, type schemas } from "../../apiClient";
 import { displayColors, lightColors } from "../../styles/theme";
 import "../elements/cup-timeplan.js";
@@ -12,6 +12,7 @@ import "../elements/cup-clock.js";
 import "../elements/cup-countdown.js";
 import "../elements/cup-fotobox.js";
 import "../elements/cup-board-state.js";
+import { swapStyles } from "../elements/cup-transition.js";
 import "../elements/cup-qr.js";
 import "../elements/cup-hall-video.js";
 import { type HallPlayback, nextVideoAct } from "../../video-sync";
@@ -64,6 +65,7 @@ export default class CupViewInfoBoard extends LitElement {
     // stays light, also in dark mode.
     lightColors(":host"),
     displayColors("aside"),
+    swapStyles,
     css`
       * {
         margin: 0;
@@ -301,15 +303,9 @@ export default class CupViewInfoBoard extends LitElement {
         gap: 3vh;
         height: 100%;
         width: 100%;
-        animation: show-judge-image 1s;
 
         &:has(cup-fotobox[invisible]) {
           grid-template-columns: 25% 50% 25%;
-          animation: none;
-        }
-
-        & cup-fotobox {
-          animation: show-judge-image-inside 1s;
         }
 
         & section {
@@ -376,36 +372,6 @@ export default class CupViewInfoBoard extends LitElement {
         }
       }
 
-      @keyframes show-judge-image-inside {
-        from {
-          opacity: 0;
-          display: none;
-        }
-        49.9999% {
-          opacity: 0;
-          display: none;
-        }
-        50% {
-          opacity: 0;
-          display: block;
-        }
-        to {
-          opacity: 1;
-          display: block;
-        }
-      }
-
-      @keyframes show-judge-image {
-        from {
-          grid-template-columns: 25% 50% 25%;
-        }
-        50% {
-          grid-template-columns: 50% 50% 0%;
-        }
-        to {
-          grid-template-columns: 50% 50%;
-        }
-      }
     `,
   ];
 
@@ -425,8 +391,8 @@ export default class CupViewInfoBoard extends LitElement {
   /** The footer's sponsors, loaded now and then (#291). */
   @state() sponsors: schemas.Sponsor[] = [];
   private sponsorsLoadedAt = 0;
-  /** The Kürfotos the music control shows. */
-  @state() kuerfotos: string[] = [];
+  /** The ceremony step on screen, as the music control chose it. */
+  @state() award: schemas.AwardScreen | null = null;
 
   /**
    * Whether the board may show the event: a logged-in browser, or a paired
@@ -489,7 +455,7 @@ export default class CupViewInfoBoard extends LitElement {
       this.videoPlayback = null;
       this.sponsors = [];
       this.sponsorsLoadedAt = 0;
-      this.kuerfotos = [];
+      this.award = null;
     }
     this.access = "pairing";
     this.pairingPin =
@@ -533,7 +499,7 @@ export default class CupViewInfoBoard extends LitElement {
     }
     await this.refreshSponsors(signal);
     const status = timeplanStatus(timeplan);
-    await this.refreshKuerfotos(timeplan, signal);
+    await this.refreshAward(timeplan, signal);
     const raw = JSON.stringify(timeplan);
     if (raw !== this.lastRawTimeplan) {
       this.predictedTimeplan = timeplan;
@@ -544,23 +510,21 @@ export default class CupViewInfoBoard extends LitElement {
     }
   }
 
-  /** Only a state with the ceremony shows Kürfotos; the old ones stay if it fails. */
-  private async refreshKuerfotos(
-    timeplan: schemas.Timeplan,
-    signal?: AbortSignal,
-  ) {
-    let kuerfotos: string[] = [];
+  /** Only a state with the ceremony asks; the old step stays if it fails. */
+  private async refreshAward(timeplan: schemas.Timeplan, signal?: AbortSignal) {
+    let award: schemas.AwardScreen | null = null;
     if (runningBoardState(timeplan)?.blocks.includes("award")) {
       try {
-        kuerfotos = await unwrap(client.getShownKuerfotos({ signal }));
+        award =
+          (await unwrap(client.getAwardScreen({ signal }))).screen ?? null;
       } catch (error) {
         console.error(error);
         return;
       }
     }
-    // A new array alone would render the whole board again with every poll.
-    if (JSON.stringify(kuerfotos) !== JSON.stringify(this.kuerfotos)) {
-      this.kuerfotos = kuerfotos;
+    // A new object alone would render the whole board again with every poll.
+    if (JSON.stringify(award) !== JSON.stringify(this.award)) {
+      this.award = award;
     }
   }
 
@@ -692,7 +656,7 @@ export default class CupViewInfoBoard extends LitElement {
             running?.duration_seconds ?? 0,
           )}
           .nextItem=${nextItemName(timeplan)}
-          .kuerfotos=${this.kuerfotos}
+          .award=${this.award}
         ></cup-board-state>`;
       }
     }
@@ -793,7 +757,20 @@ export default class CupViewInfoBoard extends LitElement {
     return html`
       <div id="wrapper" class=${sidebar ? "" : "no-sidebar"}>
         ${sidebar ? this.renderSidebar() : nothing}
-        <main>${this.renderMain()}</main>
+        <main>
+          <cup-transition
+            .key=${
+              this.predictedTimeplan
+                ? boardKey(
+                    this.predictedTimeplan,
+                    this.status ?? timeplanStatus(this.predictedTimeplan),
+                    this.award,
+                  )
+                : "loading"
+            }
+            .content=${this.renderMain()}
+          ></cup-transition>
+        </main>
         ${this.renderSponsors()}
       </div>
       ${this.renderVideo()}

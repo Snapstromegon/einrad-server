@@ -169,7 +169,7 @@ pub async fn edit_timeplan_entry(
     }
     tx.commit().await?;
     // The new state may not show Kürfotos.
-    player_hub.drop_stale_kuerfotos().await?;
+    player_hub.drop_stale_award_screen().await?;
 
     Ok(Json(EditTimeplanEntryResponse {}))
 }

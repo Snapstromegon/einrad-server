@@ -5,6 +5,7 @@ import { classMap } from "lit/directives/class-map.js";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { errorMessage, PollController, unwrap } from "../../api";
+import { isAwardSong } from "../../awards";
 import { client } from "../../apiClient";
 import type { schemas } from "../../apiClient";
 import { type User, userContext } from "../../contexts/user";
@@ -1946,7 +1947,7 @@ export default class CupViewAdminMusicControl extends LitElement {
       expected.song_file &&
       cue?.act_id !== expected.id &&
       pending?.act_id !== expected.id &&
-      !hub.queue.some((entry) => entry.act_id === cue?.act_id)
+      !isAwardSong(hub.queue, cue?.act_id)
         ? expected
         : undefined;
     const whose = live.phase === "act" ? "aktuellen" : "nächsten";

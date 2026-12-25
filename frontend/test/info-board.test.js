@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
+import { timeplanStatus } from "../src/ts/utils.ts";
 import {
+  boardKey,
   editorOrder,
   moveBlock,
   mountedBlocks,
@@ -25,7 +27,6 @@ describe("visibleBlocks", () => {
   test("lets the break image stand in for the ceremony, inside its block", () => {
     const blocks = ["award", "break_image", "clock"];
     expect(visibleBlocks(blocks, {})).toEqual(["award", "clock"]);
-    expect(visibleBlocks(blocks, { award: true })).toEqual(["award", "clock"]);
     expect(visibleBlocks(["break_image"], {})).toEqual(["break_image"]);
   });
 });
@@ -112,6 +113,37 @@ describe("the running entry", () => {
     expect(
       nextItemName({ items: [custom(1, "Started", "Ehrung")] }),
     ).toBeUndefined();
+  });
+});
+
+describe("boardKey", () => {
+  const screen = (entry, names) => ({
+    group_id: "g",
+    group: "U15",
+    entry: entry && { id: entry, place: 1, names },
+  });
+  const act = { Act: { name: "Max Müller", status: "Planned" } };
+  const inAwardEntry = (label) => ({ items: [custom(7, "Started", label)] });
+  const inBlockBreak = (label) => ({
+    items: [block(1, "Started", [pause(label, "Started"), act])],
+  });
+  const key = (timeplan, award) =>
+    boardKey(timeplan, timeplanStatus(timeplan), award);
+
+  test.each([inAwardEntry, inBlockBreak])(
+    "changes with every ceremony step",
+    (running) => {
+      const keys = [null, screen(null), screen("a"), screen("b")].map((award) =>
+        key(running("Siegerehrung"), award),
+      );
+      expect(new Set(keys).size).toBe(4);
+    },
+  );
+
+  test("ignores a corrected name or label", () => {
+    expect(key(inAwardEntry("Siegerehrung"), screen("a", ["Max"]))).toBe(
+      key(inAwardEntry("Ehrung"), screen("a", ["Max Müller"])),
+    );
   });
 });
 

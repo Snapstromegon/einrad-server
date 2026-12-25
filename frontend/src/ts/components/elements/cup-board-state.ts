@@ -10,11 +10,12 @@ import {
   visibleBlocks,
 } from "../../info-board";
 import { breakImage } from "../../utils";
+import { swapStyles } from "./cup-transition.js";
+import "./cup-award-screen.js";
 import "./cup-clock.js";
 import "./cup-countdown.js";
 import type CupFotobox from "./cup-fotobox.js";
 import "./cup-fotobox.js";
-import "./cup-kuerfoto-slideshow.js";
 
 type Block = schemas.BoardBlock;
 
@@ -25,7 +26,9 @@ type Block = schemas.BoardBlock;
  */
 @customElement("cup-board-state")
 export default class CupBoardState extends LitElement {
-  static override styles = css`
+  static override styles = [
+    swapStyles,
+    css`
     * {
       margin: 0;
       padding: 0;
@@ -101,12 +104,6 @@ export default class CupBoardState extends LitElement {
         justify-content: center;
         min-width: 0;
         min-height: 0;
-        opacity: 0;
-        transition: opacity 0.5s;
-      }
-
-      & > .current {
-        opacity: 1;
       }
     }
 
@@ -120,7 +117,8 @@ export default class CupBoardState extends LitElement {
       width: 100%;
       min-height: 0;
     }
-  `;
+  `,
+  ];
 
   @property({ attribute: false }) state?: {
     mode: schemas.BoardMode;
@@ -133,8 +131,8 @@ export default class CupBoardState extends LitElement {
   @property() subtitle?: string;
   @property({ attribute: false }) countdownEnd?: Date;
   @property({ attribute: false }) nextItem?: string;
-  /** What the ceremony shows: the chosen act's Kürfotos. */
-  @property({ attribute: false }) kuerfotos: string[] = [];
+  /** The ceremony step on screen, if one is (ADR 0043). */
+  @property({ attribute: false }) award?: schemas.AwardScreen | null;
   @state() private noRandomPhotos = false;
   /** The block a rotation shows. */
   @state() private current?: Block;
@@ -152,7 +150,6 @@ export default class CupBoardState extends LitElement {
       countdown: !!this.countdownEnd,
       next_item: !!this.nextItem,
       random_photos: !this.noRandomPhotos,
-      award: this.kuerfotos.length > 0,
     });
   }
 
@@ -205,14 +202,11 @@ export default class CupBoardState extends LitElement {
         auto-reload
         @loadchange=${this.onPhotosLoad}
       ></cup-fotobox>`,
+    // Between the ceremony's steps.
     award: () =>
-      html`<cup-kuerfoto-slideshow .photos=${this.kuerfotos}>
-        ${
-          this.state?.blocks.includes("break_image")
-            ? this.renderers.break_image()
-            : nothing
-        }
-      </cup-kuerfoto-slideshow>`,
+      this.state?.blocks.includes("break_image")
+        ? this.renderers.break_image()
+        : nothing,
     break_image: () =>
       html`<cup-fotobox src=${breakImage()} auto-reload></cup-fotobox>`,
   };
@@ -224,6 +218,7 @@ export default class CupBoardState extends LitElement {
       (block) =>
         html`<div
           class=${classMap({
+            swap: this.state?.mode === "rotation",
             picture: PICTURE_BLOCKS.has(block),
             current: block === this.current,
             empty: !visible.includes(block),
@@ -244,6 +239,12 @@ export default class CupBoardState extends LitElement {
 
   override render() {
     const blocks = this.state?.blocks ?? [];
+    if (this.award && blocks.includes("award")) {
+      return html`<cup-award-screen
+        .screen=${this.award}
+        .breakImage=${blocks.includes("break_image")}
+      ></cup-award-screen>`;
+    }
     const visible = this.visible();
     const mounted = mountedBlocks(blocks, visible);
     if (this.state?.mode === "rotation") {

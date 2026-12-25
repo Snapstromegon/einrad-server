@@ -35,18 +35,28 @@ const draftBlocks = ({ order, chosen }: Draft) =>
   order.filter((block) => chosen.includes(block));
 
 /**
- * What the preview's Siegerehrung shows in place of an act's photos: visibly a
- * sample, so it can't be taken for the break image.
+ * The ceremony step the preview shows: visibly a sample, its photo too, so it
+ * can't be taken for the break image.
  */
-const SAMPLE_PHOTOS = [
-  `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" font-family="sans-serif" font-size="36" text-anchor="middle">
-      <rect x="4" y="4" width="392" height="292" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="16 12"/>
-      <text x="200" y="140">Beispiel</text>
-      <text x="200" y="190">Kürfoto</text>
-    </svg>`,
-  )}`,
-];
+const SAMPLE_STEP: schemas.AwardScreen = {
+  group_id: "sample",
+  group: "Einzel U15",
+  entry: {
+    id: "sample",
+    place: 1,
+    names: ["Max Müller"],
+    clubs: ["Beispielverein"],
+    photos: [
+      `data:image/svg+xml,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" font-family="sans-serif" font-size="36" text-anchor="middle">
+          <rect x="4" y="4" width="392" height="292" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="16 12"/>
+          <text x="200" y="140">Beispiel</text>
+          <text x="200" y="190">Kürfoto</text>
+        </svg>`,
+      )}`,
+    ],
+  },
+};
 
 /**
  * The info board states (ADR 0041): list, edit and delete them, with a
@@ -145,8 +155,8 @@ export default class CupInfoBoardStates extends LitElement {
   @state() private draft: Draft | null = null;
   @state() private error = "";
   @state() private busy = false;
-  /** Whether the preview's Siegerehrung shows a photo or has none yet. */
-  @state() private previewPhoto = false;
+  /** Whether the preview shows a ceremony step or the time between steps. */
+  @state() private previewStep = false;
   /** Fixed while editing, so the preview's countdown runs. */
   private previewEnd = new Date();
 
@@ -265,8 +275,8 @@ export default class CupInfoBoardStates extends LitElement {
     this.change({ showName: (e.target as HTMLInputElement).checked });
   }
 
-  private onPreviewPhoto(e: Event) {
-    this.previewPhoto = (e.target as HTMLInputElement).checked;
+  private onPreviewStep(e: Event) {
+    this.previewStep = (e.target as HTMLInputElement).checked;
   }
 
   private onShowSidebar(e: Event) {
@@ -452,10 +462,10 @@ export default class CupInfoBoardStates extends LitElement {
             ? html`<label>
                 <input
                   type="checkbox"
-                  .checked=${this.previewPhoto}
-                  @change=${this.onPreviewPhoto}
+                  .checked=${this.previewStep}
+                  @change=${this.onPreviewStep}
                 />
-                Vorschau mit Beispiel-Foto
+                Vorschau mit Beispiel-Ehrung
               </label>`
             : nothing
         }
@@ -478,7 +488,7 @@ export default class CupInfoBoardStates extends LitElement {
               label="Mittagspause"
               .countdownEnd=${this.previewEnd}
               .nextItem=${"Einzel U15"}
-              .kuerfotos=${this.previewPhoto ? SAMPLE_PHOTOS : []}
+              .award=${this.previewStep ? SAMPLE_STEP : null}
             ></cup-board-state>
           </div>
         </div>

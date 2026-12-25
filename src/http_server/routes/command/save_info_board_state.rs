@@ -140,7 +140,7 @@ pub async fn save_info_board_state(
     tx.commit().await?;
     info!("Saved info board state {name}");
     // It may not show Kürfotos any more.
-    player_hub.drop_stale_kuerfotos().await?;
+    player_hub.drop_stale_award_screen().await?;
 
     Ok(Json(SaveInfoBoardStateResponse { id }))
 }

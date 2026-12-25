@@ -11,6 +11,7 @@ use tracing::instrument;
 use utoipa::IntoParams;
 
 use crate::{
+    awards,
     http_server::{
         ClientError, HttpError, HttpServerOptions,
         extractor::{
@@ -21,7 +22,6 @@ use crate::{
     },
     ids::{ActId, KuerfotoId},
     kuerfotos,
-    player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
 };
@@ -53,11 +53,10 @@ pub struct GetKuerfotoImageQuery {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, options, hub, auth, viewer, headers))]
+#[instrument(skip(db, options, auth, viewer, headers))]
 pub async fn get_kuerfoto_image(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
-    Extension(hub): Extension<Arc<PlayerHub>>,
     // Both: a browser that is also a paired display keeps its user's rights.
     auth: Result<Auth, auth::Error>,
     viewer: Result<InfoBoardViewer, auth::Error>,
@@ -77,8 +76,17 @@ pub async fn get_kuerfoto_image(
             .fetch_optional(&db)
             .await?;
     if !permitted {
-        let shown = hub.shown_kuerfotos().await?;
-        if shown.is_none() || shown != row.as_ref().map(|row| row.0) {
+        // Of the shown act only, and only if the event shows photos.
+        let step = awards::screen(&mut *db.acquire().await?).await?;
+        let shown = sqlx::query(
+            "SELECT 1 FROM award_queue_entries
+            WHERE id = ? AND act_id = ? AND (SELECT award_show_photos FROM competition LIMIT 1)",
+        )
+        .bind(step.and_then(|step| step.entry_id))
+        .bind(row.as_ref().map(|row| row.0))
+        .fetch_optional(&db)
+        .await?;
+        if shown.is_none() {
             return Err(HttpError::ForbiddenMessage(
                 "Dafür fehlt die Berechtigung.".to_owned(),
             ));

@@ -49,6 +49,11 @@ max_fee_per_rider = 45
 # Optional: whether the riders of the single and pair finals get a
 # certificate besides their categories' ones.
 # finals_get_certificates = true
+# Optional: whether the info board shows the Kürfotos at the award ceremony,
+# and whether it shows place, names, club and act name. With both off only
+# the group's title appears.
+# award_show_photos = true
+# award_show_details = true
 # Optional, shown to clubs on their page.
 venue = "Sporthalle Musterstadt, Musterstraße 1, 12345 Musterstadt"
 contact_email = "info@example.org"

@@ -70,7 +70,8 @@ const PAGES: Record<string, readonly (readonly Permission[])[]> = {
   "/admin-structure": [["plan_competition"]],
   "/admin-timeplan": [["plan_competition"]],
   "/admin-music-control": [["control_music"]],
-  "/admin-awards": [["control_music"]],
+  // The jury lead enters the places there.
+  "/admin-awards": [["control_music"], ["manage_results"]],
   "/admin-displays": [["control_music"]],
   "/admin-photographer": [["manage_act_photos"]],
   "/admin-medals": [["view_medals"]],

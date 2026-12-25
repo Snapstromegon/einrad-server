@@ -6,23 +6,7 @@ import {
   test,
   vi,
 } from "vite-plus/test";
-import { boardAction, SLIDE_MS, Slideshow } from "../src/ts/kuerfotos.ts";
-
-describe("boardAction", () => {
-  test("offers to show the photos of an act that has some", () => {
-    expect(boardAction("a", null, true, 2)).toBe("show");
-    expect(boardAction("a", "b", true, 1)).toBe("show");
-    expect(boardAction("a", null, true, 0)).toBeUndefined();
-  });
-
-  test("is blocked outside an award entry", () => {
-    expect(boardAction("a", null, false, 1)).toBe("blocked");
-  });
-
-  test("hides the shown act, also without photos left", () => {
-    expect(boardAction("a", "a", true, 0)).toBe("hide");
-  });
-});
+import { SLIDE_MS, Slideshow } from "../src/ts/kuerfotos.ts";
 
 describe("Slideshow", () => {
   let shown;
