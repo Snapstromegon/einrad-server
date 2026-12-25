@@ -11,6 +11,7 @@ Everything registered in `src/http_server/routes.rs` and `src/setup.rs` outside 
 | `/` fallback, `ServeEmbed<StaticAssets>` | Embedded frontend build | ✅ static asset |
 | `GET /swagger`, `/openapi.json` | API docs, generated from the code at startup | ✅ static (changes only with a release) |
 | `GET /api/ws/player` | Websocket (remote playback) | ✅ websocket. Its message types are in the OpenAPI components (`ControllerMessage`, `ToPlayer`, …), so the frontend gets typed messages. |
+| `GET /api/ws/live` | Websocket (live events, ADR 0038) | ✅ websocket. `LiveSubscribe` and `LiveMessage` are in the OpenAPI components. Protocol below. |
 | `GET /api/competition/logo`, `/break-image`, `/sponsors/{id}/image` | Images from the database, with ETag | ❌ file from state, becomes a query (see the table in [01](01-cqrs-api.md)) |
 | `GET /api/competition/colors.css` | CSS generated from the competition's colors, with ETag | ❌ file from state, becomes a query |
 | `GET /api/photos/{id}` | Photo from the photo source | ❌ file from state, becomes a query |
@@ -40,4 +41,25 @@ The setup router runs before the database exists, so it can't use the normal `Ex
 
 ## Live state
 
-Today only remote playback uses a websocket; everything else polls queries (`PollController` in `frontend/src/ts/api.ts`). That's consistent with CQRS (queries are cheap to repeat). If live updates for the info board, music control or moderation screen move to push later (#377, event sourcing), the rule stays: the websocket pushes *events* or *"query X changed"* notices, the client still reads through queries.
+Views poll their queries (`PollController` in `frontend/src/ts/api.ts`). Live events (ADR 0038) replace that view by view: the websocket pushes *"topic X changed"* notices and the client still reads through queries.
+
+### `GET /api/ws/live`
+
+Anyone may connect; the login is the `jwt` cookie of the upgrade request, so a client reconnects after logging in or out. A browser's `Origin` has to be the base URL or the host the request went to. JSON text messages:
+
+| Direction | Message | Meaning |
+|---|---|---|
+| client | `{"topics": ["timeplan", "user.<id>"]}` | Every topic wanted from now on; replaces the set. At most 4 KiB, or the socket is closed. |
+| server | `{"type": "subscribed", "topics": [...]}` | Subscribed, whether or not the viewer may see them. Fetch now: later changes are sent. |
+| server | `{"type": "changed", "topic": "timeplan"}` | Refetch. |
+| server | `{"type": "resync"}` | Events may be missing (the socket fell behind, or the database was replaced): refetch everything. |
+| server | `{"type": "heartbeat"}` | Sent with every ping: browsers can't see those. |
+| server | `{"type": "error", "message": "..."}` | Unknown topic or message; the set is unchanged. |
+
+| Topic | Changes when | Who gets it |
+|---|---|---|
+| `timeplan` | timeplan, its progress and order, heats, finals, and whatever changes the start list | everyone once the start list is published, before that `ViewUnpublishedStartlist` |
+| `startlist` | acts, their riders and order, categories | like `timeplan` |
+| `user.<id>` | the user's roles | that user |
+
+Who gets a topic is looked up for every event (`src/live/ws.rs`). A viewer without access gets nothing, so after unpublishing, anonymous clients are not told. Events are at-most-once, and predicted times move with the clock without one: clients keep a slow refresh. The server pings every 10 s and closes a socket that is silent for 30 s or doesn't take a message. A lookup that fails sends `resync` instead.

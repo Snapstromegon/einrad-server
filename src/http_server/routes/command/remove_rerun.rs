@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -35,9 +36,10 @@ pub struct RemoveRerunBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn remove_rerun(
+    Extension(live): Extension<LiveBus>,
     Extension(db): Extension<ReloadableSqlite>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::PlanCompetition>,
@@ -63,6 +65,7 @@ pub async fn remove_rerun(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");

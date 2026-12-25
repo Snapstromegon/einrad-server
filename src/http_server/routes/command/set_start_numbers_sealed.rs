@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -35,8 +36,9 @@ pub struct SetStartNumbersSealedBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 pub async fn set_start_numbers_sealed(
+    Extension(live): Extension<LiveBus>,
     Extension(db): Extension<ReloadableSqlite>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<SetStartNumbersSealedBody>,
@@ -109,5 +111,7 @@ pub async fn set_start_numbers_sealed(
             .await?;
     }
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(SetStartNumbersSealedResponse {}))
 }

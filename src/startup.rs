@@ -14,7 +14,9 @@ use crate::{
     http_server::{HttpServer, HttpServerOptions},
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
-    kuerfotos, normalize,
+    kuerfotos,
+    live::LiveBus,
+    normalize,
     photos::Photos,
     player::PlayerHub,
     reloadable_sqlite::ReloadableSqlite,
@@ -79,7 +81,8 @@ pub async fn build(
     normalize::backfill_durations(&db, &settings.data_path).await?;
 
     let photos = Photos::new().map_err(|e| eyre!(e))?;
-    let player_hub = PlayerHub::new(db.clone());
+    let live = LiveBus::default();
+    let player_hub = PlayerHub::new(db.clone(), live.clone());
     player_hub.load_queue().await?;
     if let Some(name) = settings.local_player {
         start_local_player(&player_hub, &settings.data_path, name);
@@ -106,6 +109,7 @@ pub async fn build(
         jwt.clone(),
         player_hub,
         photos,
+        live,
     );
     Ok(NormalMode { server, jwt })
 }

@@ -123,20 +123,16 @@ where
     }
 }
 
-impl<S: Send + Sync> OptionalFromRequestParts<S> for Auth {
-    type Rejection = Error;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &S,
-    ) -> Result<Option<Self>, Self::Rejection> {
-        let cookies = CookieJar::from_request_parts(parts, state)
-            .await
-            .or(Err(Error::CookiesMissing))?;
-
+impl Auth {
+    /// The logged-in user of the `jwt` cookie as the database knows them now,
+    /// `None` without the cookie. Long-lived connections call it again for
+    /// whatever they hand out.
+    pub async fn lookup(
+        cookies: &CookieJar,
+        jwt_config: &JWTConfig,
+        db: &ReloadableSqlite,
+    ) -> Result<Option<Self>, Error> {
         if let Some(jwt) = cookies.get("jwt") {
-            let jwt_config = parts.extensions.get::<Arc<JWTConfig>>().unwrap();
-
             let token_data = jsonwebtoken::decode::<JWTClaims>(
                 jwt.value_trimmed(),
                 jwt_config.decode_key(),
@@ -144,7 +140,6 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for Auth {
             )
             .map_err(|_| Error::JwtInvalid)?;
             let user_id = token_data.claims.sub();
-            let db = parts.extensions.get::<ReloadableSqlite>().unwrap();
             let user = sqlx::query!(
                 r#"
                 SELECT email, name, club_id as "club_id: ClubId" FROM users WHERE id = ?
@@ -174,6 +169,22 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for Auth {
         } else {
             Ok(None)
         }
+    }
+}
+
+impl<S: Send + Sync> OptionalFromRequestParts<S> for Auth {
+    type Rejection = Error;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> Result<Option<Self>, Self::Rejection> {
+        let cookies = CookieJar::from_request_parts(parts, state)
+            .await
+            .or(Err(Error::CookiesMissing))?;
+        let jwt_config = parts.extensions.get::<Arc<JWTConfig>>().unwrap();
+        let db = parts.extensions.get::<ReloadableSqlite>().unwrap();
+        Auth::lookup(&cookies, jwt_config, db).await
     }
 }
 

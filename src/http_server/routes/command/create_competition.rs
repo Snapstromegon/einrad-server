@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use time::{Date, Month, OffsetDateTime};
@@ -105,10 +106,11 @@ fn problems(body: &CreateCompetitionBody) -> Vec<String> {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, body))]
+#[instrument(skip(db, body, live))]
 #[axum::debug_handler]
 pub async fn create_competition(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Granted<permit::ManageCompetition>,
     Json(body): Json<CreateCompetitionBody>,
 ) -> Result<Json<CreateCompetitionResponse>, HttpError> {
@@ -162,5 +164,7 @@ pub async fn create_competition(
     seed::create(&db, &file)
         .await
         .map_err(HttpError::ErrorMessages)?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(CreateCompetitionResponse { id }))
 }

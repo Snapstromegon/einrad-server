@@ -1,3 +1,4 @@
+use crate::live::{Event, LiveBus};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -57,9 +58,10 @@ pub struct RestoreDbBackupBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, options, player_hub))]
+#[instrument(skip(db, options, player_hub, live))]
 pub async fn restore_db_backup(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     auth: Granted<permit::ManageBackups>,
@@ -98,6 +100,7 @@ pub async fn restore_db_backup(
             }
             Err(e) => return Err(e.into()),
         };
+    live.publish(Event::Resync);
     let snapshot_filename = restored
         .snapshot
         .file_name()

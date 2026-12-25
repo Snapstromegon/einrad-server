@@ -1,4 +1,5 @@
 use crate::ids::RiderId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -44,10 +45,11 @@ pub struct DeleteRiderBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn delete_rider(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(body): Json<DeleteRiderBody>,
@@ -72,6 +74,8 @@ pub async fn delete_rider(
     rider_registration::delete_rider(&mut transaction, body.rider_id, body.linked_judge).await?;
 
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
 
     Ok(Json(DeleteRiderResponse {}))
 }

@@ -1,4 +1,5 @@
 use crate::ids::ActId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -35,10 +36,11 @@ pub struct RenameClubGroupBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn rename_club_group(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(body): Json<RenameClubGroupBody>,
@@ -64,6 +66,8 @@ pub async fn rename_club_group(
     .await?;
 
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
 
     Ok(Json(RenameClubGroupResponse {}))
 }

@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -49,8 +50,9 @@ pub struct VideoState {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 pub async fn set_video_playback(
+    Extension(live): Extension<LiveBus>,
     Extension(db): Extension<ReloadableSqlite>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::ControlMusic>,
@@ -102,7 +104,9 @@ pub async fn set_video_playback(
     tx.commit().await?;
 
     if state.playing {
-        mark_music_started(&db, body.act_id, 0.0).await?;
+        if mark_music_started(&db, body.act_id, 0.0).await? {
+            live.publish(Topic::Timeplan);
+        }
         if let Err(e) = player_hub.cue_from_timeplan().await {
             warn!("Couldn't silence the player: {e}");
         }

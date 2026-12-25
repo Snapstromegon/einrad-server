@@ -1,4 +1,5 @@
 use crate::ids::ActId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -43,10 +44,11 @@ pub struct SetClubGroupTypeBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn set_club_group_type(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(body): Json<SetClubGroupTypeBody>,
@@ -79,6 +81,8 @@ pub async fn set_club_group_type(
     let warning = type_conflict_message(&mut transaction, group.id).await?;
 
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
 
     Ok(Json(SetClubGroupTypeResponse { warning }))
 }

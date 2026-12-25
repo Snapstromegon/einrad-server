@@ -450,6 +450,25 @@ An award for each rider of a final's trophy places, and for each group act on a 
 A photo linked to one act, shown on the info board during the award ceremonies.
 _Avoid_: Act photo, Bild
 
+### Live events
+
+**Live bus**:
+Where command handlers publish events after their commit, and where the websocket gateway reads them (ADR 0038). Nothing is stored; an event may be lost.
+
+**Topic**:
+What a client of `/api/ws/live` subscribes to, e.g. `timeplan` or `user.<id>`. Each has exactly one audience rule.
+_Avoid_: Channel (that is audio), subject (only for the broker's name of a topic)
+
+**Notice**:
+An event without data, "the topic changed": the client refetches through the normal query.
+_Avoid_: Notification
+
+**Resync**:
+The message telling a client that events may be missing and it has to refetch everything.
+
+**Gateway** (live events):
+The server side of `/api/ws/live`: it forwards an event to a socket only if its viewer may see the topic at that moment.
+
 ### Audio setup
 
 **Player** (Player):

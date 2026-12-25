@@ -1,4 +1,5 @@
 use crate::ids::{ActId, FinalId, FinalSlotId, HeatId};
+use crate::live::{LiveBus, Topic};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -53,10 +54,11 @@ pub struct SetFinalPlacementBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn set_final_placement(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::ManageResults>,
     Json(body): Json<SetFinalPlacementBody>,
@@ -180,6 +182,7 @@ pub async fn set_final_placement(
     }
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     // A published final's songs coming up may have changed.
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");

@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -41,10 +42,11 @@ pub struct ResetBlockOrderBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn reset_block_order(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<ResetBlockOrderBody>,
@@ -75,6 +77,7 @@ pub async fn reset_block_order(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");

@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -57,9 +58,10 @@ pub struct DecideVideoApplicationResponse {}
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, options, mailer))]
+#[instrument(skip(db, options, mailer, live))]
 pub async fn decide_video_application(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
     mailer: Option<Mailer>,
     granted: Granted<permit::ManageCompetition>,
@@ -154,6 +156,8 @@ pub async fn decide_video_application(
         None => None,
     };
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     if let Some(old) = old_copy {
         remove_video_file(&options.data_path, &old).await;
     }

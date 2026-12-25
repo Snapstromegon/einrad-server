@@ -1367,7 +1367,10 @@ async fn starting_a_song_shows_nothing_and_a_new_hub_neither() {
     assert_eq!(ceremony.shown().await.len(), 1);
 
     // Not persisted: after a restart nothing is shown.
-    let restarted = PlayerHub::new(ReloadableSqlite::new(app.db.clone(), String::new()));
+    let restarted = PlayerHub::new(
+        ReloadableSqlite::new(app.db.clone(), String::new()),
+        app.live.clone(),
+    );
     assert_eq!(restarted.shown_kuerfotos().await.unwrap(), None);
 }
 

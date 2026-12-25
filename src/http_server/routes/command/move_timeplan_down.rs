@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -32,10 +33,11 @@ pub struct MoveTimeplanDownBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn move_timeplan_down(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<MoveTimeplanDownBody>,
 ) -> Result<Json<MoveTimeplanDownResponse>, HttpError> {
@@ -47,6 +49,7 @@ pub async fn move_timeplan_down(
         return Err(HttpError::StatusCode(StatusCode::BAD_REQUEST));
     }
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     Ok(Json(MoveTimeplanDownResponse {}))
 }

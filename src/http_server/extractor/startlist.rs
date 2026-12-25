@@ -1,16 +1,20 @@
+use std::sync::Arc;
+
 use axum::{
     extract::{FromRequestParts, OptionalFromRequestParts},
     http::{StatusCode, request::Parts},
 };
+use axum_extra::extract::CookieJar;
 
 use crate::{
     competition::Competition,
     http_server::{
         HttpError,
-        extractor::auth::{Auth, Error, Granted},
+        extractor::auth::{Auth, Error},
     },
+    jwt::JWTConfig,
     reloadable_sqlite::ReloadableSqlite,
-    roles::permit,
+    roles::Permission,
 };
 
 /// Guard for everything that shows the start list or the timeplan: until an
@@ -21,23 +25,35 @@ use crate::{
 #[derive(Debug)]
 pub struct StartlistAccess;
 
-async fn visible<S: Send + Sync>(parts: &mut Parts, state: &S) -> Result<bool, HttpError> {
-    let staff = <Granted<permit::ViewUnpublishedStartlist> as OptionalFromRequestParts<S>>::from_request_parts(
-        parts, state,
-    )
-    .await;
-    match staff {
-        Ok(Some(_)) => return Ok(true),
-        Err(Error::Database) => return Err(HttpError::InternalServerError),
-        // An expired or invalid login is no reason to turn a visitor away
-        // from a published start list: they are just not staff.
-        Ok(None) | Err(_) => {}
+/// Whether the viewer behind `cookies` may see the start list and the
+/// timeplan now: the rule of [`StartlistAccess`].
+pub async fn startlist_visible(
+    cookies: &CookieJar,
+    jwt: &JWTConfig,
+    db: &ReloadableSqlite,
+) -> Result<bool, HttpError> {
+    let pool = db.get().await.clone();
+    if Competition::startlist_published(&pool).await? {
+        return Ok(true);
     }
-    let Some(db) = parts.extensions.get::<ReloadableSqlite>() else {
+    match Auth::lookup(cookies, jwt, db).await {
+        Ok(auth) => Ok(auth.is_some_and(|auth| auth.can(Permission::ViewUnpublishedStartlist))),
+        Err(Error::Database) => Err(HttpError::InternalServerError),
+        // An expired or invalid login is no reason to turn a visitor away:
+        // they are just not staff.
+        Err(_) => Ok(false),
+    }
+}
+
+async fn visible<S: Send + Sync>(parts: &mut Parts, state: &S) -> Result<bool, HttpError> {
+    let Ok(cookies) = CookieJar::from_request_parts(parts, state).await;
+    let (Some(jwt), Some(db)) = (
+        parts.extensions.get::<Arc<JWTConfig>>(),
+        parts.extensions.get::<ReloadableSqlite>(),
+    ) else {
         return Err(HttpError::InternalServerError);
     };
-    let db = db.get().await.clone();
-    Ok(Competition::startlist_published(&db).await?)
+    startlist_visible(&cookies, jwt, db).await
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for StartlistAccess {
