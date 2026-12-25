@@ -1,4 +1,4 @@
-//! Taking back the last change of the timeplan (ADR 0042): the commands that
+//! Taking back the last change of the timeplan (ADR 0047): the commands that
 //! change it save the rows of `timeplan` and `timeplan_slots` before and
 //! after, in their own transaction.
 //!

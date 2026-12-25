@@ -1,5 +1,5 @@
 //! Integration tests for moving a timeplan entry and taking the last change of
-//! the timeplan back (ADR 0042).
+//! the timeplan back (ADR 0047).
 
 mod common;
 

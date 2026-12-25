@@ -1,4 +1,4 @@
--- The last change of the timeplan, to take it back (ADR 0042): one row, with
+-- The last change of the timeplan, to take it back (ADR 0047): one row, with
 -- the timeplan before and after it as JSON (see `timeplan::undo`).
 CREATE TABLE "timeplan_undo" (
   "id" INTEGER PRIMARY KEY CHECK ("id" = 1),

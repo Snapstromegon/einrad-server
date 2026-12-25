@@ -295,7 +295,7 @@ The maximum length of an act's performance in a category.
 The time the jury gets after each act before the next one starts.
 
 **Undo** (Rückgängig):
-Taking back the last change of the **Timeplan** made by the own user, as long as nothing else has changed it or its progress (ADR 0042).
+Taking back the last change of the **Timeplan** made by the own user, as long as nothing else has changed it or its progress (ADR 0047).
 _Avoid_: History, revert
 
 **Delay** (Verzug):

@@ -88,6 +88,12 @@ async fn restore_replaces_the_data_and_the_snapshot_undoes_it() {
     let app = app(&dir).await;
     let admin = app.create_admin().await;
     let db = dir.0.join("db.sqlite");
+    // A last timeplan change, as the backup would carry it.
+    execute(
+        &db,
+        "INSERT INTO timeplan_undo SELECT 1, id, '{}', '{}' FROM users",
+    )
+    .await;
     let backup = backup_now(&app, &admin).await;
     app.create_user("Erika Musterfrau", false).await;
     // The pool is the live one: the new user is in the live database.
@@ -98,6 +104,11 @@ async fn restore_replaces_the_data_and_the_snapshot_undoes_it() {
 
     assert_eq!(restored.status, StatusCode::OK, "{:?}", restored.body);
     assert_eq!(user_names(&db).await, ["Admin"]);
+    let changes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM timeplan_undo")
+        .fetch_one(&mut open(&db).await)
+        .await
+        .unwrap();
+    assert_eq!(changes, 0);
     // The server uses the restored database, and the login still works.
     let list = app.get("/api/query/list_db_backups", Some(&admin)).await;
     assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
