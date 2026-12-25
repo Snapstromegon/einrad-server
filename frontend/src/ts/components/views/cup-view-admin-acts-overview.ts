@@ -296,7 +296,7 @@ export default class CupViewAdminActsOverview extends LitElement {
        * tables scroll sideways on their own instead of the page. Sticky
        * headers then stick inside the table only.
        */
-      @media (max-width: 1100px) {
+      @media (max-width: 1200px) {
         table.acts {
           table-layout: auto;
         }
