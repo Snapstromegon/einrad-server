@@ -169,7 +169,7 @@ The server's private copy of an application's video, made by a background worker
 _Avoid_: Upload (the club doesn't upload the video; an **Uploaded video** is the organizer's), Cache (it is not rebuilt automatically)
 
 **Uploaded video** (Hochgeladene Videodatei):
-A video file the organizer uploads for a video act, with or without a **Video qualification application**, e.g. when the download doesn't work; also while downloads are off. It wins over the **Downloaded video** wherever the act's video is played; deleting it brings the copy back. It shares the size limits with the downloads and is deleted with its act. (ADR 0035)
+A video file the organizer uploads for a video act or one with a **Video qualification application**, e.g. when the download doesn't work; also while downloads are off. It wins over the **Downloaded video** wherever the act's video is played; deleting it brings the copy back. It shares the size limits with the downloads and is deleted with its act. (ADR 0035)
 
 **Share password**:
 The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share without a **Share root** (system or event). Stored in clear text for now, write-only, mailed only to the event contacts and the **Federation representatives**, and only where the app sends the application mail (**Submission** `upload_auto_mail`). (ADR 0031)

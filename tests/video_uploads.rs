@@ -227,6 +227,59 @@ async fn only_organizers_upload_and_only_for_video_acts() {
     assert_eq!(files(&s.app), 0);
 }
 
+/// So the organizer can watch it before deciding.
+#[tokio::test]
+async fn a_live_act_with_an_application_takes_a_video() {
+    let s = setup().await;
+    download_a_copy(&s).await;
+    set_format(&s, "live").await;
+    uploaded(&s, &mp4("mine")).await;
+    assert_eq!(media(&s).await.bytes, mp4("mine"));
+}
+
+#[tokio::test]
+async fn a_download_is_named_after_its_act() {
+    let s = setup().await;
+    let named = async || {
+        let uri = format!(
+            "/api/query/get_video_application_media?act_id={}&download=true",
+            s.act
+        );
+        let served = s.app.get_raw(&uri, &[(header::COOKIE, &s.organizer)]).await;
+        assert_eq!(served.status, StatusCode::OK);
+        served.headers[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .to_string()
+    };
+    uploaded(&s, &mp4("one")).await;
+    sqlx::query("UPDATE acts SET name = 'Regen/Sonne'")
+        .execute(&s.app.db)
+        .await
+        .unwrap();
+    let name = named().await;
+    println!("{name}");
+    assert!(name.starts_with("attachment; "), "{name}");
+    assert!(name.contains("-Regen_Sonne.mp4\""), "{name}");
+    assert!(
+        media(&s)
+            .await
+            .headers
+            .get(header::CONTENT_DISPOSITION)
+            .is_none()
+    );
+    let response = upload_as(
+        &s.app,
+        Some(&s.organizer),
+        &s.act,
+        "video/quicktime",
+        &mp4("one"),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert!(named().await.contains("-Regen_Sonne.mov\""));
+}
+
 #[tokio::test]
 async fn anything_but_a_video_is_refused_and_nothing_is_kept() {
     let s = setup().await;

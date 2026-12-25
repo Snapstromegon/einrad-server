@@ -16,8 +16,15 @@ use utoipa::IntoParams;
 use crate::{
     groups::ensure_act_access,
     http_server::{
-        ClientError, HttpError, HttpServerOptions, extractor::display::InfoBoardViewer,
-        routes::query::get_song::SongBytes,
+        ClientError, HttpError, HttpServerOptions,
+        extractor::display::InfoBoardViewer,
+        routes::{
+            http_types::ActParticipant,
+            query::{
+                get_act_song_download::{content_disposition, sanitize_file_name},
+                get_song::SongBytes,
+            },
+        },
     },
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
@@ -29,6 +36,53 @@ use crate::{
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct GetVideoApplicationMediaQuery {
     act_id: ActId,
+    /// Send it as a download, named after the act: category, group or riders,
+    /// act name.
+    #[serde(default)]
+    download: bool,
+}
+
+/// "Einzel U15-Max Müller-Regen.mp4", without what the act lacks.
+async fn download_name(
+    db: &sqlx::SqlitePool,
+    act_id: ActId,
+    content_type: &str,
+) -> sqlx::Result<String> {
+    let act = sqlx::query!(
+        r#"
+        SELECT
+            name,
+            group_name,
+            CAST(category AS TEXT) as "category?: String",
+            participants as "participants!: sqlx::types::Json<Vec<ActParticipant>>"
+        FROM view_act WHERE id = ?
+        "#,
+        act_id
+    )
+    .fetch_one(db)
+    .await?;
+    let who = act.group_name.unwrap_or_else(|| {
+        let riders: Vec<String> = act
+            .participants
+            .iter()
+            .map(|p| format!("{} {}", p.firstname, p.lastname))
+            .collect();
+        riders.join(", ")
+    });
+    let parts: Vec<String> = [act.category.unwrap_or_default(), who, act.name]
+        .iter()
+        .filter_map(|part| sanitize_file_name(part))
+        .collect();
+    let extension = match content_type {
+        "video/quicktime" => "mov",
+        "video/webm" => "webm",
+        "video/x-matroska" | "video/matroska" => "mkv",
+        "video/ogg" => "ogv",
+        "video/x-msvideo" => "avi",
+        "video/mpeg" => "mpg",
+        _ => "mp4",
+    };
+    Ok(format!("{}.{extension}", parts.join("-")))
 }
 
 /// An act's video on the server, the upload or else the downloaded copy, for
@@ -102,5 +156,11 @@ pub async fn get_video_application_media(
         HeaderValue::from_static("sandbox allow-same-origin"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private"));
+    if query.download {
+        let name = download_name(&db, query.act_id, &content_type).await?;
+        if let Ok(value) = HeaderValue::from_str(&content_disposition(&name)) {
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
     Ok(response)
 }

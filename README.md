@@ -288,8 +288,9 @@ in `data_path/video_downloads` and are served only to the Musiksteuerung and
 admins. The server fetches only public internet addresses (loopback, private,
 link-local and metadata addresses are refused). See ADR 0035.
 
-An organizer can also upload a video file for a video act on the Küren page,
-e.g. when a download doesn't work, whether downloads are on or not. It wins
+An organizer can also upload a video file for a video act, or one with a video
+application, on the Küren page or in the application's review, e.g. when a
+download doesn't work, whether downloads are on or not. It wins
 over a downloaded copy, counts towards the same limits and is kept in
 `data_path/video_uploads`: **back that folder up yourself**, it can't be
 fetched again. A reverse proxy in front of the server has to allow request

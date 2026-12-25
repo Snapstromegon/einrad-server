@@ -6,7 +6,7 @@ import { adminStyles } from "../../styles/admin";
 import { resetStyles } from "../../styles/base";
 
 /**
- * The organizer's own video file of a video act: upload with progress,
+ * The organizer's own video file of an act: upload with progress,
  * replace and delete. Fires `changed` after either.
  */
 @customElement("cup-video-upload")
@@ -34,8 +34,11 @@ export default class CupVideoUpload extends LitElement {
   /** For the question before deleting. */
   @property({ attribute: "act-name" }) actName = "";
   @property({ type: Boolean }) uploaded = false;
-  /** A live act takes no new video; an old upload can still be deleted. */
-  @property({ type: Boolean, attribute: "video-act" }) videoAct = false;
+  /**
+   * A live act without a video application takes no new video; an old upload
+   * can still be deleted.
+   */
+  @property({ type: Boolean, attribute: "takes-video" }) takesVideo = false;
 
   /** The part sent of a running upload, 0 to 1. */
   @state() private progress: number | null = null;
@@ -119,7 +122,7 @@ export default class CupVideoUpload extends LitElement {
         <span class="small muted">${Math.floor(this.progress * 100)} %</span>`;
     }
     return html`${
-      this.videoAct
+      this.takesVideo
         ? html`<input
               type="file"
               accept="video/*"
