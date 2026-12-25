@@ -39,8 +39,7 @@ pub struct EditCompetitionResponse {
 /// Changes the competition's settings, also while the registration is open
 /// (ADR 0005). Validated like the competition file; applies right away. The
 /// categories' birthday bounds follow the determining day, as they're derived
-/// from it. A system login as the photo source needs the system admin, unless
-/// it is the one already set. Admin.
+/// from it. Admin.
 #[utoipa::path(
     post,
     tags=["command", "competition"],

@@ -315,7 +315,7 @@ export default class CupPhotoSource extends LitElement {
             <option value="" ?selected=${!profile}>Bitte wählen</option>
             ${options}
           </select>
-          <small>Profile werden unten bei der Videoqualifikation angelegt.</small></label
+          <small>Eigene Profile werden unten bei der Videoqualifikation angelegt.</small></label
         >
       </div>
       ${
