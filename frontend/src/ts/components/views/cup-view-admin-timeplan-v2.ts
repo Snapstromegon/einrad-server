@@ -451,7 +451,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
       await unwrap(client.undoTimeplanChange());
       this.undoable = false;
     } catch (error) {
-      // Refused, or never arrived: then it can be tried again.
+      // Refused: gone. Never arrived: it can be tried again.
       if (error instanceof ApiError && error.fromServer) {
         this.undoable = false;
       }
