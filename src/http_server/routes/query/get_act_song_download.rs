@@ -31,7 +31,7 @@ pub struct GetActSongDownloadQuery {
 
 /// The name a browser saves the download under: no path parts, quotes or
 /// control characters, no leading dots. `None` when nothing is left.
-fn sanitize_file_name(name: &str) -> Option<String> {
+pub(super) fn sanitize_file_name(name: &str) -> Option<String> {
     let cleaned: String = name
         .chars()
         .map(|c| {
@@ -59,7 +59,7 @@ fn sanitize_file_name(name: &str) -> Option<String> {
 
 /// A `Content-Disposition` value: an ASCII fallback plus the UTF-8 name
 /// (RFC 6266 / 5987).
-fn content_disposition(name: &str) -> String {
+pub(super) fn content_disposition(name: &str) -> String {
     let ascii: String = name
         .chars()
         .map(|c| if c.is_ascii() { c } else { '_' })

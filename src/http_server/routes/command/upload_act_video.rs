@@ -14,7 +14,6 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    act_format::ActFormat,
     http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
     ids::ActId,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
@@ -76,15 +75,20 @@ impl Limits {
     }
 }
 
-async fn ensure_video_act(db: &mut SqliteConnection, act_id: ActId) -> Result<(), HttpError> {
-    let format: Option<ActFormat> = sqlx::query_scalar("SELECT act_format FROM acts WHERE id = ?")
-        .bind(act_id)
-        .fetch_optional(db)
-        .await?;
-    match format {
-        Some(ActFormat::Video) => Ok(()),
-        Some(ActFormat::Live) => Err(HttpError::BadRequestMessage(
-            "Nur Video-Küren haben ein Video.".into(),
+/// A video act, or one with an application, which is live until it is accepted.
+async fn ensure_takes_video(db: &mut SqliteConnection, act_id: ActId) -> Result<(), HttpError> {
+    let takes_video: Option<bool> = sqlx::query_scalar(
+        "SELECT act_format = 'video'
+            OR EXISTS (SELECT 1 FROM video_applications WHERE act_id = acts.id)
+        FROM acts WHERE id = ?",
+    )
+    .bind(act_id)
+    .fetch_optional(db)
+    .await?;
+    match takes_video {
+        Some(true) => Ok(()),
+        Some(false) => Err(HttpError::BadRequestMessage(
+            "Nur Video-Küren und Küren mit Videoantrag haben ein Video.".into(),
         )),
         None => Err(HttpError::NotFound),
     }
@@ -140,7 +144,7 @@ async fn receive(mut field: Field<'_>, part: &Part, limits: &Limits) -> Result<u
     Ok(size)
 }
 
-/// Upload the video of a video act, replacing an earlier upload. It wins over
+/// Upload the video of a video act or one with a video application, replacing an earlier upload. It wins over
 /// a downloaded copy, and works while video downloads are off. Only video
 /// files, within the size limits of the system settings. Organizer.
 #[utoipa::path(
@@ -169,7 +173,7 @@ pub async fn upload_act_video(
 ) -> Result<Json<UploadActVideoResponse>, HttpError> {
     let pool = db.get().await.clone();
     let act_id = query.act_id;
-    ensure_video_act(&mut *pool.acquire().await?, act_id).await?;
+    ensure_takes_video(&mut *pool.acquire().await?, act_id).await?;
     let field = body
         .next_field()
         .await
@@ -198,7 +202,7 @@ pub async fn upload_act_video(
         // All of it may have changed while the video came in.
         let settings = system_settings::get(&pool).await?;
         let mut tx = begin_write(&pool).await?;
-        ensure_video_act(&mut tx, act_id).await?;
+        ensure_takes_video(&mut tx, act_id).await?;
         limits(&mut tx, &settings, act_id).await?.check(size)?;
         sqlx::query(
             "INSERT INTO act_video_uploads (act_id, file, size, content_type, uploaded_at)

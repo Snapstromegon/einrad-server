@@ -600,6 +600,10 @@ export const videoViewUrl = (
   version?: string | null,
 ) => (onServer ? videoMediaUrl(actId, version) : (url ?? null));
 
+/** The same video as a download, named after its act. */
+export const videoDownloadUrl = (actId: string) =>
+  `${videoMediaUrl(actId)}&download=true`;
+
 /** The original upload of an act as a download (`get_act_song_download`, music managers). */
 export const songDownloadUrl = (actId: string) =>
   `/api/query/get_act_song_download?act_id=${encodeURIComponent(actId)}`;

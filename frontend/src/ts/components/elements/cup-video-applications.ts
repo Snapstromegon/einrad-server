@@ -7,6 +7,7 @@ import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
 import "./cup-video-upload.js";
+import "./cup-video-watch.js";
 
 type Application = schemas.VideoApplicationSummary;
 
@@ -311,6 +312,10 @@ export default class CupVideoApplications extends LitElement {
       a.status,
       "muted",
     ];
+    // Changes with the video on the server; without one, `undefined`.
+    const version =
+      a.upload?.uploaded_at ??
+      (a.download.state === "ready" ? a.download.downloaded_at : undefined);
     const history = a.history
       .map((entry) => `${time(entry.at)} ${KIND[entry.kind] ?? entry.kind}`)
       .join(" · ");
@@ -347,19 +352,27 @@ export default class CupVideoApplications extends LitElement {
       </p>
       ${this.renderDownload(a)}
       ${
-        a.act_format === "video" || a.upload
+        version
           ? html`<p>
-              ${a.upload ? "Hochgeladene Videodatei (hat Vorrang):" : nothing}
-              <cup-video-upload
+              Video auf dem Server:
+              <cup-video-watch
                 act-id=${a.act_id}
                 act-name=${a.act_name}
-                ?video-act=${a.act_format === "video"}
-                ?uploaded=${!!a.upload}
-                @changed=${this.reload}
-              ></cup-video-upload>
+                .version=${version}
+              ></cup-video-watch>
             </p>`
           : nothing
       }
+      <p>
+        ${a.upload ? "Hochgeladene Videodatei (hat Vorrang):" : nothing}
+        <cup-video-upload
+          act-id=${a.act_id}
+          act-name=${a.act_name}
+          takes-video
+          ?uploaded=${!!a.upload}
+          @changed=${this.reload}
+        ></cup-video-upload>
+      </p>
       <form data-act-id=${a.act_id} @submit=${this.decide}>
         <input
           class="inline"
