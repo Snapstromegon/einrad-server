@@ -7,7 +7,6 @@ import type { Clip, Span } from "./timeline";
 import {
   type ActsEntry,
   blockOf,
-  dayKey,
   lockedCount,
   slotInput,
   slotItem,
@@ -68,13 +67,12 @@ export type Step =
   | { command: "addTimeplanEntry"; body: schemas.AddTimeplanEntryBody }
   | { command: "editTimeplanEntry"; body: schemas.EditTimeplanEntryBody }
   | { command: "deleteTimeplanEntry"; body: { id: number } }
-  | { command: "moveTimeplanUp"; body: { id: number } }
-  | { command: "moveTimeplanDown"; body: { id: number } }
+  | { command: "moveTimeplanEntry"; body: schemas.MoveTimeplanEntryBody }
   | { command: "setBlockWarmup"; body: schemas.SetBlockWarmupBody }
   | { command: "setBlockOrder"; body: schemas.SetBlockOrderBody };
 
-/** The commands to send in order, or why the edit isn't possible. */
-export type Planned = { steps: Step[] } | { refusal: string };
+/** The command to send, if any, or why the edit isn't possible. */
+export type Planned = { step: Step | null } | { refusal: string };
 
 const GONE = "Der Eintrag ist nicht mehr da.";
 const FIXED = "Begonnenes bleibt, wo es ist.";
@@ -137,139 +135,11 @@ const fixed = (data: Loaded, entry: Entry) =>
   !!entry.started_at ||
   (itemOf(data, entry.id)?.status ?? "Planned") !== "Planned";
 
-/** Whether the entry's earliest start is the one its day begins with. */
-const opensDay = (entries: Entry[], index: number) => {
-  const start = entries[index]?.earliest_start_time;
-  return (
-    !!start &&
-    !entries
-      .slice(0, index)
-      .some(
-        (e) =>
-          e.earliest_start_time &&
-          dayKey(e.earliest_start_time) === dayKey(start),
-      )
-  );
-};
-
-/** The earliest start that holds for what follows `entries`. */
-const startAfter = (entries: Entry[]) =>
-  entries.findLast((e) => e.earliest_start_time)?.earliest_start_time ?? null;
-
-/**
- * The earliest start the moved entry has at its new place, behind `ahead`:
- * the day's if it opens one, else its own only on the same day.
- */
-const movedStart = (
-  entry: Entry,
-  ahead: Entry[],
-  behind: Entry | undefined,
-  opens: boolean,
-) => {
-  const own = entry.earliest_start_time ?? null;
-  if (opens && behind?.earliest_start_time) {
-    return behind.earliest_start_time;
-  }
-  if (!ahead.length) {
-    // The first entry needs a start, or nothing has a time; a later one than
-    // the first had would shift the whole event.
-    const starts = [own, behind?.earliest_start_time].filter((s) => s != null);
-    return starts.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  }
-  const day = startAfter(ahead);
-  return own && day && dayKey(new Date(own)) === dayKey(new Date(day))
-    ? own
-    : null;
-};
-
-const move = (
-  data: Loaded,
-  { id, before, opens }: Intent & { type: "move" },
-): Planned => {
-  const entries = movableOf(data);
-  const from = entries.findIndex((e) => e.id === id);
-  let to =
-    before === null
-      ? entries.length - 1
-      : entries.findIndex((e) => e.id === before);
-  if (from < 0 || to < 0) {
-    return { refusal: GONE };
-  }
-  if (before !== null && from < to) {
-    to--;
-  }
-  const passed = entries.slice(Math.min(from, to), Math.max(from, to) + 1);
-  if (from !== to && passed.some((e) => fixed(data, e))) {
-    return { refusal: FIXED };
-  }
-  const entry = entries[from];
-  // Its day's start stays where it was: the next one takes it over.
-  const next = entries[from + 1];
-  const handed =
-    opensDay(entries, from) && next && !next.earliest_start_time
-      ? { ...next, earliest_start_time: entry.earliest_start_time }
-      : undefined;
-  const rest = entries
-    .filter((e) => e !== entry)
-    .map((e) => (e.id === handed?.id ? handed : e));
-  const behind = rest[to];
-  const newDay =
-    !!opens &&
-    opensDay(
-      entries,
-      entries.findIndex((e) => e.id === behind?.id),
-    );
-  // Staying in place, a day's first entry only leaves it when asked to.
-  if (from === to && !newDay && opensDay(entries, from)) {
-    return { steps: [] };
-  }
-  const own = entry.earliest_start_time ?? null;
-  // A start handed on is no longer the entry's own.
-  const start = movedStart(
-    handed ? { ...entry, earliest_start_time: null } : entry,
-    rest.slice(0, to),
-    behind,
-    newDay,
-  );
-  if (from === to && start === own) {
-    return { steps: [] };
-  }
-  if (fixed(data, entry)) {
-    return { refusal: FIXED };
-  }
-  const down = to > from;
-  const moves: Step[] = Array.from({ length: Math.abs(to - from) }, () => ({
-    command: down ? "moveTimeplanDown" : "moveTimeplanUp",
-    body: { id },
-  }));
-  const handOver: Step[] = handed
-    ? [{ command: "editTimeplanEntry", body: entryBody(handed) }]
-    : [];
-  const restart: Step[] =
-    start === own
-      ? []
-      : [
-          {
-            command: "editTimeplanEntry",
-            body: { ...entryBody(entry), earliest_start_time: start },
-          },
-        ];
-  // Each command stands on its own, so no step may leave a later day's start in
-  // an earlier day, or the first entry without one: going down the entry takes
-  // its new start after the moves, going up before them.
-  return {
-    steps: [
-      ...handOver,
-      ...(down ? [...moves, ...restart] : [...restart, ...moves]),
-    ],
-  };
-};
-
 const blockWith = (data: Loaded, id: number): ActsEntry | undefined =>
   blockOf(itemOf(data, id));
 
 const order = (timeplan_id: number, slots: SlotInput[]): Planned => ({
-  steps: [{ command: "setBlockOrder", body: { timeplan_id, slots } }],
+  step: { command: "setBlockOrder", body: { timeplan_id, slots } },
 });
 
 const moveSlot = (
@@ -292,7 +162,7 @@ const moveSlot = (
     return { refusal: "Der Block ist schon vorbei." };
   }
   if (before === slot) {
-    return { steps: [] };
+    return { step: null };
   }
   const rest = target.slots.filter((s) => flowId(s) !== slot);
   const at =
@@ -304,7 +174,7 @@ const moveSlot = (
     return { refusal: FIXED };
   }
   if (from === to && target.slots.indexOf(moved) === at) {
-    return { steps: [] };
+    return { step: null };
   }
   const slots = rest.map(slotInput);
   slots.splice(at, 0, slotInput(moved));
@@ -324,6 +194,12 @@ const changeBreak = (
   }
   if (found.Break.status !== "Planned") {
     return { refusal: FIXED };
+  }
+  if (
+    change?.label === found.Break.label &&
+    change.duration_seconds === found.Break.duration_seconds
+  ) {
+    return { step: null };
   }
   return order(
     id,
@@ -407,52 +283,25 @@ export const dropAt = (
 };
 
 const add = (intent: Intent & { type: "add" }): Planned => ({
-  steps: [
-    {
-      command: "addTimeplanEntry",
-      body: { ...intent.entry, after_id: intent.after },
-    },
-  ],
+  step: {
+    command: "addTimeplanEntry",
+    body: { ...intent.entry, after_id: intent.after },
+  },
 });
-
-const remove = (data: Loaded, entry: Entry): Planned => {
-  // Blocks combined into it show again once it is gone.
-  const staying = data.entries.filter((e) => {
-    const into = mergedInto(data, e);
-    return typeof into !== "number" || into === entry.id;
-  });
-  const index = staying.indexOf(entry);
-  let first = index;
-  while (first > 0 && mergedInto(data, staying[first - 1]) === entry.id) {
-    first--;
-  }
-  // If its day began with it, the first of its partners in front of it takes
-  // the start over, else whatever follows.
-  const heir = staying[first < index ? first : index + 1];
-  const handOn: Step[] =
-    opensDay(staying, index) && heir && !heir.earliest_start_time
-      ? [
-          {
-            command: "editTimeplanEntry",
-            body: {
-              ...entryBody(heir),
-              earliest_start_time: entry.earliest_start_time ?? null,
-            },
-          },
-        ]
-      : [];
-  return {
-    steps: [
-      ...handOn,
-      { command: "deleteTimeplanEntry", body: { id: entry.id } },
-    ],
-  };
-};
 
 export const plan = (intent: Intent, data: Loaded): Planned => {
   switch (intent.type) {
     case "move":
-      return move(data, intent);
+      return {
+        step: {
+          command: "moveTimeplanEntry",
+          body: {
+            id: intent.id,
+            before_id: intent.before,
+            opens_day: !!intent.opens,
+          },
+        },
+      };
     case "move-slot":
       return moveSlot(data, intent);
     case "edit-break":
@@ -482,31 +331,29 @@ export const plan = (intent: Intent, data: Loaded): Planned => {
       }
       if (intent.type === "edit") {
         return {
-          steps: [
-            {
-              command: "editTimeplanEntry",
-              body: { ...entryBody(entry), ...intent.changes },
-            },
-          ],
+          step: {
+            command: "editTimeplanEntry",
+            body: { ...entryBody(entry), ...intent.changes },
+          },
         };
       }
       if (intent.type === "warmup") {
         return {
-          steps: [
-            {
-              command: "setBlockWarmup",
-              body: {
-                timeplan_id: entry.id,
-                einfahrzeit_seconds: intent.seconds,
-              },
+          step: {
+            command: "setBlockWarmup",
+            body: {
+              timeplan_id: entry.id,
+              einfahrzeit_seconds: intent.seconds,
             },
-          ],
+          },
         };
       }
       if (fixed(data, entry)) {
         return { refusal: FIXED };
       }
-      return remove(data, entry);
+      return {
+        step: { command: "deleteTimeplanEntry", body: { id: entry.id } },
+      };
     }
   }
 };

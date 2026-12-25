@@ -48,9 +48,13 @@
 //! "Weiter" never stops on them. A skipped block is marked as started and
 //! ended at the same time, so "ended and empty" means "skipped".
 
+pub mod edit;
+pub mod undo;
+
 use crate::act_format::ActFormat;
 use crate::competition::{Competition, Features};
-use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId};
+use crate::ids::{ActId, CategoryId, FinalId, FinalSlotId, HeatId, InfoBoardStateId};
+use crate::info_board::{BoardBlock, BoardMode, BoardState};
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -99,9 +103,6 @@ pub struct EntryFields {
     pub label: Option<String>,
     pub duration_seconds: Option<i64>,
     pub einfahrzeit_seconds: Option<i64>,
-    /// Custom entries: the break image next to the clock on the info board.
-    /// Kürfotos shown by hand appear either way.
-    pub show_photos: bool,
     /// Custom entries: only the organizer team sees it (Interner
     /// Zeitplaneintrag).
     pub internal: bool,
@@ -143,7 +144,6 @@ impl EntryFields {
                     label,
                     duration_seconds: None,
                     einfahrzeit_seconds,
-                    show_photos: true,
                     internal: false,
                 })
             }
@@ -161,20 +161,9 @@ impl EntryFields {
                     label,
                     duration_seconds,
                     einfahrzeit_seconds: None,
-                    show_photos: true,
                     internal: false,
                 })
             }
-        }
-    }
-
-    /// Custom entries: with or without a picture next to the clock. Start
-    /// blocks always keep them.
-    #[must_use]
-    pub fn with_photos(self, show_photos: bool) -> Self {
-        Self {
-            show_photos: show_photos || self.kind == EntryKind::Acts,
-            ..self
         }
     }
 
@@ -286,6 +275,8 @@ pub struct ActSlot {
 #[derive(Debug, Clone)]
 pub struct BreakSlot {
     pub id: i64,
+    /// What the info board shows while it runs.
+    pub info_board: BoardState,
     pub label: String,
     pub duration_seconds: i64,
     pub started_at: Option<OffsetDateTime>,
@@ -435,8 +426,8 @@ pub struct Entry {
     pub final_name: Option<String>,
     /// Start blocks: overrides the home category's Einfahrzeit.
     pub einfahrzeit_override: Option<i64>,
-    /// Custom entries: the break image next to the clock on the info board.
-    pub show_photos: bool,
+    /// Custom entries only: what the info board shows.
+    pub info_board: Option<BoardState>,
     /// Custom entries: only the organizer team sees it.
     pub internal: bool,
     pub started_at: Option<OffsetDateTime>,
@@ -689,6 +680,34 @@ pub async fn load(db: &mut SqliteConnection) -> sqlx::Result<Timeplan> {
 pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Result<Timeplan> {
     let public = audience == Audience::Public;
     let hall_video = Features::current(&mut *db).await?.hall_video;
+    let mut states: HashMap<InfoBoardStateId, BoardState> = HashMap::new();
+    for row in sqlx::query!(
+        r#"
+        SELECT
+            s.id as "id!: InfoBoardStateId",
+            s.mode as "mode!: BoardMode",
+            s.rotation_seconds,
+            s.show_name as "show_name!: bool",
+            s.show_sidebar as "show_sidebar!: bool",
+            b.block as "block?: BoardBlock"
+        FROM info_board_states s
+        LEFT JOIN info_board_state_blocks b ON b.state_id = s.id
+        ORDER BY s.id, b.position
+        "#
+    )
+    .fetch_all(&mut *db)
+    .await?
+    {
+        let state = states.entry(row.id).or_insert_with(|| BoardState {
+            id: row.id,
+            mode: row.mode,
+            rotation_seconds: row.rotation_seconds,
+            blocks: Vec::new(),
+            show_name: row.show_name,
+            show_sidebar: row.show_sidebar,
+        });
+        state.blocks.extend(row.block);
+    }
     let mut category_order: HashMap<CategoryId, i64> = HashMap::new();
     let categories: HashMap<CategoryId, CategoryInfo> = sqlx::query!(
         r#"
@@ -814,7 +833,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             final_id as "final_id: FinalId",
             (SELECT name FROM finals WHERE finals.id = timeplan.final_id) as final_name,
             einfahrzeit_seconds,
-            show_photos,
+            info_board_state_id as "info_board_state_id: InfoBoardStateId",
             internal AND NOT ?1 as "internal!: bool",
             started_at as "started_at: OffsetDateTime",
             ended_at as "ended_at: OffsetDateTime"
@@ -948,7 +967,8 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             heat_id as "heat_id: HeatId",
             number,
             rerun,
-            music_started_at as "music_started_at: OffsetDateTime"
+            music_started_at as "music_started_at: OffsetDateTime",
+            info_board_state_id as "info_board_state_id: InfoBoardStateId"
         FROM timeplan_slots
         ORDER BY timeplan_id, position, id
         "#
@@ -1021,13 +1041,19 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
                     slots.push(Slot::Finalist(finalist.clone()));
                 }
             }
-            _ => slots.push(Slot::Break(BreakSlot {
-                id: row.id,
-                label: row.label.unwrap_or_default(),
-                duration_seconds: row.duration_seconds.unwrap_or(0),
-                started_at: row.started_at,
-                ended_at: row.ended_at,
-            })),
+            // Only break slots are left, and the database gives each a state.
+            _ => {
+                if let Some(state) = row.info_board_state_id {
+                    slots.push(Slot::Break(BreakSlot {
+                        id: row.id,
+                        label: row.label.unwrap_or_default(),
+                        duration_seconds: row.duration_seconds.unwrap_or(0),
+                        info_board: states[&state].clone(),
+                        started_at: row.started_at,
+                        ended_at: row.ended_at,
+                    }));
+                }
+            }
         }
     }
 
@@ -1107,7 +1133,7 @@ pub async fn load_for(db: &mut SqliteConnection, audience: Audience) -> sqlx::Re
             final_id: row.final_id,
             final_name: row.final_name.clone(),
             einfahrzeit_override: row.einfahrzeit_seconds,
-            show_photos: row.show_photos,
+            info_board: row.info_board_state_id.map(|id| states[&id].clone()),
             internal: row.internal,
             started_at: row.started_at,
             ended_at: row.ended_at,
@@ -1230,11 +1256,12 @@ pub async fn swap_with_neighbour(
     id: i64,
     up: bool,
 ) -> sqlx::Result<bool> {
-    let entries = load(&mut *db).await?.entries;
-    let mut ids: Vec<i64> = entries
+    let timeplan = load(&mut *db).await?;
+    let rows: Vec<edit::Row> = timeplan.entries.iter().map(Into::into).collect();
+    let mut ids: Vec<i64> = rows
         .iter()
-        .filter(|e| e.merged_into.is_none())
-        .map(|e| e.id)
+        .filter(|row| row.merged_into.is_none())
+        .map(|row| row.id)
         .collect();
     let Some(index) = ids.iter().position(|&e| e == id) else {
         return Ok(false);
@@ -1248,14 +1275,7 @@ pub async fn swap_with_neighbour(
         return Ok(false);
     };
     ids.swap(index, other);
-    let order: Vec<i64> = ids
-        .into_iter()
-        .flat_map(|id| {
-            let merged = entries.iter().filter(move |e| e.merged_into == Some(id));
-            std::iter::once(id).chain(merged.map(|e| e.id))
-        })
-        .collect();
-    set_entry_order(db, &order).await?;
+    set_entry_order(db, &edit::with_merged(&ids, &rows)).await?;
     Ok(true)
 }
 
@@ -1524,14 +1544,9 @@ mod tests {
                 label: None,
                 duration_seconds: None,
                 einfahrzeit_seconds: Some(300),
-                show_photos: true,
                 internal: false,
             })
         );
-        // Start blocks always keep their photos, custom entries can drop them.
-        assert!(block.unwrap().with_photos(false).show_photos);
-        let pause = EntryFields::new(None, None, None, Some("Pause".into()), Some(60), None);
-        assert!(!pause.unwrap().with_photos(false).show_photos);
         let late = EntryFields::new(
             Some(EntryKind::Acts),
             None,

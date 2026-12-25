@@ -105,6 +105,11 @@ pub async fn restore_db_backup(
         .unwrap_or_default();
 
     player_hub.reset_after_restore().await;
+    // The backup brings its own last timeplan change, which this page didn't
+    // make.
+    sqlx::query!("DELETE FROM timeplan_undo")
+        .execute(&*db.get().await)
+        .await?;
     if let Err(e) = normalize::requeue_missing(&db, &options.data_path).await {
         warn!("Couldn't queue the normalization after the restore: {e}");
     }

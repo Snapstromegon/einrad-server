@@ -115,7 +115,7 @@ async fn editing_timeplan_entry_preserves_its_earliest_start_time() {
                 "label": entry["label"],
                 "duration_seconds": entry["duration_seconds"],
                 "einfahrzeit_seconds": 300,
-                "show_photos": entry["show_photos"],
+                "info_board_state_id": entry["info_board_state_id"],
                 "internal": entry["internal"],
             }),
             Some(&admin),
@@ -145,6 +145,11 @@ async fn timeplan_commands_require_admin() {
         ("/api/command/delete_timeplan_entry", json!({ "id": 1 })),
         ("/api/command/move_timeplan_up", json!({ "id": 2 })),
         ("/api/command/move_timeplan_down", json!({ "id": 1 })),
+        (
+            "/api/command/move_timeplan_entry",
+            json!({ "id": 1, "before_id": null, "opens_day": false }),
+        ),
+        ("/api/command/undo_timeplan_change", json!(null)),
         ("/api/command/timeplan_forward", json!(null)),
         ("/api/command/timeplan_backward", json!(null)),
         (
@@ -1822,7 +1827,8 @@ async fn breaks_need_a_duration_in_the_database_too() {
         .unwrap();
     for duration in [None, Some(0)] {
         let insert = sqlx::query(
-            "INSERT INTO timeplan_slots (timeplan_id, position, label, duration_seconds) VALUES (?, 0, 'Pause', ?)",
+            "INSERT INTO timeplan_slots (timeplan_id, position, label, duration_seconds, info_board_state_id) \
+             SELECT ?, 0, 'Pause', ?, id FROM info_board_states WHERE name = 'Countdown'",
         )
         .bind(block)
         .bind(duration)
@@ -1885,57 +1891,6 @@ async fn a_block_without_category_warms_up_only_with_its_own_time() {
     let items = predicted_items(&app).await;
     assert_eq!(items[1]["timeplan_entry"]["Acts"]["warmup_seconds"], 0);
     assert_eq!(items[2]["timeplan_entry"]["Acts"]["warmup_seconds"], 600);
-}
-
-/// The custom entry labelled `label` in the prediction and in the list.
-async fn custom_by_label(app: &TestApp, label: &str) -> (Value, Value) {
-    let prediction = app.get("/api/query/predict_timeplan", None).await.body;
-    let predicted = prediction["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|i| i["timeplan_entry"]["Custom"]["label"] == label)
-        .unwrap()["timeplan_entry"]["Custom"]
-        .clone();
-    let list = app.get("/api/query/list_timeplan", None).await.body;
-    let listed = list
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["label"] == label)
-        .unwrap()
-        .clone();
-    (predicted, listed)
-}
-
-#[tokio::test]
-async fn custom_entries_show_photos_unless_turned_off() {
-    let db = common::in_memory_migrated().await;
-    let app = TestApp::new(db).await;
-    let admin = app.create_admin().await;
-
-    let added = app
-        .post(
-            "/api/command/add_timeplan_entry",
-            custom_entry("Begrüßung", 300),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(added.status, StatusCode::OK, "{:?}", added.body);
-    let (predicted, listed) = custom_by_label(&app, "Begrüßung").await;
-    assert_eq!(predicted["show_photos"], true);
-    assert_eq!(listed["show_photos"], true);
-
-    let mut clock_only = custom_entry("Begrüßung", 300);
-    clock_only["id"] = added.body["id"].clone();
-    clock_only["show_photos"] = json!(false);
-    let edited = app
-        .post("/api/command/edit_timeplan_entry", clock_only, Some(&admin))
-        .await;
-    assert_eq!(edited.status, StatusCode::OK, "{:?}", edited.body);
-    let (predicted, listed) = custom_by_label(&app, "Begrüßung").await;
-    assert_eq!(predicted["show_photos"], false);
-    assert_eq!(listed["show_photos"], false);
 }
 
 /// The custom entry labelled `label` among the prediction's items, if shown.

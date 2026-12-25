@@ -1,4 +1,4 @@
-use crate::ids::{ActId, HeatId};
+use crate::ids::{ActId, HeatId, InfoBoardStateId};
 use std::{collections::HashSet, sync::Arc};
 
 use axum::{Extension, Json, http::StatusCode};
@@ -8,14 +8,18 @@ use utoipa::ToSchema;
 
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
+    info_board::DEFAULT_BREAK_STATE,
     player::PlayerHub,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
-    timeplan::{EntryKind, Slot, load},
+    timeplan::{EntryKind, Slot, load, undo},
 };
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct SetBlockOrderResponse {}
+pub struct SetBlockOrderResponse {
+    /// Whether it changed something, so there is something new to undo.
+    changed: bool,
+}
 
 /// One slot of a start block.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -27,12 +31,16 @@ pub enum BlockSlotInput {
     Finalist { heat_id: HeatId, number: i64 },
     /// A planned rerun, from this block or any other. `id` is its slot's.
     Rerun { id: i64 },
-    /// A break. With `id`: an existing break of this block, whose label and
-    /// duration change, also while it runs. Without: a new break.
+    /// A break. With `id`: an existing break of this block, whose label,
+    /// duration and state change, also while it runs. Without: a new break.
     Break {
         id: Option<i64>,
         label: String,
         duration_seconds: i64,
+        /// What the info board shows. Without one an existing break keeps its
+        /// state, a new one gets "Countdown".
+        #[serde(default)]
+        info_board_state_id: Option<InfoBoardStateId>,
     },
 }
 
@@ -70,16 +78,17 @@ fn invalid(message: &str) -> HttpError {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, auth, player_hub))]
 #[axum::debug_handler]
 pub async fn set_block_order(
     Extension(db): Extension<ReloadableSqlite>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
-    _: Granted<permit::PlanCompetition>,
+    auth: Granted<permit::PlanCompetition>,
     Json(body): Json<SetBlockOrderBody>,
 ) -> Result<Json<SetBlockOrderResponse>, HttpError> {
     let db = db.get().await.clone();
     let mut tx = begin_write(&db).await?;
+    let before = undo::snapshot(&mut tx).await?;
     let timeplan = load(&mut tx).await?;
     let block = timeplan
         .entries
@@ -207,9 +216,23 @@ pub async fn set_block_order(
         if let BlockSlotInput::Break {
             label,
             duration_seconds,
+            info_board_state_id,
             ..
         } = input
         {
+            if let Some(state) = info_board_state_id {
+                let known = sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM info_board_states WHERE id = ?) as "known!: bool""#,
+                    state
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                if !known {
+                    return Err(HttpError::BadRequestMessage(
+                        "Diesen Info-Board-Zustand gibt es nicht.".into(),
+                    ));
+                }
+            }
             if label.trim().is_empty() {
                 return Err(invalid("Eine Pause braucht eine Bezeichnung."));
             }
@@ -334,13 +357,17 @@ pub async fn set_block_order(
                 id: Some(id),
                 label,
                 duration_seconds,
+                info_board_state_id,
             } => {
                 let label = label.trim();
                 sqlx::query!(
-                    "UPDATE timeplan_slots SET position = ?, label = ?, duration_seconds = ? WHERE id = ?",
+                    "UPDATE timeplan_slots SET position = ?, label = ?, duration_seconds = ?,
+                        info_board_state_id = COALESCE(?, info_board_state_id)
+                    WHERE id = ?",
                     position,
                     label,
                     duration_seconds,
+                    info_board_state_id,
                     id
                 )
                 .execute(&mut *tx)
@@ -350,25 +377,30 @@ pub async fn set_block_order(
                 id: None,
                 label,
                 duration_seconds,
+                info_board_state_id,
             } => {
                 let label = label.trim();
                 sqlx::query!(
-                    "INSERT INTO timeplan_slots (timeplan_id, position, label, duration_seconds) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO timeplan_slots (timeplan_id, position, label, duration_seconds, info_board_state_id)
+                    VALUES (?, ?, ?, ?, COALESCE(?, (SELECT id FROM info_board_states WHERE name = ?)))",
                     block.id,
                     position,
                     label,
-                    duration_seconds
+                    duration_seconds,
+                    info_board_state_id,
+                    DEFAULT_BREAK_STATE
                 )
                 .execute(&mut *tx)
                 .await?;
             }
         }
     }
+    let changed = undo::record(&mut tx, auth.user_id, &before).await?;
     tx.commit().await?;
 
     // The next act may be another one now.
     if let Err(e) = player_hub.cue_from_timeplan().await {
         warn!("Couldn't cue the next song: {e}");
     }
-    Ok(Json(SetBlockOrderResponse {}))
+    Ok(Json(SetBlockOrderResponse { changed }))
 }

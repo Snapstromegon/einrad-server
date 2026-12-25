@@ -98,9 +98,18 @@ async fn an_organizer_replaces_an_existing_competition() {
         preview(&app, &organizer, COMPETITION).await.status,
         StatusCode::OK
     );
+    // A last timeplan change from before the import.
+    sqlx::query("INSERT INTO timeplan_undo SELECT 1, id, '{}', '{}' FROM users")
+        .execute(&app.db)
+        .await
+        .unwrap();
     assert_eq!(
         import(&app, &organizer, COMPETITION).await.status,
         StatusCode::OK
+    );
+    assert_eq!(
+        count(&app.db, "SELECT COUNT(*) FROM timeplan_undo").await,
+        0
     );
 }
 

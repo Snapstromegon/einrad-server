@@ -15,6 +15,7 @@ export const partNames: Record<Part, string> = {
   heats: "Vorlaufklassen",
   finals: "Finals",
   jury_sessions: "Jurydurchgänge",
+  info_board_states: "Info-Board-Zustände",
   timeplan: "Zeitplan",
 };
 

@@ -294,6 +294,10 @@ The maximum length of an act's performance in a category.
 **Judging time** (Wertungszeit):
 The time the jury gets after each act before the next one starts.
 
+**Undo** (Rückgängig):
+Taking back the last change of the **Timeplan** made by the own user, as long as nothing else has changed it or its progress (ADR 0047).
+_Avoid_: History, revert
+
 **Delay** (Verzug):
 How far the live event runs behind or ahead of the timeplan.
 
@@ -308,6 +312,10 @@ The event-wide number of a start: an **Act** in its own run (its **Preliminary r
 
 **Info board** (Info-Board):
 The public screen in the hall showing what's running now and next.
+
+**Info board state** (Zustand des Info-Boards):
+What the info board shows during a **Custom entry** or a **Break**: a named set of blocks (clock, countdown, next item, random photos, ceremony, break image), shown together or one after the other. The organizer team defines the states and picks one per entry and break; each state also says whether the entry's or break's name and the board's sidebar show. The ceremony block shows what the music control chose (so far an act's **Kürfotos**) and takes the break image's place then (ADR 0041).
+_Avoid_: Layout, scene, template
 
 **Moderation screen** (Moderation):
 The screen for the announcer with the current and next act and the delay.
@@ -451,7 +459,7 @@ An award with a sticker for each regular rider of the first three places of a ca
 An award for each rider of a final's trophy places, and for each group act on a trophy place of its category (whose final it counts). The competition sets the trophy places: the podium (1–3) or only the winner.
 
 **Kürfoto** (Kürfoto):
-A photo linked to one act, shown on the info board during the award ceremonies.
+A photo linked to one act, shown on the info board during the award ceremonies, by hand, while the running **Info board state** has the ceremony block.
 _Avoid_: Act photo, Bild
 
 ### Audio setup
