@@ -8,6 +8,7 @@ use crate::{
     jwt::JWTConfig, photos::Photos, player::PlayerHub, reloadable_sqlite::ReloadableSqlite,
 };
 
+mod download_name;
 pub mod extractor;
 pub mod routes;
 
