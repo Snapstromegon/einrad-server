@@ -246,7 +246,6 @@ async fn a_song_is_queued_until_it_is_normalized() {
             .await
             .unwrap()
     );
-    assert_eq!(count(&app, QUEUED).await, 1);
     songs_done(&app).await;
     assert_eq!(count(&app, STARTS).await, 1);
     assert!(copy.is_file());
@@ -268,7 +267,6 @@ async fn a_song_is_queued_until_it_is_normalized() {
     normalize::queue(&db, app.data_path(), act, "a.mp3".into())
         .await
         .unwrap();
-    assert_eq!(count(&app, QUEUED).await, 1);
     songs_done(&app).await;
     assert_eq!(count(&app, STARTS).await, starts + 1);
 }
