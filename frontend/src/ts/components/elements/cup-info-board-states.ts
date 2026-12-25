@@ -24,13 +24,13 @@ interface Draft {
   seconds: number;
   /** All blocks, as the editor lists them. */
   order: Block[];
-  /** The ticked ones. */
+  /** The ones switched on. */
   chosen: Block[];
   showName: boolean;
   showSidebar: boolean;
 }
 
-/** The ticked blocks in the order the board shows them. */
+/** The blocks switched on, in the order the board shows them. */
 const draftBlocks = ({ order, chosen }: Draft) =>
   order.filter((block) => chosen.includes(block));
 
@@ -82,17 +82,66 @@ export default class CupInfoBoardStates extends LitElement {
         border-radius: 4px;
         padding: 0.25rem 0.5rem;
       }
-      .block {
-        display: flex;
+      /* Name, order, value: the values share one column on the right. */
+      .setting {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
         align-items: center;
         gap: 0.5rem;
+        min-height: 2.25rem;
 
-        label {
-          flex: 1;
+        & + & {
+          border-top: 1px solid var(--color-border);
+        }
+
+        small {
+          display: block;
+          color: var(--color-text-muted);
+        }
+
+        input {
+          grid-column: 3;
         }
       }
-      .unchosen {
-        visibility: hidden;
+      input[role="switch"] {
+        appearance: none;
+        width: 2.5rem;
+        height: 1.375rem;
+        border: 1px solid var(--color-border-strong);
+        border-radius: 1rem;
+        background: var(--color-surface-2);
+        cursor: pointer;
+
+        &::before {
+          content: "";
+          display: block;
+          width: 1rem;
+          height: 1rem;
+          margin: calc((1.375rem - 2px - 1rem) / 2);
+          border-radius: 50%;
+          background: var(--color-text-muted);
+          transition: transform 0.15s;
+        }
+
+        &:checked {
+          border-color: var(--color-primary-strong);
+          background: var(--color-primary-strong);
+
+          &::before {
+            transform: translateX(1.125rem);
+            background: var(--color-surface);
+          }
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--color-focus);
+          outline-offset: 2px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        input[role="switch"]::before {
+          transition: none;
+        }
       }
       .seconds {
         width: 5em;
@@ -314,82 +363,97 @@ export default class CupInfoBoardStates extends LitElement {
     }
   }
 
-  private renderBlockChoice(draft: Draft) {
+  private renderSettings(draft: Draft) {
     const chosen = draftBlocks(draft);
     return html`<fieldset>
-      <legend>Bausteine</legend>
+      <legend>Auf dem Board</legend>
+      ${this.renderSwitch("Seitenleiste", draft.showSidebar, this.onShowSidebar)}
+      ${this.renderSwitch("Name des Eintrags", draft.showName, this.onShowName)}
       ${repeat(
         draft.order,
         (block) => block,
-        (block) => {
-          const index = chosen.indexOf(block);
-          return html`<div class="block">
-            <label>
-              <input
-                type="checkbox"
-                data-block=${block}
-                .checked=${index >= 0}
-                @change=${this.onToggle}
-              />
-              ${BLOCK_LABELS[block]}
-              ${
-                block === "break_image"
-                  ? html`<small>(mit Siegerehrung nur, wenn diese kein Foto zeigt)</small>`
-                  : nothing
-              }
-            </label>
-            <button
-              type="button"
-              class=${classMap({ "icon-btn": true, unchosen: index < 0 })}
-              data-block=${block}
-              data-by="-1"
-              aria-label="${BLOCK_LABELS[block]} nach oben"
-              ?disabled=${index === 0}
-              @click=${this.onMove}
-            >
-              arrow_upward
-            </button>
-            <button
-              type="button"
-              class=${classMap({ "icon-btn": true, unchosen: index < 0 })}
-              data-block=${block}
-              data-by="1"
-              aria-label="${BLOCK_LABELS[block]} nach unten"
-              ?disabled=${index === chosen.length - 1}
-              @click=${this.onMove}
-            >
-              arrow_downward
-            </button>
-          </div>`;
-        },
+        (block) => this.renderBlock(block, chosen),
       )}
+      ${
+        chosen.length > 1
+          ? html`<p class="small muted">
+              ${
+                draft.mode === "rotation"
+                  ? "Die Pfeile ändern, was nacheinander kommt."
+                  : "Die Pfeile ändern, was weiter oben steht."
+              }
+            </p>`
+          : nothing
+      }
     </fieldset>`;
   }
 
-  private renderExtras(draft: Draft) {
-    return html`<fieldset>
-      <legend>Außerdem zeigen</legend>
-      <div class="block">
-        <label>
-          <input
-            type="checkbox"
-            .checked=${draft.showName}
-            @change=${this.onShowName}
-          />
-          Name des Eintrags
-        </label>
-      </div>
-      <div class="block">
-        <label>
-          <input
-            type="checkbox"
-            .checked=${draft.showSidebar}
-            @change=${this.onShowSidebar}
-          />
-          Seitenleiste
-        </label>
-      </div>
-    </fieldset>`;
+  private renderSwitch(
+    label: string,
+    checked: boolean,
+    onChange: (e: Event) => void,
+  ) {
+    return html`<div class="setting">
+      <span>${label}</span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label=${label}
+        .checked=${checked}
+        @change=${onChange}
+      />
+    </div>`;
+  }
+
+  private renderBlock(block: Block, chosen: Block[]) {
+    const index = chosen.indexOf(block);
+    const label = BLOCK_LABELS[block];
+    return html`<div class="setting">
+      <span
+        >${label}${
+          block === "break_image"
+            ? html`<small>mit Siegerehrung nur, wenn diese kein Foto zeigt</small>`
+            : nothing
+        }</span
+      >
+      ${
+        index >= 0 && chosen.length > 1
+          ? html`<span class="nowrap">
+              <button
+                type="button"
+                class="icon-btn"
+                data-block=${block}
+                data-by="-1"
+                title="Früher zeigen"
+                aria-label="${label} nach oben"
+                ?disabled=${index === 0}
+                @click=${this.onMove}
+              >
+                arrow_upward</button
+              ><button
+                type="button"
+                class="icon-btn"
+                data-block=${block}
+                data-by="1"
+                title="Später zeigen"
+                aria-label="${label} nach unten"
+                ?disabled=${index === chosen.length - 1}
+                @click=${this.onMove}
+              >
+                arrow_downward
+              </button>
+            </span>`
+          : nothing
+      }
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label=${label}
+        data-block=${block}
+        .checked=${index >= 0}
+        @change=${this.onToggle}
+      />
+    </div>`;
   }
 
   private renderEditor(draft: Draft) {
@@ -436,7 +500,7 @@ export default class CupInfoBoardStates extends LitElement {
               </label>`
             : nothing
         }
-        ${this.renderBlockChoice(draft)} ${this.renderExtras(draft)}
+        ${this.renderSettings(draft)}
         <div class="actions">
           <button class="btn primary" ?disabled=${this.busy || !valid}>
             Speichern
