@@ -137,10 +137,6 @@ export default class CupViewAdminActsOverview extends LitElement {
         }
       }
 
-      .photos {
-        margin-right: 0.375rem;
-      }
-
       dialog {
         width: min(48rem, 100vw);
         max-width: 100vw;
@@ -249,7 +245,10 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 16em;
       }
 
-      col.w-name,
+      col.w-name {
+        width: 10em;
+      }
+
       col.w-clubs {
         width: 13em;
       }
@@ -285,7 +284,10 @@ export default class CupViewAdminActsOverview extends LitElement {
           width: 6.75em;
         }
 
-        col.w-name,
+        col.w-name {
+          width: 8em;
+        }
+
         col.w-clubs {
           width: 10em;
         }
@@ -1288,11 +1290,10 @@ export default class CupViewAdminActsOverview extends LitElement {
     </details>`;
   }
 
-  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · Video · (Fotos) · CI */
   private renderPhotoButton(act: Act) {
     const count = kuerfotoStore.of(act.id).length;
     return html`<button
-      class="btn small photos"
+      class="btn small"
       title="Kürfotos"
       aria-label="Kürfotos von ${actParticipantsLabel(act)}: ${count}"
       data-id=${act.id}
@@ -1335,6 +1336,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     </dialog>`;
   }
 
+  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · Video · (Fotos) · CI */
   private renderActCells(act: Act) {
     const clubs = actClubNames(act).join(", ");
     const file = songFileForAct(act);
