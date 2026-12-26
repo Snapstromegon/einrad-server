@@ -178,6 +178,9 @@ describe("jury merge", () => {
       at("s1", "erika", "technical", 2, { absent: true }),
       at("s3", "erika", "technical", 1, { absent: true }),
     );
+    assert.deepEqual(target.absent, [
+      { id: "s3-erika", name: "erika X", club: "RV Nord" },
+    ]);
     const start = fillSeats(target);
     const seating = chooseSeat(
       target,

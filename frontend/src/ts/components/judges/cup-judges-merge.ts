@@ -60,6 +60,7 @@ export default class CupJudgesMerge extends LitElement {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        min-height: 2.75rem;
       }
 
       .seat:hover .pick {
@@ -77,6 +78,8 @@ export default class CupJudgesMerge extends LitElement {
         inset: 0;
         width: 100%;
         height: 100%;
+        /* Safari gives a native one its own height. */
+        appearance: none;
         opacity: 0;
         cursor: pointer;
       }
@@ -172,7 +175,7 @@ export default class CupJudgesMerge extends LitElement {
       (j) => html`<li>${j.name} (${j.club}), ${j.from}</li>`,
     );
     const absent = target.absent.map(
-      ({ name }) => html`<li>${name}, nur der Fehlvermerk</li>`,
+      ({ name, club }) => html`<li>${name} (${club}), nur der Fehlvermerk</li>`,
     );
     return html`<h4>Durchgang ${target.name}</h4>
       <div class="grid" style="--cols: ${columns + reserves}">${grid}</div>

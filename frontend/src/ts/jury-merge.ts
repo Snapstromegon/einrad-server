@@ -40,7 +40,7 @@ export interface MergeTarget {
   /** Everyone to choose from, in the order the seats are filled. */
   judges: MergeJudge[];
   /** Marked as missing in a removed Durchgang: history that is deleted. */
-  absent: { id: string; name: string }[];
+  absent: { id: string; name: string; club: string }[];
 }
 
 /** Judge id by `seatKey`; a free seat has no entry. */
@@ -127,7 +127,10 @@ export const mergeTargets = (
         .filter((s) => s !== target)
         .flatMap(rowsOf)
         .filter((a) => a.absent)
-        .map((a) => ({ id: a.id, name: person(a.judge_id).name })),
+        .map(({ id, judge_id }) => {
+          const { name, club } = person(judge_id);
+          return { id, name, club };
+        }),
     };
   });
 };
