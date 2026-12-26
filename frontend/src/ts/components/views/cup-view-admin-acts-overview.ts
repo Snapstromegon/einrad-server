@@ -145,10 +145,6 @@ export default class CupViewAdminActsOverview extends LitElement {
         }
       }
 
-      .photos {
-        margin-right: 0.375rem;
-      }
-
       dialog {
         width: min(48rem, 100vw);
         max-width: 100vw;
@@ -257,7 +253,10 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 16em;
       }
 
-      col.w-name,
+      col.w-name {
+        width: 10em;
+      }
+
       col.w-clubs {
         width: 13em;
       }
@@ -275,6 +274,10 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 12em;
       }
 
+      col.w-photos {
+        width: 5em;
+      }
+
       col.w-original {
         width: 8em;
       }
@@ -289,7 +292,10 @@ export default class CupViewAdminActsOverview extends LitElement {
           width: 6.75em;
         }
 
-        col.w-name,
+        col.w-name {
+          width: 8em;
+        }
+
         col.w-clubs {
           width: 10em;
         }
@@ -1049,6 +1055,7 @@ export default class CupViewAdminActsOverview extends LitElement {
           <col class="w-original" />
           <col class="w-checked" />
           <col class="w-video" />
+          ${this.seesPhotos ? html`<col class="w-photos" />` : nothing}
           <col class="w-ci" />
         </colgroup>
         <thead>
@@ -1063,6 +1070,7 @@ export default class CupViewAdminActsOverview extends LitElement {
             <th class="c">Original Musik</th>
             <th class="c">geprüft</th>
             <th class="c">Video</th>
+            ${this.seesPhotos ? html`<th class="c">Fotos</th>` : nothing}
             <th class="c" title="Eingecheckt">CI</th>
           </tr>
         </thead>
@@ -1096,7 +1104,7 @@ export default class CupViewAdminActsOverview extends LitElement {
 
     return html`<tbody>
       <tr class="group-head">
-        <th colspan="11">
+        <th colspan=${this.seesPhotos ? 12 : 11}>
           <div class="cat-head">
             <button
               class="cat-toggle"
@@ -1241,6 +1249,7 @@ export default class CupViewAdminActsOverview extends LitElement {
           <col class="w-original" />
             <col class="w-checked" />
           <col class="w-video" />
+          ${this.seesPhotos ? html`<col class="w-photos" />` : nothing}
             <col class="w-ci" />
           </colgroup>
           <thead>
@@ -1255,6 +1264,7 @@ export default class CupViewAdminActsOverview extends LitElement {
             <th class="c">Original Musik</th>
               <th class="c">geprüft</th>
             <th class="c">Video</th>
+            ${this.seesPhotos ? html`<th class="c">Fotos</th>` : nothing}
               <th class="c" title="Eingecheckt">CI</th>
             </tr>
           </thead>
@@ -1289,12 +1299,10 @@ export default class CupViewAdminActsOverview extends LitElement {
     </details>`;
   }
 
-  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · Video · CI */
   private renderPhotoButton(act: Act) {
-    if (!this.seesPhotos) return nothing;
     const count = kuerfotoStore.of(act.id).length;
     return html`<button
-      class="btn small photos"
+      class="btn small"
       title="Kürfotos"
       aria-label="Kürfotos von ${actParticipantsLabel(act)}: ${count}"
       data-id=${act.id}
@@ -1337,6 +1345,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     </dialog>`;
   }
 
+  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · Video · (Fotos) · CI */
   private renderActCells(act: Act) {
     const clubs = actClubNames(act).join(", ");
     const file = songFileForAct(act);
@@ -1347,7 +1356,6 @@ export default class CupViewAdminActsOverview extends LitElement {
       !this.paused;
     const ci = this.checkInOf(act);
     return html`<td class="trunc" title=${act.name}>
-        ${this.renderPhotoButton(act)}
         ${hasName(act) ? act.name : html`<span class="text-warn">ohne Namen</span>`}
       </td>
       <td class="part wrap">
@@ -1440,6 +1448,7 @@ export default class CupViewAdminActsOverview extends LitElement {
         }
       </td>
       <td class="c wrap">${this.renderVideo(act)}</td>
+      ${this.seesPhotos ? html`<td class="c">${this.renderPhotoButton(act)}</td>` : nothing}
       <td class="c">
         <span
           class="chip ${ci.tone}"
