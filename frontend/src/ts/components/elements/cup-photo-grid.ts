@@ -333,7 +333,7 @@ export default class CupPhotoGrid extends LitElement {
       for (const tile of this.tiles) {
         const box = tile.getBoundingClientRect();
         if (box.bottom > top) {
-          this.kept = { id: tile.dataset.id!, top: box.top };
+          this.kept = { id: tile.dataset.id!, top: box.top - top };
           break;
         }
       }
@@ -344,7 +344,11 @@ export default class CupPhotoGrid extends LitElement {
     const kept = this.kept;
     if (kept) {
       const tile = [...this.tiles].find((t) => t.dataset.id === kept.id);
-      const moved = tile ? tile.getBoundingClientRect().top - kept.top : 0;
+      const moved = tile
+        ? tile.getBoundingClientRect().top -
+          this.scroller!.getBoundingClientRect().top -
+          kept.top
+        : 0;
       // Setting it for nothing would stop a swipe's momentum.
       if (moved) this.scroller!.scrollTop += moved;
     }
