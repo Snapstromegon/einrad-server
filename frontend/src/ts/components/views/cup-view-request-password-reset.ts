@@ -10,6 +10,7 @@ import {
 import { competitionName } from "../../utils";
 import { authStyles } from "../../styles/auth";
 import { iconStyles, resetStyles } from "../../styles/base";
+import "../ui/cup-banner.js";
 
 @customElement("cup-view-request-password-reset")
 export default class CupViewRequestPasswordReset extends LitElement {
@@ -25,7 +26,7 @@ export default class CupViewRequestPasswordReset extends LitElement {
           <h1>${competitionName(this.systemStatus?.competition)}</h1>
           <h2>Passwort zurücksetzen</h2>
           <p>Du bekommst von uns eine Mail mit einem Link, mit dem du dein Passwort zurücksetzen kannst.</p>
-          ${this.error ? html`<p id="error">${this.error}</p>` : nothing}
+          ${this.error ? html`<cup-banner tone="error">${this.error}</cup-banner>` : nothing}
           <label>
             E-Mail
             <input type="text" name="email" placeholder="E-Mail" required />

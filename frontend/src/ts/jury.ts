@@ -647,147 +647,29 @@ export const reserveBody = (
   return body;
 };
 
-/** One Einteilung of a Durchgang that a save would merge away. */
-export interface MergeRow {
-  assignment_id: string;
-  judge_id: string;
-  judge_name: string;
-  club_name: string;
-  task: Task;
-  /** The label of the source Durchgang. */
-  from: string;
-  /** Index in `body.sessions` of the Durchgang that receives it. */
-  target_index: number;
-  /** The judge already sits in the target (a kept Durchgang). */
-  in_target: boolean;
+/**
+ * Why a split or merge can't be saved yet: without the judges and the plan it
+ * isn't known which Einteilungen a merge touches.
+ */
+export const splitBlocker = (
+  judgesData: unknown,
+  failed: boolean,
+): string | null => {
+  if (judgesData !== undefined) {
+    return null;
+  }
+  return failed
+    ? "Speichern nicht möglich: Die JurorInnen wurden nicht geladen. Bitte die Seite neu laden."
+    : "Speichern erst möglich, wenn die JurorInnen geladen sind; sie werden noch geladen.";
+};
+
+/**
+ * The unit being edited, unless a reload removed it: its row is gone, and the
+ * other edit buttons must come back.
+ */
+export function stillEdited(
+  editing: string | null,
+  units: { id: string }[],
+): string | null {
+  return units.some((u) => u.id === editing) ? editing : null;
 }
-
-/**
- * The Einteilungen of every Durchgang a split removes (an id not listed in
- * `body.sessions`), each with its target: the listed group receiving most of
- * the removed Durchgang's categories, the earliest on a tie. Empty for a
- * pure split.
- */
-export const mergeRows = (
-  unit: SplitUnit,
-  body: SessionSplitBody,
-  assignments: {
-    id: string;
-    judge_id: string;
-    session_id: string;
-    task: Task;
-    absent?: boolean;
-  }[],
-  judges: {
-    id: string;
-    firstname: string;
-    lastname: string;
-    club_name: string;
-  }[],
-): MergeRow[] => {
-  // The history of absences goes with the removed Durchgang, it isn't kept.
-  assignments = present(assignments);
-  const kept = new Set(body.sessions.map((s) => s.id).filter(Boolean));
-  const byId = new Map(judges.map((j) => [j.id, j]));
-  const rows: MergeRow[] = [];
-  for (const session of sessionsOf(unit)) {
-    if (kept.has(session.id)) {
-      continue;
-    }
-    let target = 0;
-    let best = -1;
-    body.sessions.forEach((group, index) => {
-      const count = session.categories.filter((c) =>
-        group.category_ids.includes(c.id),
-      ).length;
-      if (count > best) {
-        best = count;
-        target = index;
-      }
-    });
-    const inTarget = new Set(
-      assignments
-        .filter((a) => a.session_id === body.sessions[target]?.id)
-        .map((a) => a.judge_id),
-    );
-    const from = session.categories.map((c) => c.name).join(", ");
-    for (const a of assignments.filter((x) => x.session_id === session.id)) {
-      const judge = byId.get(a.judge_id);
-      rows.push({
-        assignment_id: a.id,
-        judge_id: a.judge_id,
-        judge_name: judge ? `${judge.firstname} ${judge.lastname}` : "?",
-        club_name: judge?.club_name ?? "",
-        task: a.task,
-        from,
-        target_index: target,
-        in_target: inTarget.has(a.judge_id),
-      });
-    }
-  }
-  return rows;
-};
-
-export type KeepState = Map<string, { ticked: boolean; disabled: boolean }>;
-
-/**
- * Walks the rows in order and blocks a judge who already sits in the target
- * or whose earlier row (same target) is ticked; a blocked row is unticked
- * and disabled, a freed one is ticked again.
- */
-const settle = (rows: MergeRow[], state: KeepState): KeepState => {
-  const result: KeepState = new Map();
-  const claimed = new Set<string>();
-  for (const row of rows) {
-    const key = `${row.target_index}:${row.judge_id}`;
-    const before = state.get(row.assignment_id);
-    const blocked = row.in_target || claimed.has(key);
-    const ticked = blocked
-      ? false
-      : (before?.ticked ?? true) || !!before?.disabled;
-    result.set(row.assignment_id, { ticked, disabled: blocked });
-    if (ticked) {
-      claimed.add(key);
-    }
-  }
-  return result;
-};
-
-/** Everything ticked, except a duplicate judge in the target. */
-export const initialKeep = (rows: MergeRow[]): KeepState =>
-  settle(rows, new Map());
-
-/** Ticks or unticks a row (not a disabled one) and re-evaluates duplicates. */
-export const toggleKeep = (
-  map: KeepState,
-  rows: MergeRow[],
-  id: string,
-): KeepState => {
-  const next: KeepState = new Map(map);
-  const row = next.get(id);
-  if (row && !row.disabled) {
-    next.set(id, { ...row, ticked: !row.ticked });
-  }
-  return settle(rows, next);
-};
-
-/** The ids of the ticked Einteilungen, for `keep_assignment_ids`. */
-export const keepIds = (map: KeepState): string[] =>
-  [...map].filter(([, state]) => state.ticked).map(([id]) => id);
-
-/** "2 Einteilungen werden übernommen, 1 wird gelöscht." */
-export const mergeSummary = (rows: MergeRow[], map: KeepState): string => {
-  const kept = keepIds(map).length;
-  const deleted = rows.length - kept;
-  const parts = [
-    ...(kept > 0
-      ? [
-          `${kept} ${kept === 1 ? "Einteilung wird" : "Einteilungen werden"} übernommen`,
-        ]
-      : []),
-    ...(deleted > 0
-      ? [`${deleted} ${deleted === 1 ? "wird" : "werden"} gelöscht`]
-      : []),
-  ];
-  return parts.length ? `${parts.join(", ")}.` : "";
-};

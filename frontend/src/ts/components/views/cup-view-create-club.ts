@@ -10,6 +10,7 @@ import {
 import { competitionName } from "../../utils";
 import { authStyles } from "../../styles/auth";
 import { iconStyles, resetStyles } from "../../styles/base";
+import "../ui/cup-banner.js";
 
 @customElement("cup-view-create-club")
 export default class CupViewCreateClub extends LitElement {
@@ -30,7 +31,7 @@ export default class CupViewCreateClub extends LitElement {
                 Erstelle hier ale Trainer einen neuen Verein. Jeder Verein kann
                 nur einmal existieren.
               </p>
-              ${this.error ? html`<p id="error">${this.error}</p>` : nothing}
+              ${this.error ? html`<cup-banner tone="error">${this.error}</cup-banner>` : nothing}
               <label>
                 Vereinsname
                 <input

@@ -25,6 +25,7 @@ import {
 } from "../../../contexts/systemStatus";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
 import { formatDate, isMusicUploadOpen } from "../../../utils";
 import {
   FEEDBACK_EMAIL,
@@ -706,10 +707,7 @@ export default class CupClubPortal extends LitElement {
     if (!data) {
       return this.data.status === TaskStatus.ERROR
         ? html`<div class="layout">
-            <p class="banner error">
-              Der Verein konnte nicht geladen werden:
-              ${errorMessage(this.data.error)}
-            </p>
+            <cup-banner tone="error">Der Verein konnte nicht geladen werden: ${errorMessage(this.data.error)}</cup-banner>
           </div>`
         : html`<p class="loading">Lädt Verein…</p>`;
     }
