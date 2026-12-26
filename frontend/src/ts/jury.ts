@@ -791,3 +791,14 @@ export const mergeSummary = (rows: MergeRow[], map: KeepState): string => {
   ];
   return parts.length ? `${parts.join(", ")}.` : "";
 };
+
+/**
+ * The unit being edited, unless a reload removed it: its row is gone, and the
+ * other edit buttons must come back.
+ */
+export function stillEdited(
+  editing: string | null,
+  units: { id: string }[],
+): string | null {
+  return units.some((u) => u.id === editing) ? editing : null;
+}

@@ -545,6 +545,11 @@ export const adminStyles = css`
 
   /* ---------- Banners ---------- */
 
+  /* New code uses <cup-banner>; the classes are for the pages not yet moved. */
+  cup-banner {
+    margin: 0.25rem 0;
+  }
+
   .error-banner,
   .warn-banner,
   .ok-banner,

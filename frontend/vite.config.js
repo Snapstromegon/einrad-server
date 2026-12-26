@@ -242,11 +242,12 @@ export default defineConfig(({ mode }) => ({
     target: "esnext",
     sourcemap: mode !== "release",
     // The app and the setup shell, which the server shows instead while its
-    // first-run setup is pending.
+    // first-run setup is pending. The gallery of shared elements isn't linked.
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("src/index.html", import.meta.url)),
         setup: fileURLToPath(new URL("src/setup.html", import.meta.url)),
+        gallery: fileURLToPath(new URL("src/gallery.html", import.meta.url)),
       },
     },
   },
