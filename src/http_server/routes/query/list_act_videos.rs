@@ -40,7 +40,7 @@ pub struct ActVideoApplication {
 }
 
 /// The videos of all acts: the applications with their review status and
-/// download state, for the chip on the Küren page, and the submitted URL for
+/// download state, for the status icon on the Küren page, and the submitted URL for
 /// who may play it (`ControlMusic` or `ManageCompetition`), and the uploaded
 /// files. For everyone who sees the Küren page: `PlanCompetition` or
 /// `CheckSongs`.
