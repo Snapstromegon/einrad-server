@@ -576,33 +576,23 @@ pub struct SessionSplit {
     pub category_ids: Vec<CategoryId>,
 }
 
-/// An assignment a merge keeps, on the seat its question showed.
+/// An assignment a merge keeps, on the seat the jury lead chose for it.
 #[derive(Debug, Clone, Copy, serde::Deserialize, utoipa::ToSchema)]
 pub struct KeepAssignment {
     pub id: JuryAssignmentId,
-    /// Unchanged for one that stays in its Durchgang.
+    pub task: JudgeTask,
+    /// A reserve seat, numbered apart from the regular ones.
+    pub reserve: bool,
     pub seat: i64,
 }
 
-/// Why the client gives up an assignment: what its question showed, so the
-/// save can be refused once that no longer holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum DeleteReason {
-    /// The jury lead unticked it.
-    Unwanted,
-    /// Only the history of an absence.
-    Absent,
-    /// Its judge already sits in the merged Durchgang.
-    Duplicate,
-    /// The merged Durchgang has no free seat for its task.
-    Full,
-}
-
+/// An assignment a merge drops.
 #[derive(Debug, Clone, Copy, serde::Deserialize, utoipa::ToSchema)]
 pub struct DeleteAssignment {
     pub id: JuryAssignmentId,
-    pub reason: DeleteReason,
+    /// Whether it was shown as the history of an absence, so the save is
+    /// refused when somebody set or took back the absence meanwhile.
+    pub absent: bool,
 }
 
 /// What a save of the split changed in the assignments.
@@ -621,10 +611,10 @@ struct MergedAssignment {
     target: JurySessionId,
     judge: JudgeId,
     task: JudgeTask,
-    seat: i64,
-    reserve: bool,
     absent: bool,
 }
+
+const UNTRAINED: &str = "Nicht geschulte Personen können nur Abstiege zählen.";
 
 fn refuse(message: &str) -> HttpError {
     HttpError::ErrorMessages(message.to_string())
@@ -683,6 +673,35 @@ async fn shown_seat_name(
     Ok(seat_name(task, seat + offset, reserve))
 }
 
+/// A session's assignments, which a save of the split takes to `target`.
+async fn session_assignments(
+    conn: &mut SqliteConnection,
+    session: JurySessionId,
+    target: JurySessionId,
+) -> sqlx::Result<Vec<(JuryAssignmentId, MergedAssignment)>> {
+    let rows = sqlx::query!(
+        r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge!: JudgeId",
+            task as "task!: JudgeTask", absent as "absent!: bool"
+        FROM jury_assignments WHERE session_id = ?"#,
+        session
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let assignment = MergedAssignment {
+                session,
+                target,
+                judge: row.judge,
+                task: row.task,
+                absent: row.absent,
+            };
+            (row.id, assignment)
+        })
+        .collect())
+}
+
 /// Saves the split of a unit into sessions, in the caller's transaction (it
 /// must roll back on an error). See ADR 0019.
 ///
@@ -692,9 +711,9 @@ async fn shown_seat_name(
 /// assignments go to its target, the listed session that receives most of its
 /// categories (a tie: the earliest in the list).
 /// `keep` (with the seat each gets) and `delete` together name every
-/// assignment of the removed sessions and everyone sitting in their targets,
-/// so the client's question showed the whole result. If that, a seat or a
-/// reason to delete no longer holds, the save is refused (ADR 0020).
+/// assignment of the removed sessions and everyone sitting in the sessions
+/// that receive them, so the client's question showed the whole result. If
+/// that or a seat no longer holds, the save is refused (ADR 0020).
 pub async fn set_sessions(
     conn: &mut SqliteConnection,
     kind: JuryUnitKind,
@@ -783,55 +802,29 @@ pub async fn set_sessions(
         target_of.insert(*session, listed[best].0);
     }
 
-    // Everyone in a removed session or in a target.
+    // Everyone in a removed session, then in the sessions they go to.
     let mut merged: HashMap<JuryAssignmentId, MergedAssignment> = HashMap::new();
-    let targets: HashSet<JurySessionId> = target_of.values().copied().collect();
-    for session in removed.iter().chain(&targets) {
-        let target = target_of.get(session).copied().unwrap_or(*session);
-        for row in sqlx::query!(
-            r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId",
-                task as "task!: JudgeTask", seat as "seat!: i64",
-                reserve as "reserve!: bool", absent as "absent!: bool"
-            FROM jury_assignments WHERE session_id = ?"#,
-            session
-        )
-        .fetch_all(&mut *conn)
-        .await?
-        {
-            // The history of a session that stays is untouched.
-            if row.absent && *session == target {
-                continue;
-            }
-            merged.insert(
-                row.id,
-                MergedAssignment {
-                    session: *session,
-                    target,
-                    judge: row.judge_id,
-                    task: row.task,
-                    seat: row.seat,
-                    reserve: row.reserve,
-                    absent: row.absent,
-                },
-            );
-        }
+    for session in &removed {
+        let target = target_of[session];
+        merged.extend(session_assignments(conn, *session, target).await?);
     }
-    let keep: HashMap<JuryAssignmentId, i64> = keep.into_iter().map(|k| (k.id, k.seat)).collect();
-    let delete: HashMap<JuryAssignmentId, DeleteReason> =
-        delete.into_iter().map(|d| (d.id, d.reason)).collect();
+    let targets: HashSet<JurySessionId> = merged.values().map(|m| m.target).collect();
+    for target in targets {
+        let staying = session_assignments(conn, target, target).await?;
+        // The history of a session that stays is untouched.
+        merged.extend(staying.into_iter().filter(|(_, m)| !m.absent));
+    }
+    let keep: HashMap<JuryAssignmentId, KeepAssignment> =
+        keep.into_iter().map(|k| (k.id, k)).collect();
+    let delete: HashMap<JuryAssignmentId, bool> =
+        delete.into_iter().map(|d| (d.id, d.absent)).collect();
     // The two lists name exactly these, so nothing is deleted unasked, also
     // not what a colleague seated meanwhile. An absence can't be kept.
     if keep.len() + delete.len() != merged.len()
-        || merged
-            .keys()
-            .any(|id| !keep.contains_key(id) && !delete.contains_key(id))
-        || keep.iter().any(|(id, seat)| {
-            let kept = &merged[id];
-            kept.absent || (kept.session == kept.target && kept.seat != *seat)
+        || merged.iter().any(|(id, m)| match delete.get(id) {
+            Some(absent) => *absent != m.absent,
+            None => !keep.contains_key(id) || m.absent,
         })
-        || delete
-            .iter()
-            .any(|(id, reason)| merged[id].absent != (*reason == DeleteReason::Absent))
     {
         return Err(stale());
     }
@@ -839,7 +832,7 @@ pub async fn set_sessions(
     // One task per judge and Durchgang, one judge per seat.
     let mut judges: HashSet<(JurySessionId, JudgeId)> = HashSet::new();
     let mut seats: HashSet<(JurySessionId, JudgeTask, bool, i64)> = HashSet::new();
-    for (id, seat) in &keep {
+    for (id, to) in &keep {
         let kept = &merged[id];
         if !judges.insert((kept.target, kept.judge)) {
             let name = sqlx::query!(
@@ -853,19 +846,21 @@ pub async fn set_sessions(
                 name.firstname, name.lastname
             )));
         }
-        if !seats.insert((kept.target, kept.task, kept.reserve, *seat)) {
+        if !seats.insert((kept.target, to.task, to.reserve, to.seat)) {
             return Err(HttpError::ErrorMessages(format!(
                 "Platz {} ist doppelt vergeben.",
-                seat_name(kept.task, *seat, kept.reserve)
+                seat_name(to.task, to.seat, to.reserve)
             )));
         }
-    }
-    // A duplicate's judge must still sit in the target or move there.
-    if delete.iter().any(|(id, reason)| {
-        let gone = &merged[id];
-        *reason == DeleteReason::Duplicate && !judges.contains(&(gone.target, gone.judge))
-    }) {
-        return Err(stale());
+        if to.task != kept.task && to.task != JudgeTask::Dismounts {
+            let is_trained =
+                sqlx::query_scalar!("SELECT is_trained FROM judge WHERE id = ?", kept.judge)
+                    .fetch_one(&mut *conn)
+                    .await?;
+            if !is_trained {
+                return Err(refuse(UNTRAINED));
+            }
+        }
     }
 
     // Apply.
@@ -902,38 +897,41 @@ pub async fn set_sessions(
         moved: 0,
         deleted: 0,
     };
-    for (id, reason) in &delete {
-        let gone = &merged[id];
-        if *reason == DeleteReason::Full {
-            let needed = session_seat_count(conn, gone.target, gone.task, gone.reserve).await?;
-            if (1..=needed).any(|n| !seats.contains(&(gone.target, gone.task, gone.reserve, n))) {
-                return Err(stale());
-            }
-        }
+    for id in delete.keys() {
         sqlx::query!("DELETE FROM jury_assignments WHERE id = ?", id)
             .execute(&mut *conn)
             .await?;
         result.deleted += 1;
     }
-    for (id, seat) in &keep {
+    // Everyone gets up first: two of them may change seats.
+    for id in keep.keys() {
+        sqlx::query!(
+            "UPDATE jury_assignments SET seat = seat + 1000000 WHERE id = ?",
+            id
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    for (id, to) in &keep {
         let kept = &merged[id];
-        if kept.session == kept.target {
-            continue;
-        }
-        let needed = session_seat_count(conn, kept.target, kept.task, kept.reserve).await?;
-        if !(1..=needed).contains(seat) {
+        let needed = session_seat_count(conn, kept.target, to.task, to.reserve).await?;
+        if !(1..=needed).contains(&to.seat) {
             return Err(stale());
         }
         sqlx::query!(
-            "UPDATE jury_assignments SET session_id = ?, seat = ? WHERE id = ?",
+            "UPDATE jury_assignments SET session_id = ?, task = ?, reserve = ?, seat = ? WHERE id = ?",
             kept.target,
-            seat,
+            to.task,
+            to.reserve,
+            to.seat,
             id
         )
         .execute(&mut *conn)
         .await
         .map_err(link_refusal)?;
-        result.moved += 1;
+        if kept.session != kept.target {
+            result.moved += 1;
+        }
     }
     for session in &removed {
         sqlx::query!("DELETE FROM jury_sessions WHERE id = ?", session)
@@ -1109,9 +1107,7 @@ pub async fn assign(
         .ok_or_else(not_found)?;
     let (unit_kind, unit_id) = session_unit(conn, session).await?;
     if !is_trained && task != JudgeTask::Dismounts {
-        return Err(refuse(
-            "Nicht geschulte Personen können nur Abstiege zählen.",
-        ));
+        return Err(refuse(UNTRAINED));
     }
     let needed = session_seat_count(conn, session, task, reserve).await?;
     let used = used_seats(conn, session, task, reserve).await?;
@@ -1242,9 +1238,7 @@ pub async fn seat_judge(
         return Ok(SeatOutcome::Unchanged);
     }
     if !is_trained && task != JudgeTask::Dismounts {
-        return Err(refuse(
-            "Nicht geschulte Personen können nur Abstiege zählen.",
-        ));
+        return Err(refuse(UNTRAINED));
     }
     let occupant = sqlx::query!(
         r#"SELECT id as "id!: JuryAssignmentId", judge_id as "judge_id!: JudgeId"
@@ -1632,9 +1626,7 @@ pub async fn substitute_reserve(
     .fetch_one(&mut *conn)
     .await?;
     if !is_trained && task != JudgeTask::Dismounts {
-        return Err(refuse(
-            "Nicht geschulte Personen können nur Abstiege zählen.",
-        ));
+        return Err(refuse(UNTRAINED));
     }
     sqlx::query!(
         "UPDATE jury_assignments SET absent = TRUE WHERE id = ?",

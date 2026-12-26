@@ -12,7 +12,7 @@ This extends ADR 0020. The jury lead plans **reserve judges** per Durchgang and 
 
 **Plan and warnings.** The published plan lists reserves as "Ersatz" entries, grouped per judge like the other assignments (#388). An empty reserve seat is only an informational note ("Ersatz T unbesetzt"); an empty regular seat stays a warning, also after an absence. The jury lead's plan additionally lists absent rows; the public and club plans never do.
 
-**Merging Durchgänge** keeps a kept reserve on a reserve seat of the target (its seat, else the lowest free one, else it is shown as without a seat, ADR 0020); absent rows of a removed Durchgang are deleted with it.
+**Merging Durchgänge** fills the reserve seats of the target with the reserves first; the jury lead may then seat anyone on them (ADR 0020); absent rows of a removed Durchgang are deleted with it.
 
 **Migration.** Up: columns with default 1 on heats and finals, nullable overrides on jury sessions, the `reserve` and `absent` flags (false) on assignments, the partial unique indexes and the extended `view_jury_unit`; no reserve assignments are created. Down: deletes reserve and absent rows, keeps the regular assignments, drops the columns and restores the old indexes and view.
 

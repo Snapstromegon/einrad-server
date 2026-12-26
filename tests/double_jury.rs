@@ -608,7 +608,12 @@ async fn merging_refuses_a_move_that_puts_a_judge_twice_into_the_link() {
     // Merging everything into `a` would move Max's assignment of `c` there.
     let moved = assignment(&s, &max, c).await["id"].clone();
     refused(
-        &merge(&s, 1, json!([{ "id": moved, "seat": 1 }])).await,
+        &merge(
+            &s,
+            1,
+            json!([{ "id": moved, "task": "technical", "reserve": false, "seat": 1 }]),
+        )
+        .await,
         StatusCode::CONFLICT,
         ONE_SESSION,
     );

@@ -22,15 +22,14 @@ pub struct SetJurySessionsBody {
     /// Durchgang's assignments and overrides; without an `id` it is new; the
     /// unit's Durchgänge that are not listed are removed (merged).
     pub sessions: Vec<SessionSplit>,
-    /// What a merge keeps, each with its seat: of the removed Durchgänge,
-    /// which move to the listed Durchgang that receives most of the removed
-    /// one's categories, and of that Durchgang itself, on their present seat.
-    /// Empty when no Durchgang is removed.
+    /// What a merge keeps, each with the seat it gets: of the removed
+    /// Durchgänge, which move to the listed Durchgang that receives most of the
+    /// removed one's categories, and of that Durchgang itself. Empty when no
+    /// removed Durchgang has assignments.
     pub keep_assignments: Vec<KeepAssignment>,
-    /// What a merge deletes, each with why. Every assignment of these
-    /// Durchgänge is in exactly one of the two lists. An absent one of a
-    /// removed Durchgang can only be deleted, with the reason `absent`; one of
-    /// the remaining Durchgang is not listed.
+    /// What a merge deletes. Every assignment of these Durchgänge is in exactly
+    /// one of the two lists. An absent one of a removed Durchgang can only be
+    /// deleted; one of the remaining Durchgang is not listed.
     pub delete_assignments: Vec<DeleteAssignment>,
 }
 

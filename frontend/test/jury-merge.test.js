@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
-  deletions,
-  initialMerge,
-  keeps,
-  mergeAsks,
-  mergeRows,
-  mergeSummary,
-  toggleMerge,
+  canTake,
+  chooseSeat,
+  fillSeats,
+  mergeBody,
+  mergeTargets,
+  unseated,
 } from "../src/ts/jury-merge.ts";
 
 const counts = {
@@ -29,6 +28,7 @@ const judges = ["max", "erika", "anna", "jonas"].map((id) => ({
   firstname: id,
   lastname: "X",
   club_name: "RV Nord",
+  is_trained: id !== "jonas",
 }));
 const at = (session_id, judge_id, task, seat, extra = {}) => ({
   id: `${session_id}-${judge_id}`,
@@ -48,132 +48,157 @@ const unit = {
 };
 const body = (...sessions) => ({ kind: "heat", id: "u", sessions });
 const allIntoFirst = body({ id: "s1", category_ids: ["A", "B", "C"] });
-const rowsOf = (...assignments) =>
-  mergeRows(unit, allIntoFirst, assignments, judges);
-/** Where everyone sits, or why not. */
-const result = (state) =>
-  Object.fromEntries(
-    [...state].map(([id, s]) => [id, s.seat ?? s.blocked ?? "unwanted"]),
-  );
+const targetOf = (...assignments) =>
+  mergeTargets(unit, allIntoFirst, assignments, judges)[0];
 
 describe("jury merge", () => {
-  test("a pure split touches nobody", () => {
+  test("a pure split asks nothing", () => {
     const split = body(
       { id: "s1", category_ids: ["A"] },
       { id: "s2", category_ids: ["B"] },
       { id: "s3", category_ids: ["C"] },
     );
-    assert.deepEqual(
-      mergeRows(unit, split, [at("s1", "max", "technical", 1)], judges),
-      [],
-    );
+    const max = at("s1", "max", "technical", 1);
+    assert.deepEqual(mergeTargets(unit, split, [max], judges), []);
   });
 
-  test("lists both Durchgänge, who stays first", () => {
-    const rows = rowsOf(
+  test("merging Durchgänge without anybody asks nothing", () => {
+    assert.equal(targetOf(at("s1", "max", "technical", 1)), undefined);
+  });
+
+  test("fills from the first seat, one Durchgang after the other", () => {
+    const target = targetOf(
+      at("s3", "anna", "technical", 1),
       at("s2", "erika", "technical", 1),
-      at("s1", "max", "technical", 1),
+      at("s1", "max", "technical", 2),
     );
+    assert.equal(target.name, "A, B, C");
     assert.deepEqual(
-      rows.map((r) => [r.judge_name, r.from, r.stays]),
+      target.judges.map((j) => [j.name, j.from]),
       [
-        ["max X", "A · T1", true],
-        ["erika X", "B · T1", false],
+        ["max X (RV Nord)", "A T2"],
+        ["erika X (RV Nord)", "B T1"],
+        ["anna X (RV Nord)", "C T1"],
       ],
     );
-    assert.deepEqual(result(initialMerge(rows)), {
-      "s1-max": 1,
-      "s2-erika": 2,
+    const seating = fillSeats(target);
+    assert.deepEqual(Object.fromEntries(seating), {
+      "technical:false:1": "max",
+      "technical:false:2": "erika",
     });
-  });
-
-  test("asks only when somebody moves or is deleted", () => {
-    assert.equal(mergeAsks(rowsOf(at("s1", "max", "technical", 1))), false);
-    assert.equal(mergeAsks(rowsOf(at("s2", "max", "technical", 1))), true);
-  });
-
-  test("moving judges keep a free seat", () => {
-    const rows = rowsOf(at("s2", "max", "technical", 2));
-    assert.deepEqual(result(initialMerge(rows)), { "s2-max": 2 });
-  });
-
-  test("without a free seat a judge is left out until someone is unticked", () => {
-    const rows = rowsOf(
-      at("s1", "max", "technical", 1),
-      at("s1", "erika", "technical", 2),
-      at("s2", "anna", "technical", 2),
+    assert.deepEqual(
+      unseated(target, seating).map((j) => j.id),
+      ["anna"],
     );
-    const full = initialMerge(rows);
-    assert.deepEqual(result(full), {
-      "s1-max": 1,
-      "s1-erika": 2,
-      "s2-anna": "full",
-    });
-    assert.deepEqual(deletions(full), [{ id: "s2-anna", reason: "full" }]);
-    assert.equal(toggleMerge(full, rows, "s2-anna"), full);
-
-    const freed = toggleMerge(full, rows, "s1-max");
-    assert.deepEqual(result(freed), {
-      "s1-max": "unwanted",
-      "s1-erika": 2,
-      "s2-anna": 1,
-    });
-    assert.deepEqual(keeps(freed), [
-      { id: "s1-erika", seat: 2 },
-      { id: "s2-anna", seat: 1 },
-    ]);
-    assert.deepEqual(result(toggleMerge(freed, rows, "s1-max")), result(full));
   });
 
-  test("a judge in both Durchgänge gets one seat, the other when unticked", () => {
-    const rows = rowsOf(
-      at("s1", "max", "technical", 1),
-      at("s2", "max", "performance", 1),
-    );
-    const state = initialMerge(rows);
-    assert.deepEqual(result(state), { "s1-max": 1, "s2-max": "duplicate" });
-    assert.deepEqual(result(toggleMerge(state, rows, "s1-max")), {
-      "s1-max": "unwanted",
-      "s2-max": 1,
-    });
-  });
-
-  test("a judge left out for lack of a seat doesn't block their other one", () => {
-    const rows = rowsOf(
+  test("a judge of several Durchgänge gets one seat, the next task if full", () => {
+    const target = targetOf(
       at("s1", "erika", "dismounts", 1),
       at("s2", "max", "dismounts", 1),
       at("s3", "max", "technical", 1),
     );
-    assert.deepEqual(result(initialMerge(rows)), {
-      "s1-erika": 1,
-      "s2-max": "full",
-      "s3-max": 1,
+    assert.equal(target.judges[1].from, "B A1, C T1");
+    assert.deepEqual(Object.fromEntries(fillSeats(target)), {
+      "dismounts:false:1": "erika",
+      "technical:false:1": "max",
     });
   });
 
-  test("reserve seats are numbered apart", () => {
-    const rows = rowsOf(
-      at("s1", "max", "technical", 1),
+  test("reserves fill the reserve seats", () => {
+    const target = targetOf(
       at("s2", "erika", "technical", 1, { reserve: true }),
     );
-    assert.equal(rows[1].from, "B · Ersatz T1");
-    assert.deepEqual(result(initialMerge(rows)), {
-      "s1-max": 1,
-      "s2-erika": 1,
+    assert.equal(target.judges[0].from, "B Ersatz T1");
+    assert.deepEqual(Object.fromEntries(fillSeats(target)), {
+      "technical:true:1": "erika",
     });
   });
 
-  test("an absence is deleted with a removed Durchgang, not in the remaining one", () => {
-    const rows = rowsOf(
-      at("s1", "max", "technical", 1, { absent: true }),
-      at("s2", "erika", "technical", 1, { absent: true }),
+  test("choosing replaces, changes seats within a task, or frees", () => {
+    const target = targetOf(
+      at("s1", "max", "technical", 1),
+      at("s1", "erika", "technical", 2),
+      at("s2", "anna", "technical", 1),
+      at("s2", "jonas", "dismounts", 1),
     );
-    const state = initialMerge(rows);
-    assert.deepEqual(deletions(state), [{ id: "s2-erika", reason: "absent" }]);
-    assert.equal(toggleMerge(state, rows, "s2-erika"), state);
+    const start = fillSeats(target);
+    const [t1, t2, p1] = [
+      "technical:false:1",
+      "technical:false:2",
+      "performance:false:1",
+    ];
+    const seats = (seating) => [t1, t2, p1].map((k) => seating.get(k));
+    assert.deepEqual(seats(start), ["max", "erika", undefined]);
+    // Somebody without a seat replaces.
+    assert.deepEqual(seats(chooseSeat(target, start, t1, "anna")), [
+      "anna",
+      "erika",
+      undefined,
+    ]);
+    // Two of a task change seats.
+    assert.deepEqual(seats(chooseSeat(target, start, t1, "erika")), [
+      "erika",
+      "max",
+      undefined,
+    ]);
+    // To another task: the old seat becomes free.
+    assert.deepEqual(seats(chooseSeat(target, start, p1, "max")), [
+      undefined,
+      "erika",
+      "max",
+    ]);
+    assert.deepEqual(seats(chooseSeat(target, start, t2, null)), [
+      "max",
+      undefined,
+      undefined,
+    ]);
+    assert.deepEqual(seats(start), ["max", "erika", undefined]);
   });
 
-  test("the seats are the target's own, or the unit's for a new Durchgang", () => {
+  test("untrained people only take dismounts, or what they do already", () => {
+    const { judges: people } = targetOf(
+      at("s2", "jonas", "dismounts", 1),
+      at("s2", "max", "dismounts", 2),
+    );
+    const [jonas, max] = people;
+    assert.equal(canTake(jonas, "technical"), false);
+    assert.equal(canTake(jonas, "dismounts"), true);
+    assert.equal(canTake(max, "technical"), true);
+    const already = targetOf(at("s2", "jonas", "technical", 1)).judges[0];
+    assert.equal(canTake(already, "technical"), true);
+    assert.equal(canTake(already, "performance"), false);
+  });
+
+  test("everyone is either kept once, on the chosen seat, or deleted", () => {
+    const target = targetOf(
+      at("s1", "max", "technical", 1),
+      at("s2", "max", "performance", 1),
+      at("s2", "anna", "technical", 1),
+      at("s1", "erika", "technical", 2, { absent: true }),
+      at("s3", "erika", "technical", 1, { absent: true }),
+    );
+    const start = fillSeats(target);
+    const seating = chooseSeat(
+      target,
+      chooseSeat(target, start, "performance:false:2", "max"),
+      "technical:false:2",
+      null,
+    );
+    assert.deepEqual(mergeBody([{ target, seating }]), {
+      keep_assignments: [
+        { id: "s2-max", task: "performance", reserve: false, seat: 2 },
+      ],
+      // Erika's absence in the remaining Durchgang is not touched.
+      delete_assignments: [
+        { id: "s1-max", absent: false },
+        { id: "s2-anna", absent: false },
+        { id: "s3-erika", absent: true },
+      ],
+    });
+  });
+
+  test("the seats are the remaining Durchgang's, or the unit's for a new one", () => {
     const wide = {
       ...unit,
       sessions: [
@@ -182,11 +207,15 @@ describe("jury merge", () => {
       ],
     };
     const max = at("s2", "max", "technical", 1);
-    const into = (id) =>
-      mergeRows(wide, body({ id, category_ids: ["A", "B"] }), [max], judges)[0]
-        .seat_count;
-    assert.equal(into("s1"), 5);
-    assert.equal(into(undefined), 2);
+    const technical = (id) =>
+      mergeTargets(
+        wide,
+        body({ id, category_ids: ["A", "B"] }),
+        [max],
+        judges,
+      )[0].seats.filter((s) => s.task === "technical" && !s.reserve).length;
+    assert.equal(technical("s1"), 5);
+    assert.equal(technical(undefined), 2);
   });
 
   test("goes to the group with most of the categories, the earliest on a tie", () => {
@@ -194,45 +223,27 @@ describe("jury merge", () => {
       ...unit,
       sessions: [session("s1", ["A", "B", "C", "D"]), session("s2", ["E"])],
     };
-    const target = (...sessions) =>
-      mergeRows(
+    const names = (...sessions) =>
+      mergeTargets(
         u,
         body(...sessions),
         [at("s1", "max", "technical", 1)],
         judges,
-      )[0].target_index;
-    assert.equal(
-      target(
+      ).map((t) => `${t.name}: ${t.judges[0].from}`);
+    assert.deepEqual(
+      names(
         { category_ids: ["A"] },
         { id: "s2", category_ids: ["B", "C", "E"] },
         { category_ids: ["D"] },
       ),
-      1,
+      ["B, C, E: A/B/C/D T1"],
     );
-    assert.equal(
-      target(
+    assert.deepEqual(
+      names(
         { category_ids: ["A", "B"] },
         { id: "s2", category_ids: ["C", "D", "E"] },
       ),
-      0,
-    );
-  });
-
-  test("the summary counts who stays, comes and goes", () => {
-    const rows = rowsOf(
-      at("s1", "max", "technical", 1),
-      at("s1", "erika", "technical", 2),
-      at("s2", "anna", "technical", 1),
-      at("s2", "jonas", "performance", 1),
-    );
-    const state = initialMerge(rows);
-    assert.equal(
-      mergeSummary(rows, state),
-      "2 bleiben, 1 kommt dazu, 1 wird gelöscht.",
-    );
-    assert.equal(
-      mergeSummary(rows, toggleMerge(state, rows, "s1-max")),
-      "1 bleibt, 2 kommen dazu, 1 wird gelöscht.",
+      ["A, B: A/B/C/D T1"],
     );
   });
 });

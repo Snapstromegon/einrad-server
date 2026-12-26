@@ -1092,8 +1092,17 @@ async fn no_duplicate_seats(app: &TestApp) {
     assert!(duplicates.is_empty());
 }
 
+/// Keeps an assignment on a regular technical seat.
 fn at(id: &Value, seat: i64) -> Value {
-    json!({ "id": id, "seat": seat })
+    on(id, "technical", seat)
+}
+
+fn on(id: &Value, task: &str, seat: i64) -> Value {
+    json!({ "id": id, "task": task, "reserve": false, "seat": seat })
+}
+
+fn dropped(id: &Value) -> Value {
+    json!({ "id": id, "absent": false })
 }
 
 /// Erika on T1 and Max on T2 of the Durchgang that stays, Anna on T1 of the
@@ -1138,66 +1147,81 @@ async fn full_merge() -> FullMerge {
 }
 
 #[tokio::test]
-async fn a_merge_seats_everyone_where_the_question_showed() {
+async fn a_merge_seats_everyone_where_the_jury_lead_chose() {
     let m = full_merge().await;
     let [erika_row, max_row, anna_row] = &m.rows;
-    // Erika gives up T1 for Anna.
+    // Erika and Max change seats, Anna gets another task.
+    let response =
+        m.f.save_split(
+            m.merged.clone(),
+            vec![
+                at(erika_row, 2),
+                at(max_row, 1),
+                on(anna_row, "performance", 2),
+            ],
+            vec![],
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(response.body, json!({ "moved": 1, "deleted": 0 }));
+    let first = &m.f.session;
+    assert_eq!(m.f.seat_of(&m.max, first).await.as_deref(), Some("T1"));
+    assert_eq!(m.f.seat_of(&m.erika, first).await.as_deref(), Some("T2"));
+    assert_eq!(m.f.seat_of(&m.anna, first).await.as_deref(), Some("P2"));
+}
+
+#[tokio::test]
+async fn a_merge_drops_whoever_gets_no_seat_also_who_would_stay() {
+    let m = full_merge().await;
+    let [erika_row, max_row, anna_row] = &m.rows;
     let response =
         m.f.save_split(
             m.merged.clone(),
             vec![at(max_row, 2), at(anna_row, 1)],
-            vec![json!({ "id": erika_row, "reason": "unwanted" })],
+            vec![dropped(erika_row)],
         )
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(response.body, json!({ "moved": 1, "deleted": 1 }));
     let first = &m.f.session;
     assert_eq!(m.f.seat_of(&m.anna, first).await.as_deref(), Some("T1"));
-    assert_eq!(m.f.seat_of(&m.max, first).await.as_deref(), Some("T2"));
     assert_eq!(m.f.seat_of(&m.erika, first).await, None);
     no_duplicate_seats(&m.f.app).await;
 }
 
 #[tokio::test]
-async fn a_judge_without_a_free_seat_is_deleted_only_while_it_is_full() {
-    let m = full_merge().await;
-    let [erika_row, max_row, anna_row] = &m.rows;
-    let full = vec![json!({ "id": anna_row, "reason": "full" })];
-    let keep = vec![at(erika_row, 1), at(max_row, 2)];
-
-    // A colleague adds a seat while the question is open.
-    m.f.set_unit_needed(3, 2, 2, true).await;
-    let before = assignments_state(&m.f.app).await;
-    let stale =
-        m.f.save_split(m.merged.clone(), keep.clone(), full.clone())
-            .await;
-    assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
-    assert_eq!(assignments_state(&m.f.app).await, before);
-
-    m.f.set_unit_needed(2, 2, 2, true).await;
-    let response = m.f.save_split(m.merged, keep, full).await;
+async fn an_untrained_person_gets_no_technical_seat_in_a_merge() {
+    let mut f = Fixture::new().await;
+    let second = f.split_in_two().await;
+    let max = f.judge("Max", "Müller", false).await;
+    let response = f.assign(&max, &second, "dismounts", Some(1)).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(m.f.seat_of(&m.anna, &m.f.session).await, None);
-    assert_eq!(plan(&m.f.app, &m.f.admin).await.len(), 2);
+    let row = f.id_of(&max, &second).await;
+    let emu17 = f.app.category_id("EMU17").await;
+    let emu23 = f.app.category_id("EMU23").await;
+    let merged = json!([{ "id": f.session, "category_ids": [emu17, emu23] }]);
+    let before = assignments_state(&f.app).await;
+    let technical = f
+        .save_split(merged.clone(), vec![at(&row, 1)], vec![])
+        .await;
+    assert_eq!(technical.status, REFUSED, "{:?}", technical.body);
+    assert_eq!(assignments_state(&f.app).await, before);
+    let response = f
+        .save_split(merged, vec![on(&row, "dismounts", 1)], vec![])
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
 }
 
 #[tokio::test]
-async fn a_merge_that_does_not_show_the_current_seats_is_refused() {
+async fn a_merge_that_does_not_fit_the_current_plan_is_refused() {
     let m = full_merge().await;
     let [erika_row, max_row, anna_row] = &m.rows;
     let before = assignments_state(&m.f.app).await;
-    let unwanted = |id: &Value| json!({ "id": id, "reason": "unwanted" });
     for (label, keep, delete, status) in [
         (
             "who stays is not named",
             vec![],
-            vec![unwanted(anna_row)],
-            StatusCode::CONFLICT,
-        ),
-        (
-            "who stays sits elsewhere",
-            vec![at(erika_row, 2)],
-            vec![unwanted(max_row), unwanted(anna_row)],
+            vec![dropped(anna_row)],
             StatusCode::CONFLICT,
         ),
         (

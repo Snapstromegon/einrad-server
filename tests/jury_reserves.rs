@@ -792,8 +792,8 @@ async fn merging_keeps_a_reserve_on_a_reserve_seat_and_drops_the_absence_history
             json!({
                 "kind": f.unit["kind"], "id": f.unit["id"],
                 "sessions": [{ "id": f.session, "category_ids": categories }],
-                "keep_assignments": [{ "id": reserve_row["id"], "seat": 1 }],
-                "delete_assignments": [{ "id": regular_row["id"], "reason": "absent" }],
+                "keep_assignments": [{ "id": reserve_row["id"], "task": "technical", "reserve": true, "seat": 1 }],
+                "delete_assignments": [{ "id": regular_row["id"], "absent": true }],
             }),
             Some(&f.admin),
         )

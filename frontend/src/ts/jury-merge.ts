@@ -1,210 +1,225 @@
 import type { schemas } from "./apiClient";
 import {
-  neededFor,
-  reserveFor,
+  present,
   seatOffset,
   type SessionSplitBody,
   sessionsOf,
+  TASKS,
 } from "./jury";
-import { seatLabel, type SeatTask } from "./jury-seats";
+import { type Seat, seatLabel, seatRow, type SeatTask } from "./jury-seats";
 
+type JurySession = schemas.JurySession;
 type PlanAssignment = Pick<
   schemas.JuryPlan["assignments"][number],
   "id" | "judge_id" | "session_id" | "task" | "seat" | "reserve" | "absent"
 >;
+type Judge = Pick<
+  schemas.ClubJudge,
+  "id" | "firstname" | "lastname" | "club_name" | "is_trained"
+>;
+type MergeUnit = Omit<Parameters<typeof seatRow>[0], "id"> & {
+  sessions?: JurySession[];
+};
 
-type Counts = Parameters<typeof neededFor>[0] &
-  Parameters<typeof reserveFor>[0];
-
-type MergeUnit = Counts & { sessions?: schemas.JurySession[] };
-
-/** An Einteilung of a Durchgang that is merged away, or of its target. */
-export interface MergeRow {
-  assignment_id: string;
-  judge_id: string;
-  judge_name: string;
-  club_name: string;
-  task: SeatTask;
-  reserve: boolean;
-  /** The seat it has now, in its Durchgang. */
-  seat: number;
-  /** Where it sits now, e.g. "EMU17 · T1". */
+/** Somebody assigned in one of the Durchgänge that become one. */
+export interface MergeJudge {
+  id: string;
+  name: string;
+  is_trained: boolean;
+  /** The seats they have now, in the order of the Durchgänge. */
+  assignments: PlanAssignment[];
+  /** "EMU17 T1, EMU19/EMU21 P2" */
   from: string;
-  /** Index in `body.sessions` of the Durchgang it ends up in. */
-  target_index: number;
-  /** The seats that Durchgang has for this task. */
-  seat_count: number;
-  /** Already sits in the target, and keeps its seat there. */
-  stays: boolean;
-  /** Marked as missing: the history can't move, only be deleted. */
-  absent: boolean;
 }
 
+/** A Durchgang that receives the Einteilungen of removed ones. */
+export interface MergeTarget {
+  name: string;
+  seats: Seat[];
+  /** Everyone to choose from, in the order the seats are filled. */
+  judges: MergeJudge[];
+  /** Marked as missing in a removed Durchgang: history that is deleted. */
+  absent: { id: string; name: string }[];
+}
+
+/** Judge id by `seatKey`; a free seat has no entry. */
+export type Seating = ReadonlyMap<string, string>;
+
+export const seatKey = (
+  seat: Pick<PlanAssignment, "task" | "reserve"> & { number: number },
+) => `${seat.task}:${seat.reserve}:${seat.number}`;
+
 /**
- * Everyone a merge touches: the Einteilungen of every Durchgang the split
- * removes (an id not listed in `body.sessions`) and of the Durchgang they go
- * to, the listed group receiving most of the removed one's categories, the
- * earliest on a tie. Those who stay come first, the others by their seat.
- * Absences of a removed Durchgang are listed too, as they are deleted. Empty
- * for a pure split.
+ * The Durchgänge whose jury must be chosen: those that receive the
+ * Einteilungen of a Durchgang the split removes (an id not listed in
+ * `body.sessions`). They go to the listed group with most of the removed
+ * one's categories, the earliest on a tie. Empty for a pure split, and when
+ * nobody is assigned in a removed Durchgang.
  */
-export const mergeRows = (
+export const mergeTargets = (
   unit: MergeUnit,
   body: SessionSplitBody,
   assignments: PlanAssignment[],
-  judges: {
-    id: string;
-    firstname: string;
-    lastname: string;
-    club_name: string;
-  }[],
-): MergeRow[] => {
+  judges: Judge[],
+): MergeTarget[] => {
   const sessions = sessionsOf(unit);
-  const kept = new Set(body.sessions.map((s) => s.id).filter(Boolean));
-  const judgeById = new Map(judges.map((j) => [j.id, j]));
-  const targetOf = new Map<string, number>();
-  for (const session of sessions.filter((s) => !kept.has(s.id))) {
+  const listed = new Set(body.sessions.map((s) => s.id));
+  const rowsOf = (session: JurySession) =>
+    assignments.filter((a) => a.session_id === session.id);
+  const targetOf = (session: JurySession) => {
     const votes = body.sessions.map(
       (group) =>
         session.categories.filter((c) => group.category_ids.includes(c.id))
           .length,
     );
-    targetOf.set(session.id, votes.indexOf(Math.max(...votes)));
-  }
-  const rowsOf = (session: schemas.JurySession, target_index: number) => {
-    const target = sessions.find(
-      (s) => s.id === body.sessions[target_index].id,
-    );
-    const stays = target === session;
-    const name = session.categories.map((c) => c.name).join(", ");
-    return assignments
-      .filter((a) => a.session_id === session.id && !(stays && a.absent))
-      .map((a): MergeRow => {
-        const judge = judgeById.get(a.judge_id);
-        const shown = a.seat + (a.reserve ? 0 : seatOffset(session, a.task));
-        return {
-          assignment_id: a.id,
-          judge_id: a.judge_id,
-          judge_name: judge ? `${judge.firstname} ${judge.lastname}` : "?",
-          club_name: judge?.club_name ?? "",
-          task: a.task,
-          reserve: a.reserve,
-          seat: a.seat,
-          from: `${name} · ${seatLabel(a.task, shown, a.reserve)}`,
-          target_index,
-          seat_count: (a.reserve ? reserveFor : neededFor)(
-            target ?? unit,
-            a.task,
-          ),
-          stays,
-          absent: a.absent,
-        };
-      });
+    return votes.indexOf(Math.max(...votes));
   };
-  const staying = [...new Set(targetOf.values())].flatMap((index) => {
-    const target = sessions.find((s) => s.id === body.sessions[index].id);
-    return target ? rowsOf(target, index) : [];
+  const removed = sessions.filter(
+    (s) => !listed.has(s.id) && rowsOf(s).length > 0,
+  );
+  const categoryName = new Map(
+    sessions.flatMap((s) => s.categories).map((c) => [c.id, c.name]),
+  );
+  const nameOf = (id: string) => {
+    const judge = judges.find((j) => j.id === id);
+    return judge
+      ? `${judge.firstname} ${judge.lastname} (${judge.club_name})`
+      : "?";
+  };
+  const indexes = [...new Set(removed.map(targetOf))].sort((a, b) => a - b);
+  return indexes.map((index): MergeTarget => {
+    const group = body.sessions[index];
+    const target = sessions.find((s) => s.id === group.id);
+    const sources = sessions.filter(
+      (s) => s === target || (removed.includes(s) && targetOf(s) === index),
+    );
+    // In the order the seats are filled: one Durchgang after the other.
+    const merged = sources.flatMap((session) =>
+      present(rowsOf(session))
+        .sort((a, b) => a.seat - b.seat)
+        .map((row) => ({
+          row,
+          from: `${session.categories.map((c) => c.name).join("/")} ${seatLabel(
+            row.task,
+            row.seat + (row.reserve ? 0 : seatOffset(session, row.task)),
+            row.reserve,
+          )}`,
+        })),
+    );
+    return {
+      name: group.category_ids.map((id) => categoryName.get(id)).join(", "),
+      seats: TASKS.flatMap((task) =>
+        seatRow({ ...unit, ...target, id: "merged" }, task, [], 0),
+      ),
+      judges: [...new Set(merged.map(({ row }) => row.judge_id))].map((id) => {
+        const mine = merged.filter(({ row }) => row.judge_id === id);
+        return {
+          id,
+          name: nameOf(id),
+          is_trained: !!judges.find((j) => j.id === id)?.is_trained,
+          assignments: mine.map(({ row }) => row),
+          from: mine.map(({ from }) => from).join(", "),
+        };
+      }),
+      absent: sources
+        .filter((s) => s !== target)
+        .flatMap(rowsOf)
+        .filter((a) => a.absent)
+        .map((a) => ({ id: a.id, name: nameOf(a.judge_id) })),
+    };
   });
-  const moving = sessions.flatMap((session) => {
-    const index = targetOf.get(session.id);
-    return index === undefined ? [] : rowsOf(session, index);
-  });
-  return [...staying, ...moving.sort((a, b) => a.seat - b.seat)];
 };
-
-/** Whether the jury lead must be asked: somebody moves or is deleted. */
-export const mergeAsks = (rows: MergeRow[]) => rows.some((row) => !row.stays);
-
-/** What a merge does with a row. Without a `seat` it is deleted. */
-export interface MergeSeat {
-  /** Ticked by the jury lead (everyone at first). */
-  wanted: boolean;
-  seat: number | null;
-  /** Why a wanted row gets no seat, and can't be ticked. */
-  blocked: "absent" | "duplicate" | "full" | null;
-}
-
-export type MergeState = Map<string, MergeSeat>;
 
 /**
- * Seats the wanted rows in order: who stays keeps the seat, the others get
- * their old seat if it is free, else the lowest free one. A judge gets one
- * seat per Durchgang.
+ * Fills the seats from the first on: one Durchgang after the other, each
+ * judge once, for the task (and as the reserve) they are assigned for.
  */
-const seatRows = (rows: MergeRow[], wants: (id: string) => boolean) => {
-  const result: MergeState = new Map();
-  const judges = new Set<string>();
-  const taken = new Set<string>();
-  for (const row of rows) {
-    const { target_index, task, reserve } = row;
-    const judge = `${target_index}:${row.judge_id}`;
-    const key = (seat: number) => `${target_index}:${task}:${reserve}:${seat}`;
-    const place = (): Omit<MergeSeat, "wanted"> => {
-      if (row.absent) {
-        return { seat: null, blocked: "absent" };
-      }
-      if (!wants(row.assignment_id)) {
-        return { seat: null, blocked: null };
-      }
-      if (judges.has(judge)) {
-        return { seat: null, blocked: "duplicate" };
-      }
-      const seat = row.stays
-        ? row.seat
-        : [row.seat, ...Array.from({ length: row.seat_count }, (_, i) => i + 1)]
-            .filter((n) => n <= row.seat_count)
-            .find((n) => !taken.has(key(n)));
-      return seat === undefined
-        ? { seat: null, blocked: "full" }
-        : { seat, blocked: null };
-    };
-    const placed = place();
-    if (placed.seat !== null) {
-      judges.add(judge);
-      taken.add(key(placed.seat));
+export const fillSeats = ({ seats, judges }: MergeTarget): Seating => {
+  const seating = new Map<string, string>();
+  for (const judge of judges) {
+    const seat = judge.assignments
+      .map((a) =>
+        seats.find(
+          (s) =>
+            s.task === a.task &&
+            s.reserve === a.reserve &&
+            !seating.has(seatKey(s)),
+        ),
+      )
+      .find(Boolean);
+    if (seat) {
+      seating.set(seatKey(seat), judge.id);
     }
-    result.set(row.assignment_id, {
-      wanted: wants(row.assignment_id),
-      ...placed,
-    });
   }
-  return result;
+  return seating;
 };
 
-/** Everybody wanted. */
-export const initialMerge = (rows: MergeRow[]): MergeState =>
-  seatRows(rows, () => true);
+/** Untrained people only count dismounts, unless they already do more. */
+export const canTake = (judge: MergeJudge, task: SeatTask) =>
+  judge.is_trained ||
+  task === "dismounts" ||
+  judge.assignments.some((a) => a.task === task);
 
-/** Ticks or unticks a row (not a blocked one) and seats everybody again. */
-export const toggleMerge = (
-  state: MergeState,
-  rows: MergeRow[],
-  id: string,
-): MergeState =>
-  state.get(id)?.blocked
-    ? state
-    : seatRows(rows, (other) => state.get(other)!.wanted !== (other === id));
+/**
+ * Puts a judge on a seat, or frees it (null). If they sat on another seat of
+ * the same task, the two change seats; else their old seat becomes free.
+ */
+export const chooseSeat = (
+  { seats }: MergeTarget,
+  seating: Seating,
+  key: string,
+  judgeId: string | null,
+): Seating => {
+  const next = new Map(seating);
+  const occupant = seating.get(key);
+  next.delete(key);
+  if (judgeId === null) {
+    return next;
+  }
+  const old = seats.find((s) => seating.get(seatKey(s)) === judgeId);
+  if (old) {
+    next.delete(seatKey(old));
+    const task = seats.find((s) => seatKey(s) === key)?.task;
+    if (occupant && occupant !== judgeId && old.task === task) {
+      next.set(seatKey(old), occupant);
+    }
+  }
+  return next.set(key, judgeId);
+};
 
-/** Who stays or moves, and where, for `keep_assignments`. */
-export const keeps = (state: MergeState): schemas.KeepAssignment[] =>
-  [...state].flatMap(([id, { seat }]) => (seat === null ? [] : [{ id, seat }]));
+/** Who has no seat, and loses the Einteilung. */
+export const unseated = ({ judges }: MergeTarget, seating: Seating) => {
+  const seated = new Set(seating.values());
+  return judges.filter((j) => !seated.has(j.id));
+};
 
-/** Who gets no seat and why, for `delete_assignments`. */
-export const deletions = (state: MergeState): schemas.DeleteAssignment[] =>
-  [...state]
-    .filter(([, { seat }]) => seat === null)
-    .map(([id, { blocked }]) => ({ id, reason: blocked ?? "unwanted" }));
-
-/** "2 bleiben, 1 kommt dazu, 1 wird gelöscht." */
-export const mergeSummary = (rows: MergeRow[], state: MergeState): string => {
-  const seated = rows.filter((r) => state.get(r.assignment_id)!.seat !== null);
-  const staying = seated.filter((r) => r.stays).length;
-  const moving = seated.length - staying;
-  const deleted = rows.length - seated.length;
-  const parts = [
-    staying && `${staying} ${staying === 1 ? "bleibt" : "bleiben"}`,
-    moving && `${moving} ${moving === 1 ? "kommt" : "kommen"} dazu`,
-    deleted && `${deleted} ${deleted === 1 ? "wird" : "werden"} gelöscht`,
-  ].filter(Boolean);
-  return parts.length ? `${parts.join(", ")}.` : "";
+/**
+ * What to send: each seated judge keeps one Einteilung (the one for the
+ * chosen task, if there is one), every other one is deleted.
+ */
+export const mergeBody = (
+  choices: { target: MergeTarget; seating: Seating }[],
+): {
+  keep_assignments: schemas.KeepAssignment[];
+  delete_assignments: schemas.DeleteAssignment[];
+} => {
+  const keep_assignments = choices.flatMap(({ target, seating }) =>
+    target.seats.flatMap((seat) => {
+      const { task, reserve, number } = seat;
+      const rows = target.judges.find(
+        (j) => j.id === seating.get(seatKey(seat)),
+      )?.assignments;
+      const row = rows?.find((a) => a.task === task) ?? rows?.[0];
+      return row ? [{ id: row.id, task, reserve, seat: number }] : [];
+    }),
+  );
+  const kept = new Set(keep_assignments.map((k) => k.id));
+  const delete_assignments = choices.flatMap(({ target }) => [
+    ...target.judges
+      .flatMap((j) => j.assignments)
+      .filter((a) => !kept.has(a.id))
+      .map(({ id }) => ({ id, absent: false })),
+    ...target.absent.map(({ id }) => ({ id, absent: true })),
+  ]);
+  return { keep_assignments, delete_assignments };
 };
