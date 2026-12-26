@@ -55,6 +55,7 @@ export const iconStyles = css`
     background: transparent;
     color: inherit;
     cursor: pointer;
+    text-decoration: none;
     vertical-align: middle;
   }
 

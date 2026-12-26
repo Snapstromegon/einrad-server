@@ -45,6 +45,14 @@ type ClubOverview = schemas.ClubOverview;
 type TimeplanEntry = schemas.TimeplanListEntry;
 type ActVideo = schemas.ActVideo;
 
+/** The review status of an act's video application, by shape and colour. */
+const STATUS_ICONS: Record<schemas.VideoApplicationSummary["status"], string> =
+  {
+    pending: "hourglass_top",
+    confirmed: "check_circle",
+    denied: "cancel",
+  };
+
 type Filter = "noMusic" | "unchecked" | "notCheckedIn" | "noCategory";
 
 const filterLabels: Record<Filter, string> = {
@@ -348,8 +356,9 @@ export default class CupViewAdminActsOverview extends LitElement {
         color: var(--color-warning-strong);
       }
 
-      a.chip {
-        text-decoration: none;
+      .status-icon {
+        font-size: 20px;
+        vertical-align: middle;
       }
     `,
   ];
@@ -1483,9 +1492,9 @@ export default class CupViewAdminActsOverview extends LitElement {
   }
 
   /**
-   * The video's chip (its tooltip names the application's status and the
-   * download when downloads are on), for who may see it the server's video or
-   * else the submitted link, and for organizers the switch between live and
+   * The application's status as an icon (its tooltip also names the download
+   * when downloads are on), for who may see it the server's video or else the
+   * submitted link, and for organizers the switch between live and
    * video (offered with an application) and the upload of a video file.
    */
   private renderVideo(act: Act) {
@@ -1494,14 +1503,14 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (!video && act.act_format !== "video") {
       return nothing;
     }
-    return html`${video ? this.renderVideoChip(act, video) : nothing}${
+    return html`${video ? this.renderVideoStatus(act, video) : nothing}${
       video?.application || act.act_format === "video"
         ? this.renderFormatSwitch(act)
         : nothing
     }${this.renderVideoUpload(act, video)}`;
   }
 
-  private renderVideoChip(
+  private renderVideoStatus(
     act: Act,
     { application, upload, version }: ActVideo,
   ) {
@@ -1515,29 +1524,36 @@ export default class CupViewAdminActsOverview extends LitElement {
     ]
       .filter(Boolean)
       .join(" · ");
-    const tone = status?.[2] ?? "muted";
-    if (version) {
-      return html`<span class="chip ${tone}" title=${title}>Video</span>${
-        can(this.user, "control_music") || can(this.user, "manage_competition")
+    const href = application?.video_url;
+    const canWatch =
+      can(this.user, "control_music") || can(this.user, "manage_competition");
+    return html`<span
+        class="material-icon status-icon ${status ? `text-${status[2]}` : "muted"}"
+        role="img"
+        title=${title}
+        aria-label=${title}
+        >${application ? STATUS_ICONS[application.status] : "movie"}</span
+      >${
+        version && canWatch
           ? html`<cup-video-watch
               act-id=${act.id}
               act-name=${act.name}
               .version=${version}
             ></cup-video-watch>`
           : nothing
+      }${
+        !version && href
+          ? html`<a
+              class="icon-btn"
+              href=${href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Eingereichten Link in neuem Tab öffnen"
+              aria-label="Eingereichten Link in neuem Tab öffnen"
+              >open_in_new</a
+            >`
+          : nothing
       }`;
-    }
-    const href = application?.video_url;
-    return href
-      ? html`<a
-          class="chip ${tone}"
-          href=${href}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="${title} – in neuem Tab ansehen"
-          >Video ↗</a
-        >`
-      : html`<span class="chip ${tone}" title=${title}>Video</span>`;
   }
 
   private renderVideoUpload(act: Act, video: ActVideo | undefined) {

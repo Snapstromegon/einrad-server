@@ -5,9 +5,9 @@ use utoipa::ToSchema;
 
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
-    ids::{JuryAssignmentId, JuryUnitId},
+    ids::JuryUnitId,
     jury::{JuryEnabled, JuryUnitKind},
-    jury_sessions::{self, SessionSplit, SplitResult},
+    jury_sessions::{self, DeleteAssignment, KeepAssignment, SessionSplit, SplitResult},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
 };
@@ -22,15 +22,20 @@ pub struct SetJurySessionsBody {
     /// Durchgang's assignments and overrides; without an `id` it is new; the
     /// unit's Durchgänge that are not listed are removed (merged).
     pub sessions: Vec<SessionSplit>,
-    /// The assignments of the removed Durchgänge to keep. They move to the
-    /// listed Durchgang that receives most of the removed one's categories;
-    /// all others are deleted.
-    #[serde(default)]
-    pub keep_assignment_ids: Vec<JuryAssignmentId>,
+    /// What a merge keeps, each with the seat it gets: of the removed
+    /// Durchgänge, which move to the listed Durchgang that receives most of the
+    /// removed one's categories, and of that Durchgang itself. Empty when no
+    /// removed Durchgang has assignments.
+    pub keep_assignments: Vec<KeepAssignment>,
+    /// What a merge deletes. Every assignment of these Durchgänge is in exactly
+    /// one of the two lists. An absent one of a removed Durchgang can only be
+    /// deleted; one of the remaining Durchgang is not listed.
+    pub delete_assignments: Vec<DeleteAssignment>,
 }
 
 /// Split a jury unit into Durchgänge (jury sessions) or merge them again,
-/// in one step. A merge that would seat a judge twice in a Double jury is
+/// in one step. A merge that would seat a judge twice in a Double jury, or
+/// whose seats don't match the current plan, is
 /// refused (409). Jury lead.
 #[utoipa::path(
     post,
@@ -65,7 +70,8 @@ pub async fn set_jury_sessions(
         body.kind,
         body.id,
         body.sessions,
-        body.keep_assignment_ids,
+        body.keep_assignments,
+        body.delete_assignments,
     )
     .await?;
     transaction.commit().await?;

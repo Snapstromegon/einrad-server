@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { TaskStatus } from "@lit/task";
 import { describe, test } from "vite-plus/test";
-import { renderLoadingTask } from "../src/ts/task.ts";
+import { renderKept, renderLoadingTask } from "../src/ts/task.ts";
 
 /** A task in `status` holding `value`, rendering like `Task.render`. */
 const fakeTask = (status, value) => ({
@@ -38,5 +38,31 @@ describe("renderLoadingTask", () => {
       renderLoadingTask(fakeTask(TaskStatus.COMPLETE, "new"), renderers),
       "shows new",
     );
+  });
+});
+
+describe("renderKept", () => {
+  /** @type {(status: number, value?: string, error?: string) => unknown} */
+  const show = (status, value, error) =>
+    renderKept(
+      { status, value, error },
+      {
+        complete: (v) => `shows ${v}`,
+        error: (e) => `failed: ${String(e)}`,
+        pending: () => "loading",
+      },
+    );
+
+  test("shows the pending state, then the failure, before any value", () => {
+    assert.equal(show(TaskStatus.INITIAL), "loading");
+    assert.equal(show(TaskStatus.PENDING), "loading");
+    assert.equal(
+      show(TaskStatus.ERROR, undefined, "offline"),
+      "failed: offline",
+    );
+  });
+
+  test("keeps the last value while the task runs again", () => {
+    assert.equal(show(TaskStatus.PENDING, "old"), "shows old");
   });
 });

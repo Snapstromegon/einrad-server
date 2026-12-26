@@ -1,8 +1,8 @@
-import { Task, TaskStatus } from "@lit/task";
+import { Task } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { errorMessage, failureText, unwrap } from "../../api";
+import { failureText, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import {
   cleanExtraRecipients,
@@ -23,6 +23,8 @@ import {
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { formatDateTime, formatMoney } from "../../utils";
+import "../ui/cup-banner.js";
+import { renderLoaded } from "../ui/render-loaded.js";
 
 type ClubMailOptions = schemas.ClubMailOptions;
 type PreparedMails = schemas.PreparedMails;
@@ -132,32 +134,16 @@ export default class CupViewAdminMails extends LitElement {
         Eine Mail an Vereine: jeder Verein bekommt sie einzeln mit seinen
         Daten, an die Kontaktperson und die/den Vereinsverantwortliche/n.
       </p>
-      ${this.renderLoaded(this.options, "Die Vereine", (options) =>
+      ${renderLoaded(this.options, "Die Vereine", (options) =>
         this.renderForm(options),
       )}
       <section>
         <h2>Gesendet</h2>
-        ${this.renderLoaded(this.log, "Die gesendeten Mails", (log) =>
+        ${renderLoaded(this.log, "Die gesendeten Mails", (log) =>
           this.renderLog(log),
         )}
       </section>
     </div>`;
-  }
-
-  private renderLoaded<T>(
-    task: Task<readonly unknown[], T>,
-    what: string,
-    complete: (value: T) => unknown,
-  ) {
-    if (task.value !== undefined) {
-      return complete(task.value);
-    }
-    if (task.status === TaskStatus.ERROR) {
-      return html`<div class="error-banner" role="alert">
-        ${what} konnten nicht geladen werden: ${errorMessage(task.error)}
-      </div>`;
-    }
-    return html`<p class="empty">Lade …</p>`;
   }
 
   private renderForm(options: ClubMailOptions) {
@@ -227,7 +213,7 @@ export default class CupViewAdminMails extends LitElement {
         </p>
         ${
           this.error
-            ? html`<div class="error-banner" role="alert">${this.error}</div>`
+            ? html`<cup-banner tone="error">${this.error}</cup-banner>`
             : nothing
         }
         ${this.sent ? this.renderSent(this.sent) : nothing}
@@ -414,17 +400,13 @@ export default class CupViewAdminMails extends LitElement {
   private renderSent(sent: SentClubMail) {
     const counts = deliveryCounts(sent.mails);
     const notSent = counts.failed + counts.pending;
-    return html`<div
-      class=${notSent ? "warn-banner" : "ok-banner"}
-      role="status"
-    >
-      ${mailCount(counts.sent)} gesendet${
+    return html`<cup-banner tone=${notSent ? "warn" : "ok"}
+      >${mailCount(counts.sent)} gesendet${
         notSent
           ? html`, ${mailCount(notSent)} nicht – siehe „Gesendet“. Du kannst
               die Vereine erneut auswählen und noch einmal senden.`
           : "."
-      }
-    </div>`;
+      }</cup-banner>`;
   }
 
   private renderLog(log: SentClubMail[]) {

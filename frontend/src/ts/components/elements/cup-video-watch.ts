@@ -20,6 +20,7 @@ export default class CupVideoWatch extends LitElement {
         /* The dialog's text wraps, also in a table cell that doesn't. */
         white-space: normal;
         text-align: left;
+        vertical-align: middle;
       }
 
       dialog {

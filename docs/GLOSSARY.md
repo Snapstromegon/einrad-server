@@ -84,6 +84,10 @@ The end of the judge registration; the Meldeschluss unless the competition sets 
 **Music upload deadline** (Musik-Upload bis):
 The last day clubs can upload their acts' music.
 
+**Guide** (Hilfe):
+The documentation that comes with the system, for one kind of reader: the organizer team, the clubs, the system admin, or external developers who use the API. It describes the version it comes with.
+_Avoid_: Manual, Wiki, Handbuch
+
 **Organizer** (Veranstalter, Ausrichter):
 Whoever runs the competition, here the host club; acts in the tool through its organizer team and the **Organizer role**.
 _Avoid_: Admin (for the organizer itself), host
@@ -265,6 +269,10 @@ _Avoid_: Finalist (it fills no slot)
 **Timeplan** (Zeitplan):
 The order of everything on the competition days, from which the expected times are predicted.
 _Avoid_: Schedule, Ablaufplan
+
+**Stream**:
+One row of the **Timeplan**: things that follow each other in one place, listed flat in the order they start in: **Warm-ups**, acts, finalist slots, **Breaks** and **Custom entries**. Today there is one.
+_Avoid_: Track, lane
 
 **Block** (Startblock):
 A timeplan entry that is the home of one **Category** or one **Final**, whose starts run there by default. It can hold any acts and finalist slots, of several categories and finals, and they may interleave (ADR 0036). An emptied block whose starts all run in one other block shows as part of it, under both names.

@@ -1,0 +1,470 @@
+import { Task, TaskStatus } from "@lit/task";
+import { css, html, LitElement, nothing } from "lit";
+import { customElement, query, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
+import { errorMessage, PollController, unwrap } from "../../api";
+import { client, type schemas } from "../../apiClient";
+import { adminStyles } from "../../styles/admin";
+import { iconStyles, resetStyles } from "../../styles/base";
+import { disciplineStyles } from "../../styles/timeline";
+import {
+  type Axis,
+  axis,
+  type Clip,
+  clips,
+  type Discipline,
+  disciplineNames,
+  disciplineOf,
+  levelNames,
+  type Level,
+  levelOf,
+  levelZoom,
+} from "../../timeline";
+import {
+  actClubNames,
+  actParticipantsLabel,
+  dayKey,
+  formatDay,
+  formatDuration,
+  formatTime,
+} from "../../utils";
+import "../elements/cup-timeline.js";
+import "../elements/cup-timeline-inspector.js";
+import type CupTimeline from "../elements/cup-timeline.js";
+import type {
+  Performer,
+  TimelineSelect,
+} from "../elements/cup-timeline-block.js";
+
+interface Data {
+  flow: schemas.TimeplanFlow;
+  discipline: Parameters<typeof clips>[1];
+  heatOf: Parameters<typeof clips>[3];
+  /** Delay in seconds. */
+  delay: number;
+  performers: Map<string, Performer>;
+}
+
+const LEVELS = Object.keys(levelNames) as Level[];
+const DISCIPLINES = ["male", "female", "pair", "group"] as const;
+const phone = window.matchMedia("(max-width: 700px)");
+
+/** The timeplan as a timeline ("Zeitplan V2"), next to the Zeitplan table. */
+@customElement("cup-view-admin-timeplan-v2")
+export default class CupViewAdminTimeplanV2 extends LitElement {
+  static override styles = [
+    resetStyles,
+    iconStyles,
+    adminStyles,
+    disciplineStyles,
+    css`
+      :host {
+        height: 100%;
+      }
+
+      .page {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        height: 100%;
+        padding: 0.5rem 0.75rem;
+      }
+
+      .toolbar h1 {
+        margin: 0 0.5rem 0 0;
+      }
+
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 2px;
+      }
+
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+        color: var(--color-text-muted);
+      }
+
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+
+      .legend i {
+        width: 1rem;
+        height: 0.75rem;
+        border-radius: 3px;
+        background: var(--c);
+      }
+
+      .legend i.warm {
+        background: var(--hatch);
+        border: 1px solid var(--c);
+      }
+
+      .legend i.judge {
+        background: var(--mid);
+      }
+
+      .main {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        gap: 0.5rem;
+      }
+
+      cup-timeline {
+        flex: 1;
+        min-width: 0;
+      }
+
+      /* A horizontal timeline has one row: no need for the whole height. */
+      cup-timeline:not([vertical]) {
+        max-height: 26rem;
+      }
+
+      cup-timeline-inspector {
+        width: 20rem;
+        flex: none;
+      }
+
+      @media (max-width: 900px) {
+        cup-timeline-inspector {
+          position: fixed;
+          inset: auto 0 0 0;
+          width: auto;
+          max-height: 60dvh;
+          z-index: 20;
+          box-shadow: 0 -4px 24px var(--color-shadow);
+        }
+      }
+
+      /* The shell doesn't scroll, so the view does: the timeline keeps a
+         height and its end stays reachable. */
+      @media (max-width: 700px), (max-height: 500px) {
+        :host {
+          overflow: auto;
+        }
+
+        .page {
+          height: auto;
+        }
+
+        .main {
+          flex: none;
+          height: 75dvh;
+        }
+
+        .btn {
+          min-height: 40px;
+        }
+      }
+    `,
+  ];
+
+  @state() private vertical = phone.matches;
+  @state() private now = Date.now();
+  @state() private zoom = 0;
+  @state() private selected?: TimelineSelect;
+
+  @query("cup-timeline") private timeline?: CupTimeline;
+
+  private last?: Data;
+  private placed = false;
+
+  private data = new Task(this, {
+    args: () => [],
+    task: async (_args, { signal }): Promise<Data> => {
+      const [flow, categories, finals, acts] = await Promise.all([
+        unwrap(client.timeplanFlow({ signal })),
+        unwrap(client.listCategories({ signal })),
+        unwrap(client.listFinals({ signal })),
+        unwrap(client.listActs({ signal })),
+      ]);
+      const byCategory = new Map(categories.map((c) => [c.id, c]));
+      const byFinal = new Map(finals.map((f) => [f.id, f]));
+      const discipline = (
+        categoryId: string | null | undefined,
+        finalId: string | null | undefined,
+      ): Discipline =>
+        disciplineOf(
+          finalId ? byFinal.get(finalId) : byCategory.get(categoryId ?? ""),
+        );
+      this.last = {
+        flow,
+        discipline,
+        heatOf: (categoryId) => byCategory.get(categoryId)?.heat_id,
+        delay: flow.delay_seconds,
+        performers: new Map(
+          acts.map((act) => [
+            act.id,
+            {
+              riders: actParticipantsLabel(act),
+              club: actClubNames(act).join(", "),
+              category: act.category ?? "",
+              video: act.act_format === "video",
+            },
+          ]),
+        ),
+      };
+      return this.last;
+    },
+  });
+
+  poll = new PollController(this, 20_000, () => this.data.run());
+
+  /** The now line and what overruns move between the polls. */
+  clock = new PollController(this, 5000, () => {
+    this.now = Date.now();
+  });
+
+  /** The clips of the loaded timeplan as of now. */
+  private get clips(): Clip[] {
+    const data = this.current;
+    return data ? clips(data.flow, data.discipline, this.now, data.heatOf) : [];
+  }
+
+  private get current() {
+    return this.data.value ?? this.last;
+  }
+
+  private axisOf(list: Clip[]): Axis {
+    return axis(list, (time) => dayKey(new Date(time)), this.now);
+  }
+
+  /** The day shown in the middle, or today, or the first. */
+  private day(on: Axis) {
+    const time = this.timeline?.centre || this.now;
+    return on.days.findLast((day) => time >= day.start) ?? on.days[0];
+  }
+
+  /** The first view: phones see the acts, desktops a whole day, around now. */
+  override async updated() {
+    const timeline = this.timeline;
+    if (this.placed || !timeline) {
+      return;
+    }
+    this.placed = true;
+    await timeline.updateComplete;
+    requestAnimationFrame(() => this.setLevel(this.vertical ? "acts" : "day"));
+  }
+
+  private setLevel(level: Level) {
+    const timeline = this.timeline;
+    if (!timeline || !this.current) {
+      return;
+    }
+    const on = this.axisOf(this.clips);
+    const today = on.days.find(
+      (day) => this.now >= day.start && this.now <= day.end,
+    );
+    const day = today && !this.zoom ? today : this.day(on);
+    if (!day) {
+      return;
+    }
+    if (level === "event") {
+      timeline.zoomTo(timeline.fit(on.length), 0);
+    } else if (level === "day") {
+      timeline.zoomTo(timeline.fit((day.end - day.start) / 60_000), 0);
+      timeline.scrollToTime(day.start);
+    } else {
+      // Zooming in from an overview goes to what runs now.
+      const overview =
+        timeline.pixelsPerMinute < levelZoom("categories", this.vertical) * 0.7;
+      const centre = overview ? undefined : timeline.centre;
+      timeline.zoomTo(levelZoom(level, this.vertical));
+      if (centre) {
+        timeline.scrollToTime(centre, 0.5);
+      } else {
+        timeline.scrollToTime(today ? this.now : day.start, today ? 0.25 : 0);
+      }
+    }
+  }
+
+  private onLevel(e: Event) {
+    this.setLevel((e.currentTarget as HTMLElement).dataset.level as Level);
+  }
+
+  private onZoomIn() {
+    this.timeline?.zoomTo(this.zoom * 1.4);
+  }
+
+  private onZoomOut() {
+    this.timeline?.zoomTo(this.zoom / 1.4);
+  }
+
+  private onZoomed(e: CustomEvent<number>) {
+    this.zoom = e.detail;
+  }
+
+  private onNow() {
+    this.now = Date.now();
+    this.timeline?.scrollToTime(this.now, 0.3);
+  }
+
+  private onDay(e: Event) {
+    const key = (e.currentTarget as HTMLElement).dataset.day;
+    const day = this.axisOf(this.clips).days.find((d) => d.key === key);
+    if (day) {
+      this.timeline?.scrollToTime(day.start);
+    }
+  }
+
+  private onOrientation() {
+    this.vertical = !this.vertical;
+    this.zoom = 0;
+    this.placed = false;
+  }
+
+  private onSelect(e: CustomEvent<TimelineSelect>) {
+    this.selected = e.detail;
+  }
+
+  /** Closes the details and puts the focus back on what opened them. */
+  private onClose() {
+    const selected = this.selected;
+    this.selected = undefined;
+    if (selected) {
+      this.timeline?.focusStop(selected.clip, selected.part);
+    }
+  }
+
+  private onKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape" && this.selected) {
+      this.onClose();
+    }
+  }
+
+  private reload() {
+    this.data.run();
+  }
+
+  private renderToolbar(data: Data, list: Clip[], on: Axis) {
+    const running = list.some((clip) => clip.status === "running");
+    const whole = on.days.length > 1;
+    const level = levelOf(
+      this.zoom,
+      this.vertical,
+      whole && this.zoom <= (this.timeline?.fit(on.length) ?? 0) * 1.1,
+    );
+    const day = this.day(on);
+    const delay = formatDuration(Math.abs(data.delay));
+    return html`<div class="toolbar">
+      <h1>Zeitplan V2</h1>
+      ${
+        running
+          ? html`<span class="chip ${data.delay <= 0 ? "ok" : data.delay <= 900 ? "warn" : "bad"}"
+              >${data.delay > 0 ? "Verzug" : "Vorsprung"} ${delay}</span
+            >`
+          : nothing
+      }
+      <span class="chip">${formatTime(new Date(this.now))} Uhr</span>
+      ${
+        whole
+          ? html`<span class="seg" role="group" aria-label="Tag">
+              ${repeat(
+                on.days,
+                (d) => d.key,
+                (d) =>
+                  html`<button class="btn small" data-day=${d.key} aria-pressed=${d === day} @click=${this.onDay}>
+                    ${formatDay(new Date(d.start))}
+                  </button>`,
+              )}
+            </span>`
+          : nothing
+      }
+      <span class="seg" role="group" aria-label="Zoomstufe">
+        ${repeat(
+          LEVELS,
+          (key) => key,
+          (key) =>
+            html`<button
+              class="btn small"
+              data-level=${key}
+              aria-pressed=${level === key}
+              @click=${this.onLevel}
+            >
+              ${levelNames[key]}
+            </button>`,
+        )}
+      </span>
+      <span class="seg">
+        <button class="btn small" title="Kleiner (Strg + Mausrad)" aria-label="Kleiner" @click=${this.onZoomOut}>
+          <span class="material-icon">zoom_out</span>
+        </button>
+        <button class="btn small" title="Größer (Strg + Mausrad)" aria-label="Größer" @click=${this.onZoomIn}>
+          <span class="material-icon">zoom_in</span>
+        </button>
+      </span>
+      <button class="btn small" @click=${this.onNow}>Zu jetzt</button>
+      <button class="btn small" aria-pressed=${this.vertical} @click=${this.onOrientation}>
+        Vertikal
+      </button>
+      <span class="spacer"></span>
+      <span class="legend">
+        ${repeat(
+          DISCIPLINES,
+          (d) => d,
+          (d) => html`<span data-d=${d}><i></i>${disciplineNames[d]}</span>`,
+        )}
+        <span data-d="none"><i class="warm"></i>Einfahren</span>
+        <span data-d="none"><i></i>Kür</span>
+        <span data-d="none"><i class="judge"></i>Wertung</span>
+      </span>
+    </div>`;
+  }
+
+  private renderTimeline(data: Data) {
+    const list = this.clips;
+    if (!list.length) {
+      return html`<p class="empty">Der Zeitplan ist noch leer.</p>`;
+    }
+    const on = this.axisOf(list);
+    const clip = list.find((c) => c.key === this.selected?.clip);
+    return html`${this.renderToolbar(data, list, on)}
+      <div class="main">
+        <cup-timeline
+          ?vertical=${this.vertical}
+          .clips=${list}
+          .axis=${on}
+          .performers=${data.performers}
+          .now=${this.now}
+          .selected=${this.selected}
+          @timeline-zoomed=${this.onZoomed}
+          @timeline-select=${this.onSelect}
+        ></cup-timeline>
+        ${
+          clip
+            ? html`<cup-timeline-inspector
+                .clip=${clip}
+                .piece=${clip.parts.find((p) => p.item.id === this.selected?.part)}
+                .performers=${data.performers}
+                @close=${this.onClose}
+              ></cup-timeline-inspector>`
+            : nothing
+        }
+      </div>`;
+  }
+
+  override render() {
+    const data = this.current;
+    const failed = this.data.status === TaskStatus.ERROR;
+    return html`<div class="page" @keydown=${this.onKeyDown}>
+      ${
+        failed
+          ? html`<div class="error-banner" role="alert">
+              <span
+                >${data ? "Neu laden fehlgeschlagen" : "Zeitplan konnte nicht geladen werden"}:
+                ${errorMessage(this.data.error)}${data ? " – angezeigt wird der letzte Stand." : ""}</span
+              >
+              <button class="btn small" @click=${this.reload}>Erneut laden</button>
+            </div>`
+          : nothing
+      }
+      ${data ? this.renderTimeline(data) : failed ? nothing : html`<p class="empty">Lade Zeitplan …</p>`}
+    </div>`;
+  }
+}

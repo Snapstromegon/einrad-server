@@ -11,6 +11,9 @@ import {
 import { competitionName } from "../../utils";
 import { authStyles } from "../../styles/auth";
 import { iconStyles, resetStyles } from "../../styles/base";
+import { getProblemWithPassword } from "../../password";
+import "../ui/cup-banner.js";
+import { passwordFields } from "../ui/password-fields.js";
 
 @customElement("cup-view-reset-password")
 export default class CupViewResetPassword extends LitElement {
@@ -27,25 +30,8 @@ export default class CupViewResetPassword extends LitElement {
       <form @submit=${this.register}>
         <h1>${competitionName(this.systemStatus?.competition)}</h1>
         <h2>Passwort Zurücksetzen</h2>
-        ${this.error ? html`<p id="error">${this.error}</p>` : nothing}
-        <label>
-          Passwort
-          <input
-            type="password"
-            name="password"
-            placeholder="Passwort"
-            required
-          />
-        </label>
-        <label>
-          Passwort wiederholen
-          <input
-            type="password"
-            name="passwordRepeat"
-            placeholder="Passwort wiederholen"
-            required
-          />
-        </label>
+        ${this.error ? html`<cup-banner tone="error">${this.error}</cup-banner>` : nothing}
+        ${passwordFields()}
         <div id="action-buttons">
           <button type="submit">
             <i class="material-icon">key</i> Passwort zurücksetzen
@@ -103,33 +89,3 @@ export default class CupViewResetPassword extends LitElement {
     window.location.href = "/";
   }
 }
-
-const getProblemWithPassword = (password: string): string | null => {
-  if (password.length < 8) {
-    return "Passwort muss mindestens 8 Zeichen lang sein.";
-  }
-
-  let categories = 0;
-  if (password.match(/[a-z]/)) {
-    categories++;
-  }
-  if (password.match(/[A-Z]/)) {
-    categories++;
-  }
-  if (password.match(/[0-9]/)) {
-    categories++;
-  }
-  if (
-    `!"§$%&/()=?+-*#'_~.,:;<>|\\ {[]}`
-      .split("")
-      .some((char) => password.includes(char))
-  ) {
-    categories++;
-  }
-
-  if (categories < 3) {
-    return "Passwort muss mindestens 3 der folgenden Kategorien enthalten: Kleinbuchstaben, Großbuchstaben, Zahlen, Sonderzeichen.";
-  }
-
-  return null;
-};
