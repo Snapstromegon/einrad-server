@@ -3,7 +3,7 @@ import { describe, test } from "vite-plus/test";
 import {
   axis,
   clampZoom,
-  clips,
+  clips as layOut,
   cluster,
   disciplineOf,
   lateness,
@@ -57,6 +57,9 @@ const flow = (items, blocks) => ({
 });
 
 const byCategory = (category) => (category === "u13" ? "female" : "none");
+const heats = { u13: "young", u15: "young", u17: "old" };
+const clips = (from, discipline, now) =>
+  layOut(from, discipline, now, (category) => heats[category]);
 
 describe("clips", () => {
   const items = [
@@ -66,7 +69,7 @@ describe("clips", () => {
       act_id: "a",
       judged_until: iso(at(12, "10:19")),
     }),
-    // Another jury's act starts while the first is judged.
+    // The next act starts while the first is judged.
     item("act:b", "act", 1, "10:13", "10:16", {
       category_id: "u13",
       act_id: "b",
@@ -90,6 +93,60 @@ describe("clips", () => {
     const [first] = clips(flow(items, [block(1)]), byCategory, 0);
     assert.equal(first.parts[1].shownEnd, at(12, "10:13"));
     assert.equal(first.parts[2].shownEnd, at(12, "10:20"));
+  });
+
+  test("alternating juries get a row each and keep their judging", () => {
+    const act = (id, category, from, to, judged) =>
+      item(`act:${id}`, "act", 1, from, to, {
+        category_id: category,
+        act_id: id,
+        judged_until: iso(at(12, judged)),
+      });
+    const [clip] = clips(
+      flow(
+        [
+          item("warmup:1", "warm_up", 1, "10:00", "10:10"),
+          act("a", "u13", "10:10", "10:13", "10:19"),
+          act("b", "u17", "10:13", "10:16", "10:22"),
+          // The first jury again: its other category is of the same heat.
+          act("c", "u15", "10:19", "10:22", "10:28"),
+        ],
+        [block(1)],
+      ),
+      byCategory,
+      0,
+    );
+    assert.equal(clip.rows, 2);
+    assert.deepEqual(
+      clip.parts.map((p) => p.row),
+      [undefined, 0, 1, 0],
+    );
+    assert.deepEqual(
+      clip.parts.map((p) => p.shownEnd),
+      ["10:10", "10:19", "10:22", "10:28"].map((t) => at(12, t)),
+    );
+  });
+
+  test("juries after each other share one row", () => {
+    const [clip] = clips(
+      flow(
+        [
+          item("act:a", "act", 1, "10:00", "10:03", {
+            category_id: "u13",
+            judged_until: iso(at(12, "10:09")),
+          }),
+          item("act:b", "act", 1, "10:09", "10:12", { category_id: "u17" }),
+        ],
+        [block(1)],
+      ),
+      byCategory,
+      0,
+    );
+    assert.equal(clip.rows, 1);
+    assert.deepEqual(
+      clip.parts.map((p) => p.row),
+      [undefined, undefined],
+    );
   });
 
   test("what overruns reaches to now", () => {

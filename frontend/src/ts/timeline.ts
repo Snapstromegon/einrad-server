@@ -48,6 +48,8 @@ export interface Part extends Span {
   discipline: Discipline;
   /** Where the judging shown ends: the next part may cut it short. */
   shownEnd: number;
+  /** The row of its jury in a clip with `rows`; without one it spans all. */
+  row?: number;
 }
 
 /** What shows as one thing on the timeline: a start block or an entry. */
@@ -65,9 +67,45 @@ export interface Clip extends Span {
   /** When it was planned to run. */
   planned: Span;
   parts: Part[];
+  /** One per jury where juries alternate, otherwise 1. */
+  rows: number;
 }
 
 const time = (value: string) => new Date(value).getTime();
+
+/**
+ * Gives each jury of a block its own row if one starts while another still
+ * judges. Returns the number of rows.
+ */
+const setRows = (
+  parts: Part[],
+  heatOf: (categoryId: string) => string | null | undefined,
+) => {
+  // As the prediction tells juries apart (`act_jury`): a final has its own.
+  const juryOf = ({ item }: Part) =>
+    item.final_id ??
+    (item.category_id ? (heatOf(item.category_id) ?? item.category_id) : null);
+  const juries = parts.map(juryOf);
+  const alternate = parts.some((part, i) => {
+    const next = parts[i + 1];
+    return (
+      next &&
+      next.start < part.shownEnd &&
+      juries[i] &&
+      juries[i + 1] &&
+      juries[i] !== juries[i + 1]
+    );
+  });
+  if (!alternate) {
+    return 1;
+  }
+  const rows = [...new Set(juries.filter((jury) => jury !== null))];
+  parts.forEach((part, i) => {
+    const jury = juries[i];
+    part.row = jury === null ? undefined : rows.indexOf(jury);
+  });
+  return rows.length;
+};
 
 const spanOf = (start: string, end: string): Span => ({
   start: time(start),
@@ -86,6 +124,7 @@ export const clips = (
     finalId: string | null | undefined,
   ) => Discipline,
   now: number,
+  heatOf: (categoryId: string) => string | null | undefined,
 ): Clip[] => {
   const predicted = (item: FlowItem) => {
     const span = spanOf(item.predicted_start, item.predicted_end);
@@ -109,6 +148,7 @@ export const clips = (
         planned: spanOf(item.planned_start, item.planned_end),
         ...span,
         parts: [],
+        rows: 1,
       };
     });
 
@@ -138,8 +178,14 @@ export const clips = (
           shownEnd: Math.max(span.end, judged),
         };
       });
+      const rows = setRows(parts, heatOf);
       parts.forEach((part, index) => {
-        const next = parts[index + 1]?.start;
+        const next = parts
+          .slice(index + 1)
+          .find(
+            ({ row }) =>
+              row === undefined || part.row === undefined || row === part.row,
+          )?.start;
         if (next !== undefined) {
           part.shownEnd = Math.max(part.end, Math.min(part.shownEnd, next));
         }
@@ -155,9 +201,10 @@ export const clips = (
       }
       const running = status(block.status) === "running";
       const ended = block.ended_at ? time(block.ended_at) : undefined;
-      const last = parts.at(-1);
-      if (last && ended !== undefined) {
-        last.shownEnd = Math.max(last.end, Math.min(last.shownEnd, ended));
+      if (ended !== undefined) {
+        for (const part of parts) {
+          part.shownEnd = Math.max(part.end, Math.min(part.shownEnd, ended));
+        }
       }
       const start = time(block.predicted_start);
       // A block without anything to run has no length.
@@ -182,6 +229,7 @@ export const clips = (
         end,
         planned: spanOf(block.planned_start, block.planned_end),
         parts,
+        rows,
       };
     });
   return [...entries, ...blockClips].sort(

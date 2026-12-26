@@ -39,6 +39,7 @@ import type {
 interface Data {
   flow: schemas.TimeplanFlow;
   discipline: Parameters<typeof clips>[1];
+  heatOf: Parameters<typeof clips>[3];
   /** Delay in seconds. */
   delay: number;
   performers: Map<string, Performer>;
@@ -195,6 +196,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
       this.last = {
         flow,
         discipline,
+        heatOf: (categoryId) => byCategory.get(categoryId)?.heat_id,
         delay: flow.delay_seconds,
         performers: new Map(
           acts.map((act) => [
@@ -222,7 +224,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   /** The clips of the loaded timeplan as of now. */
   private get clips(): Clip[] {
     const data = this.current;
-    return data ? clips(data.flow, data.discipline, this.now) : [];
+    return data ? clips(data.flow, data.discipline, this.now, data.heatOf) : [];
   }
 
   private get current() {

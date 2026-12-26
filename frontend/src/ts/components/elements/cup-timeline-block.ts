@@ -170,8 +170,11 @@ export default class CupTimelineBlock extends LitElement {
       .part {
         position: absolute;
         container-type: size;
-        top: 0;
-        bottom: 0;
+        /* The place across the time axis: row --r of --n. */
+        --across: calc(var(--r) * 100% / var(--n));
+        --thick: calc(100% / var(--n) - (var(--n) - 1) * 1px);
+        top: var(--across);
+        height: var(--thick);
         left: calc(var(--ps) * var(--z) * 1px);
         width: max(2px, calc(var(--pl) * var(--z) * 1px - 1px));
         padding: 0;
@@ -184,10 +187,8 @@ export default class CupTimelineBlock extends LitElement {
       }
 
       :host([vertical]) .part {
-        left: 0;
-        right: 0;
-        width: auto;
-        bottom: auto;
+        left: var(--across);
+        width: var(--thick);
         top: calc(var(--ps) * var(--z) * 1px);
         height: max(2px, calc(var(--pl) * var(--z) * 1px - 1px));
         padding-left: 12px;
@@ -256,6 +257,7 @@ export default class CupTimelineBlock extends LitElement {
       /* Names in full. */
       :host([vertical]) .text > * {
         white-space: normal;
+        overflow-wrap: anywhere;
         background: none;
       }
 
@@ -393,7 +395,7 @@ export default class CupTimelineBlock extends LitElement {
       tabindex="-1"
       title=${label}
       aria-label=${label}
-      style="--ps:${(part.start - this.clip.start) / 60_000};--pl:${shown / 60_000};--k:${shown ? ((part.end - part.start) / shown) * 100 : 100}%"
+      style="--ps:${(part.start - this.clip.start) / 60_000};--pl:${shown / 60_000};--k:${shown ? ((part.end - part.start) / shown) * 100 : 100}%;--r:${part.row ?? 0};--n:${part.row === undefined ? 1 : this.clip.rows}"
       data-item=${item.id}
       @click=${this.onPart}
     >
