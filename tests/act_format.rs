@@ -152,14 +152,14 @@ async fn the_review_chip_data_is_for_whoever_sees_the_acts_and_the_url_for_who_c
         panic!("one act has an application: {:?}", as_admin.body);
     };
     assert_eq!(video["act_id"], anna.to_string());
-    assert_eq!(video["status"], "confirmed");
-    assert_eq!(video["download"]["state"], "disabled");
-    assert_eq!(video["video_url"], URL);
+    assert_eq!(video["application"]["status"], "confirmed");
+    assert_eq!(video["application"]["download"]["state"], "disabled");
+    assert_eq!(video["application"]["video_url"], URL);
 
     let as_checker = app.get(uri, Some(&checker)).await;
     assert_eq!(as_checker.status, StatusCode::OK);
-    assert_eq!(as_checker.body[0]["status"], "confirmed");
-    assert_eq!(as_checker.body[0]["video_url"], Value::Null);
+    assert_eq!(as_checker.body[0]["application"]["status"], "confirmed");
+    assert_eq!(as_checker.body[0]["application"]["video_url"], Value::Null);
 
     assert_eq!(
         app.get(uri, Some(&club)).await.status,

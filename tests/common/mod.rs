@@ -482,6 +482,19 @@ impl TestApp {
         contents: &[u8],
         cookie: Option<&str>,
     ) -> TestResponse {
+        let file = (file_name, "application/octet-stream", contents);
+        self.post_multipart(uri, fields, file, cookie).await
+    }
+
+    /// Like [`TestApp::post_file_with_fields`], with the file's content type:
+    /// `(file name, content type, contents)`.
+    pub async fn post_multipart(
+        &self,
+        uri: &str,
+        fields: &[(&str, &str)],
+        (file_name, file_type, contents): (&str, &str, &[u8]),
+        cookie: Option<&str>,
+    ) -> TestResponse {
         let boundary = "cup-test-boundary";
         let mut body = String::new();
         for (name, value) in fields {
@@ -490,7 +503,7 @@ impl TestApp {
             ));
         }
         let mut body = format!(
-            "{body}--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            "{body}--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: {file_type}\r\n\r\n"
         )
         .into_bytes();
         body.extend_from_slice(contents);

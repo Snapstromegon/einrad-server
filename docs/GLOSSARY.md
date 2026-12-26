@@ -170,7 +170,10 @@ _Avoid_: Video qualification (for one act's application)
 
 **Video download** (Video-Download):
 The server's private copy of an application's video, made by a background worker while the system setting `video_downloads` is on (off by default) and the event's **Video qualification** is enabled, whatever its **Submission**. Its state is `queued`, `downloading`, `ready`, `failed`, `needs_password`, `deleted` or `disabled` (downloads off; the URL is kept). Changing the URL, whether by the club or corrected by an admin, drops the copy and downloads again. Limited to a size per video (default 10 GiB) and optionally a total storage cap, both system settings; never transcoded; served only to the Musiksteuerung and admins. An admin can retry it, and can delete the downloaded video and the uploaded PDF independently: the file goes, the link, the decision and the history stay, and a deleted video is fetched again only by a retry. (ADR 0035)
-_Avoid_: Upload (the club doesn't upload the video), Cache (it is not rebuilt automatically)
+_Avoid_: Upload (the club doesn't upload the video; an **Uploaded video** is the organizer's), Cache (it is not rebuilt automatically)
+
+**Uploaded video** (Hochgeladene Videodatei):
+A video file the organizer uploads for a video act or one with a **Video qualification application**, e.g. when the download doesn't work; also while downloads are off. It wins over the **Downloaded video** wherever the act's video is played; deleting it brings the copy back. It shares the size limits with the downloads and is deleted with its act. (ADR 0035)
 
 **Share password**:
 The password of a public Nextcloud share, supplied by the club for one application. Asked only for a Nextcloud public share without a **Share root** (system or event). Stored in clear text for now, write-only, mailed only to the event contacts and the **Federation representatives**, and only where the app sends the application mail (**Submission** `upload_auto_mail`). (ADR 0031)
@@ -190,7 +193,7 @@ How an act is performed: `live` (rides on the floor to its uploaded song, the de
 _Avoid_: Act type (for this meaning)
 
 **Hall video** (Saalvideo):
-The video of the running video act as the music control plays it, always muted; the info boards mirror it. Its playback (playing or paused, and where) is in the database until the act ends. Only the downloaded copy is played. A competition can switch it off (`hall_video`). (#413)
+The video of the running video act as the music control plays it, always muted; the info boards mirror it. Its playback (playing or paused, and where) is in the database until the act ends. Only the server's video is played: the **Uploaded video**, else the **Downloaded video**. A competition can switch it off (`hall_video`). (#413)
 
 **Music length** (Musiklänge):
 How long an act's uploaded song plays, measured from the original file. Unknown while it is measured and for an invalid file.
@@ -320,7 +323,7 @@ The screen for the announcer with the current and next act and the delay.
 A screen in the hall that shows the event and isn't operated: the info board and the moderation screen. The info board is only for a **Paired display** or a logged-in browser.
 
 **Paired display** (gekoppelte Anzeige):
-A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. It may also load every downloaded video. A logged-in browser showing the board is not a paired display.
+A display that a user with the music control permission confirmed with a **Pairing code** and named. It then shows the info board without a login, until it is unpaired (Entkoppeln) or the competition's last day plus one is over. It may also load every video the server holds. A logged-in browser showing the board is not a paired display.
 
 **Pairing code** (Kopplungscode):
 What an unpaired board shows, as a 6-digit PIN and a QR code, until a user confirms it. It is one-time, and ends after 24 hours; a board then asks for a new one by itself. The board proves it is the one that asked with a pairing secret it keeps to itself.

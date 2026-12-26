@@ -16,24 +16,75 @@ use utoipa::IntoParams;
 use crate::{
     groups::ensure_act_access,
     http_server::{
-        ClientError, HttpError, HttpServerOptions, extractor::display::InfoBoardViewer,
-        routes::query::get_song::SongBytes,
+        ClientError, HttpError, HttpServerOptions,
+        download_name::{content_disposition, sanitize_file_name},
+        extractor::display::InfoBoardViewer,
+        routes::{http_types::ActParticipant, query::get_song::SongBytes},
     },
     ids::ActId,
     reloadable_sqlite::ReloadableSqlite,
     roles::Permission,
     video_download::{is_video_name, video_path},
+    video_uploads::upload_path,
 };
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct GetVideoApplicationMediaQuery {
     act_id: ActId,
+    /// Send it as a download, named after the act: category, group or riders,
+    /// act name.
+    #[serde(default)]
+    download: bool,
 }
 
-/// The downloaded video of an act's application, for a `<video>` element.
+/// "Einzel U15-Max Müller-Regen.mp4", without what the act lacks.
+async fn download_name(
+    db: &sqlx::SqlitePool,
+    act_id: ActId,
+    content_type: &str,
+) -> sqlx::Result<String> {
+    let act = sqlx::query!(
+        r#"
+        SELECT
+            name,
+            group_name,
+            CAST(category AS TEXT) as "category?: String",
+            participants as "participants!: sqlx::types::Json<Vec<ActParticipant>>"
+        FROM view_act WHERE id = ?
+        "#,
+        act_id
+    )
+    .fetch_one(db)
+    .await?;
+    let who = act.group_name.unwrap_or_else(|| {
+        let riders: Vec<String> = act
+            .participants
+            .iter()
+            .map(|p| format!("{} {}", p.firstname, p.lastname))
+            .collect();
+        riders.join(", ")
+    });
+    let parts: Vec<String> = [act.category.unwrap_or_default(), who, act.name]
+        .iter()
+        .filter_map(|part| sanitize_file_name(part))
+        .collect();
+    let extension = match content_type {
+        "video/quicktime" => "mov",
+        "video/webm" => "webm",
+        "video/x-matroska" | "video/matroska" => "mkv",
+        "video/ogg" => "ogv",
+        "video/x-msvideo" => "avi",
+        "video/mpeg" => "mpg",
+        _ => "mp4",
+    };
+    Ok(format!("{}.{extension}", parts.join("-")))
+}
+
+/// An act's video on the server, the upload or else the downloaded copy, for
+/// a `<video>` element.
 /// For users who control the music or manage the competition, for a club with
 /// access to the act and for paired info boards (ADR 0035). Supports range requests (seeking). Only
-/// `video/*` copies are kept and served; the bytes come from a club, so they
+/// `video/*` files are kept and served; the bytes may come from a club, so they
 /// go out with `nosniff` and a sandbox policy without scripts. The sandbox
 /// keeps the origin, so the browser's own player in a new tab can fetch the
 /// ranges with the login cookie.
@@ -66,26 +117,21 @@ pub async fn get_video_application_media(
     {
         ensure_act_access(&mut *db.acquire().await?, &auth, query.act_id).await?;
     }
-    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT video_file, video_content_type FROM video_applications WHERE act_id = ?",
-    )
-    .bind(query.act_id)
-    .fetch_optional(&db)
-    .await?;
-    let name = row
-        .as_ref()
-        .and_then(|r| r.0.as_deref())
-        .filter(|name| is_video_name(name))
-        .ok_or(HttpError::NotFound)?;
-    let content_type = row
-        .as_ref()
-        .and_then(|r| r.1.as_deref())
-        .filter(|t| t.starts_with("video/"))
-        .ok_or(HttpError::NotFound)?;
-    let mut response = match ServeFile::new(video_path(&options.data_path, name))
-        .oneshot(request)
-        .await
-    {
+    let (name, content_type, uploaded): (String, String, bool) =
+        sqlx::query_as("SELECT file, content_type, uploaded FROM view_act_video WHERE act_id = ?")
+            .bind(query.act_id)
+            .fetch_optional(&db)
+            .await?
+            .filter(|(name, content_type, _): &(String, String, bool)| {
+                is_video_name(name) && content_type.starts_with("video/")
+            })
+            .ok_or(HttpError::NotFound)?;
+    let path = if uploaded {
+        upload_path(&options.data_path, &name)
+    } else {
+        video_path(&options.data_path, &name)
+    };
+    let mut response = match ServeFile::new(path).oneshot(request).await {
         Ok(response) => response.map(Body::new),
         Err(never) => match never {},
     };
@@ -93,7 +139,7 @@ pub async fn get_video_application_media(
         return Err(HttpError::NotFound);
     }
     let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(content_type) {
+    if let Ok(value) = HeaderValue::from_str(&content_type) {
         headers.insert(header::CONTENT_TYPE, value);
     }
     headers.insert(
@@ -105,5 +151,11 @@ pub async fn get_video_application_media(
         HeaderValue::from_static("sandbox allow-same-origin"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private"));
+    if query.download {
+        let name = download_name(&db, query.act_id, &content_type).await?;
+        if let Ok(value) = HeaderValue::from_str(&content_disposition(&name)) {
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
     Ok(response)
 }

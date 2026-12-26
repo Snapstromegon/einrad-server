@@ -340,7 +340,7 @@ export default class CupClubVideoApplication extends LitElement {
     }
     const href = videoViewUrl(
       this.actId,
-      download.state,
+      download.state === "ready",
       application.video_url,
     );
     return html`${

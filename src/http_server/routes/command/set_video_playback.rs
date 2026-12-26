@@ -89,7 +89,7 @@ pub async fn set_video_playback(
     )
     .execute(&mut *tx)
     .await?;
-    // The view holds the rule: a running video act with a downloaded copy.
+    // The view holds the rule: a running video act with a video on the server.
     let applies = sqlx::query_scalar!("SELECT COUNT(*) FROM view_video_playback")
         .fetch_one(&mut *tx)
         .await?;
