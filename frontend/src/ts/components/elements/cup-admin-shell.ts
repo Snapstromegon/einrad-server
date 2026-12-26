@@ -10,7 +10,7 @@ import {
 } from "../../contexts/systemStatus";
 import { type User, userContext } from "../../contexts/user";
 import { isJudgeRegistrationOpen, judgeRegistrationEnd } from "../../jury";
-import { canOpen } from "../../roles";
+import { can, canOpen } from "../../roles";
 import { iconStyles, resetStyles } from "../../styles/base";
 import {
   competitionName,
@@ -27,6 +27,8 @@ interface NavLink {
   jury?: boolean;
   /** Only while the server can send mails. */
   mail?: boolean;
+  /** Only in a Systemadmin's menu; the page itself opens as `canOpen` says. */
+  systemAdmin?: boolean;
 }
 
 const adminLinks: NavLink[] = [
@@ -39,7 +41,7 @@ const adminLinks: NavLink[] = [
   { href: "/admin-categories", label: "Kategorien" },
   { href: "/admin-structure", label: "Struktur" },
   { href: "/admin-timeplan", label: "Zeitplan" },
-  { href: "/admin-timeplan-v2", label: "Zeitplan V2" },
+  { href: "/admin-timeplan-v2", label: "Zeitplan V2", systemAdmin: true },
   { href: "/admin-music-control", label: "Musik" },
   { href: "/admin-awards", label: "Siegerehrung" },
   { href: "/admin-displays", label: "Anzeigen" },
@@ -372,7 +374,10 @@ export default class CupAdminShell extends LitElement {
         ${repeat(
           adminLinks.filter(
             (link) =>
-              (!link.jury || jury) && (!link.mail || mail) && opens(link),
+              (!link.jury || jury) &&
+              (!link.mail || mail) &&
+              (!link.systemAdmin || can(this.user, "manage_system")) &&
+              opens(link),
           ),
           (link) => link.href,
           (link) =>
