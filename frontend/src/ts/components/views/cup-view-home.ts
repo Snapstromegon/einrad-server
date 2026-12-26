@@ -414,13 +414,10 @@ export default class CupViewHome extends LitElement {
           <i class="material-icon">add_circle</i> Verein anlegen
         </button>
       </form>
-      <cup-banner tone="info" style="margin-top:1rem; white-space: normal">
-        <i class="material-icon">info</i>
-        <span class="grow"
-          ><strong>Ohne Verein?</strong> Wer nicht für einen Verein startet,
+      <cup-banner tone="info" style="margin-top:1rem">
+        <strong>Ohne Verein?</strong> Wer nicht für einen Verein startet,
           legt einen „Verein“ mit dem Namen der FahrerIn an, die angemeldet
-          werden soll, z. B. „Anna Muster“.</span
-        >
+          werden soll, z. B. „Anna Muster“.
       </cup-banner>
     </section>`;
   }

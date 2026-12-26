@@ -18,7 +18,6 @@ export const renderLoaded = <T>(
     complete,
     error: (error) =>
       html`<cup-banner tone="error"
-        >${what} konnten nicht geladen werden: ${errorMessage(error)}</cup-banner
-      >`,
+        >${what} konnten nicht geladen werden: ${errorMessage(error)}</cup-banner>`,
     pending: () => html`<p class="empty">${loading}</p>`,
   });

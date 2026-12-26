@@ -55,21 +55,11 @@ export class CupDbBackups extends LitElement {
       }
 
       .confirm {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.5rem;
         margin: 0.25rem 0.5rem;
       }
 
-      .confirm {
-        gap: 0.25rem 0.5rem;
-      }
-
       .confirm ul {
-        margin: 0 !important;
         padding-left: 1.25rem;
-        flex-basis: 100%;
       }
 
       .body {
@@ -95,11 +85,6 @@ export class CupDbBackups extends LitElement {
       .restore cup-banner {
         margin: 0;
         white-space: normal;
-      }
-
-      .restore .grow {
-        min-width: 0;
-        flex: 1;
       }
 
       .restore .confirm-row label {
@@ -223,9 +208,7 @@ export class CupDbBackups extends LitElement {
       ${
         this.backups.status === TaskStatus.ERROR
           ? html`<cup-banner tone="error"
-              >Backups konnten nicht geladen werden:
-              ${errorMessage(this.backups.error)}</cup-banner
-            >`
+              >Backups konnten nicht geladen werden: ${errorMessage(this.backups.error)}</cup-banner>`
           : nothing
       }
       ${
@@ -256,10 +239,10 @@ export class CupDbBackups extends LitElement {
             : `${names.length} Backups endgültig löschen?`
         }
       </strong>
-      <button class="btn danger small" ?disabled=${this.busy} @click=${this.onConfirmDelete}>
+      <button slot="actions" class="btn danger small" ?disabled=${this.busy} @click=${this.onConfirmDelete}>
         Endgültig löschen
       </button>
-      <button class="btn small" ?disabled=${this.busy} @click=${this.onCancelDelete}>
+      <button slot="actions" class="btn small" ?disabled=${this.busy} @click=${this.onCancelDelete}>
         Abbrechen
       </button>
       <ul>
@@ -296,13 +279,12 @@ export class CupDbBackups extends LitElement {
                 (r) => r,
                 (reason) => html`<li>${reason}</li>`,
               )}
-            </ul></cup-banner
-          >`
+            </ul></cup-banner>`
           : nothing
       }
       ${
         check.pending_migrations.length
-          ? html`<cup-banner tone="warn"><div>
+          ? html`<cup-banner tone="warn">
             Das Backup hat einen älteren Datenbankstand. Beim Wiederherstellen
             werden diese Migrationen angewendet:
             <ul>
@@ -311,18 +293,16 @@ export class CupDbBackups extends LitElement {
                 (n) => n,
                 (name) => html`<li>${name}</li>`,
               )}
-            </ul>
-          </div></cup-banner>`
+            </ul></cup-banner>`
           : nothing
       }
       ${
         check.missing_songs.length
-          ? html`<cup-banner tone="warn"><div class="grow">
+          ? html`<cup-banner tone="warn">
             Songdateien sind nicht Teil eines Backups. Für
             ${check.missing_songs.length === 1 ? "diese Kür fehlt" : `diese ${check.missing_songs.length} Küren fehlen`}
             die Dateien in data/:
-            <cup-missing-songs .songs=${check.missing_songs}></cup-missing-songs>
-          </div></cup-banner>`
+            <cup-missing-songs .songs=${check.missing_songs}></cup-missing-songs></cup-banner>`
           : nothing
       }
       <div class="confirm-row">

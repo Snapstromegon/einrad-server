@@ -91,10 +91,6 @@ export default class CupClubStepRiders extends LitElement {
     iconStyles,
     clubPortalStyles,
     css`
-      cup-dialog h3 {
-        margin-top: 0;
-      }
-
       cup-dialog .choice {
         margin-block: 0.75rem;
       }
@@ -103,11 +99,6 @@ export default class CupClubStepRiders extends LitElement {
         margin: 0.25rem 0 0;
         font-size: 0.85rem;
         opacity: 0.8;
-      }
-
-      cup-dialog .actions {
-        display: flex;
-        justify-content: flex-end;
       }
 
       .add-form {
@@ -295,29 +286,15 @@ export default class CupClubStepRiders extends LitElement {
       ${
         this.canRegister
           ? nothing
-          : html`<cup-banner tone="info">
-              <i class="material-icon">lock</i>
-              <span class="grow"
-                >Der Meldeschluss ist vorbei – FahrerInnen können nicht mehr geändert
-                werden.</span
-              >
+          : html`<cup-banner tone="info" icon="lock">
+              Der Meldeschluss ist vorbei – FahrerInnen können nicht mehr geändert
+                werden.
             </cup-banner>`
       }
       ${this.renderDeleteDialog()}
       ${
         this.error
-          ? html`<cup-banner tone="error">
-              <i class="material-icon">error</i>
-              <span class="grow">${this.error}</span>
-              <button
-                class="icon-btn"
-                title="Schließen"
-                aria-label="Schließen"
-                @click=${this.clearError}
-              >
-                close
-              </button>
-            </cup-banner>`
+          ? html`<cup-banner tone="error" dismissible @dismiss=${this.clearError}>${this.error}</cup-banner>`
           : nothing
       }
       ${this.canRegister ? this.renderAddForm() : nothing}
@@ -805,10 +782,10 @@ export default class CupClubStepRiders extends LitElement {
     if (!pending) return nothing;
     const { rider, choices } = pending;
     return html`<cup-dialog
-      label="${riderName(rider)} ist als JurorIn gemeldet"
+      heading="${riderName(rider)} ist als JurorIn gemeldet"
+      warning
       @closed=${this.onDeleteClosed}
     >
-      <h3>${riderName(rider)} ist als JurorIn gemeldet</h3>
       <p>Was soll mit der JurorIn passieren?</p>
       <div class="choice">
         <button
@@ -835,11 +812,9 @@ export default class CupClubStepRiders extends LitElement {
           und ist danach nicht mehr verknüpft.
         </p>
       </div>
-      <div class="actions">
-        <button class="btn" @click=${this.closeDeleteDialog}>
-          ${choices.cancelLabel}
-        </button>
-      </div>
+      <button slot="actions" class="btn" @click=${this.closeDeleteDialog}>
+        ${choices.cancelLabel}
+      </button>
     </cup-dialog>`;
   }
 

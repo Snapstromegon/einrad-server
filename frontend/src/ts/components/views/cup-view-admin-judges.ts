@@ -182,10 +182,10 @@ export default class CupViewAdminJudges extends LitElement {
       </div>
       ${
         this.systemStatus?.competition && !this.systemStatus.competition.jury
-          ? html`<cup-banner tone="warn"><span>Für diesen Wettkampf sind keine Jury-Regeln
+          ? html`<cup-banner tone="warn">Für diesen Wettkampf sind keine Jury-Regeln
               eingetragen (unter <a href="/admin-competition">Wettkampf</a>). Ohne
               sie gibt es keine Pflicht-Juryeinsätze und keine Jurygebühr;
-              JurorInnen können trotzdem gemeldet und eingeteilt werden.</span></cup-banner>`
+              JurorInnen können trotzdem gemeldet und eingeteilt werden.</cup-banner>`
           : nothing
       }
       ${
@@ -196,17 +196,7 @@ export default class CupViewAdminJudges extends LitElement {
       ${this.renderDoubleJury()}
       ${
         this.error
-          ? html`<cup-banner tone="error" id="error">
-              <span>${this.error}</span>
-              <button
-                class="icon-btn"
-                title="Schließen"
-                aria-label="Schließen"
-                @click=${this.closeError}
-              >
-                close
-              </button>
-            </cup-banner>`
+          ? html`<cup-banner tone="error" id="error" dismissible @dismiss=${this.closeError}>${this.error}</cup-banner>`
           : nothing
       }
       ${renderLoaded(

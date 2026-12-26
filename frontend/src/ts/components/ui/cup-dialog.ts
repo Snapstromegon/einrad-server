@@ -1,5 +1,6 @@
-import { css, html, LitElement } from "lit";
+import { css, html, LitElement, nothing } from "lit";
 import { customElement, property, query } from "lit/decorators.js";
+import { iconStyles } from "../../styles/base";
 
 /**
  * A question or small form over the page, as a `popover="auto"`: it opens
@@ -7,16 +8,19 @@ import { customElement, property, query } from "lit/decorators.js";
  * answer. Render it only while it is asked; on `closed` stop rendering it.
  * Close it with `close()`, not by removing it, so the focus returns to where
  * it was. The content is slotted and keeps the styles of the page, which may
- * set its width with `--dialog-width` (32rem).
+ * set its width with `--dialog-width` (32rem). Its buttons go into the
+ * `actions` slot.
  */
 @customElement("cup-dialog")
 export default class CupDialog extends LitElement {
-  static override styles = css`
+  static override styles = [
+    iconStyles,
+    css`
     :host {
       display: contents;
     }
 
-    div {
+    [popover] {
       position: fixed;
       inset: 0;
       margin: auto;
@@ -35,15 +39,39 @@ export default class CupDialog extends LitElement {
     }
 
     /* ::backdrop cannot read custom properties everywhere: literal. */
-    div::backdrop {
-      background: rgb(0 0 0 / 0.6); /* color-literal-ok */
+    [popover]::backdrop {
+      background: rgb(0 0 0 / 0.5); /* color-literal-ok */
+      backdrop-filter: blur(3px);
     }
-  `;
 
-  /** What a screen reader calls the dialog. */
-  @property() label = "";
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0 0 0.75rem;
+    }
 
-  @query("div") private popup?: HTMLElement;
+    h3 .material-icon {
+      color: var(--color-warning-strong);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0.5rem;
+      margin-top: 1rem;
+    }
+  `,
+  ];
+
+  /** The title, also what a screen reader calls the dialog. */
+  @property() heading = "";
+
+  /** Something gets lost: shows a warning icon next to the title. */
+  @property({ type: Boolean }) warning = false;
+
+  @query("[popover]") private popup?: HTMLElement;
 
   /**
    * Where the focus was. The popover's own return of the focus misses slotted
@@ -68,11 +96,16 @@ export default class CupDialog extends LitElement {
     return html`<div
       popover="auto"
       role="dialog"
-      aria-label=${this.label}
+      aria-label=${this.heading}
       @beforetoggle=${this.onBeforeToggle}
       @toggle=${this.onToggle}
     >
+      <h3>
+        ${this.warning ? html`<i class="material-icon" aria-hidden="true">warning</i>` : nothing}
+        ${this.heading}
+      </h3>
       <slot></slot>
+      <div class="actions"><slot name="actions"></slot></div>
     </div>`;
   }
 
