@@ -3,7 +3,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { errorMessage, failureText, unwrap } from "../../api";
 import { client } from "../../apiClient";
 import { adminStyles } from "../../styles/admin";
-import { resetStyles } from "../../styles/base";
+import { iconStyles, resetStyles } from "../../styles/base";
 
 /**
  * The organizer's own video file of an act: upload with progress,
@@ -13,6 +13,7 @@ import { resetStyles } from "../../styles/base";
 export default class CupVideoUpload extends LitElement {
   static override styles = [
     resetStyles,
+    iconStyles,
     adminStyles,
     css`
       :host {
@@ -128,14 +129,36 @@ export default class CupVideoUpload extends LitElement {
               accept="video/*"
               hidden
               @change=${this.upload}
-            /><button class="btn small" type="button" @click=${this.choose}>
-              ${this.uploaded ? "Videodatei ersetzen" : "Video hochladen"}
-            </button>`
+            />${
+              this.uploaded
+                ? html`<button
+                    class="icon-btn"
+                    type="button"
+                    title="Videodatei ersetzen"
+                    aria-label="Videodatei ersetzen"
+                    @click=${this.choose}
+                  >
+                    upload
+                  </button>`
+                : html`<button
+                    class="btn small"
+                    type="button"
+                    @click=${this.choose}
+                  >
+                    Video hochladen
+                  </button>`
+            }`
         : nothing
     }${
       this.uploaded
-        ? html`<button class="btn small" type="button" @click=${this.deleteUpload}>
-            Videodatei löschen
+        ? html`<button
+            class="icon-btn danger"
+            type="button"
+            title="Videodatei löschen"
+            aria-label="Videodatei löschen"
+            @click=${this.deleteUpload}
+          >
+            delete
           </button>`
         : nothing
     }${
