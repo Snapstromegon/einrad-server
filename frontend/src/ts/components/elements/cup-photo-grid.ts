@@ -1,5 +1,11 @@
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, property, queryAll, state } from "lit/decorators.js";
+import {
+  customElement,
+  property,
+  query,
+  queryAll,
+  state,
+} from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, PollController, unwrap } from "../../api";
@@ -23,6 +29,7 @@ type PhotoInfo = schemas.PhotoInfo;
 const PAGE_TIMEOUT_MS = 15_000;
 
 const FOLDERS_PREF = "photos.folders";
+const FOLDERS_OPEN_PREF = "photos.foldersOpen";
 
 const photoTime = new Intl.DateTimeFormat("de-DE", {
   weekday: "short",
@@ -33,7 +40,8 @@ const photoTime = new Intl.DateTimeFormat("de-DE", {
 /**
  * The photo source's photos to link to an act: narrowed by folder, loaded
  * while scrolling, new ones appearing by themselves, one or a range of them
- * selected. Scrolls itself, so give it a height. Fires `selection-change` with
+ * selected. The folders are a collapsible panel, beside the photos where there
+ * is room. Scrolls itself, so give it a height. Fires `selection-change` with
  * the selected photos, oldest first.
  */
 @customElement("cup-photo-grid")
@@ -46,33 +54,65 @@ export default class CupPhotoGrid extends LitElement {
     css`
       :host {
         display: block;
+        container-type: size;
+      }
+
+      .layout {
+        display: grid;
+        grid-template:
+          "bar" auto
+          "folders" auto
+          "photos" minmax(0, 1fr) / minmax(0, 1fr);
+        gap: 0.375rem 0.75rem;
+        height: 100%;
+      }
+
+      .head {
+        grid-area: bar;
+      }
+
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.375rem;
+        /* Also room for the outline of a pressed button. */
+        padding: 0.375rem 3px;
+      }
+
+      .folders {
+        max-width: 100%;
+      }
+
+      .folders span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      aside {
+        grid-area: folders;
+        max-height: 40cqh;
+        overflow: auto;
+      }
+
+      .photos {
+        grid-area: photos;
         overflow: auto;
         /* Kept by hand: Safari has no scroll anchoring. */
         overflow-anchor: none;
       }
 
-      .bar {
-        position: sticky;
-        top: 0;
-        z-index: 1;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.375rem;
-        padding: 0.375rem 0;
-        background: var(--color-surface);
-      }
+      @container (min-width: 36rem) {
+        .layout.open {
+          grid-template:
+            "bar bar" auto
+            "folders photos" minmax(0, 1fr) / 15rem minmax(0, 1fr);
+        }
 
-      summary {
-        min-height: 44px;
-        align-content: center;
-        cursor: pointer;
-      }
-
-      cup-folder-tree {
-        display: block;
-        max-height: 40dvh;
-        overflow: auto;
+        aside {
+          max-height: none;
+          border-right: 1px solid var(--color-border);
+        }
       }
 
       .bar button[aria-pressed="true"] {
@@ -155,11 +195,16 @@ export default class CupPhotoGrid extends LitElement {
   @state() private loading = false;
   @state() private selected = new Map<string, PhotoInfo>();
   @state() private rangeMode = false;
+  @state() private foldersOpen = loadPref(
+    FOLDERS_OPEN_PREF,
+    matchMedia("(min-width: 48rem)").matches,
+  );
   /** The photo a range starts at. */
   @state() private anchor?: string;
 
   /** What the loaded photos were listed for. */
   private listed?: string;
+  @query(".photos") private scroller?: HTMLElement;
   @queryAll("li button") private tiles!: NodeListOf<HTMLElement>;
   /** Loads run one after another. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -170,7 +215,6 @@ export default class CupPhotoGrid extends LitElement {
   constructor() {
     super();
     watchKuerfotos(this);
-    this.addEventListener("scroll", () => this.loadIfAtEnd());
   }
 
   override connectedCallback() {
@@ -272,7 +316,10 @@ export default class CupPhotoGrid extends LitElement {
   }
 
   private loadIfAtEnd() {
-    const rest = this.scrollHeight - this.scrollTop - this.clientHeight;
+    const list = this.scroller;
+    // Also not while hidden.
+    if (!list?.clientHeight) return;
+    const rest = list.scrollHeight - list.scrollTop - list.clientHeight;
     // After an error only the button tries again.
     if (this.next && !this.loading && !this.error && rest < 600) {
       void this.loadMore();
@@ -283,8 +330,9 @@ export default class CupPhotoGrid extends LitElement {
     if (changed.has("actId")) this.anchor = undefined;
     // Remember the first photo in view, to keep it there.
     this.kept = undefined;
-    if (changed.has("photos") && this.scrollTop > 0) {
-      const top = this.getBoundingClientRect().top;
+    const list = this.scroller;
+    if (changed.has("photos") && list && list.scrollTop > 0) {
+      const top = list.getBoundingClientRect().top;
       for (const tile of this.tiles) {
         const box = tile.getBoundingClientRect();
         if (box.bottom > top) {
@@ -301,13 +349,11 @@ export default class CupPhotoGrid extends LitElement {
       const tile = [...this.tiles].find((t) => t.dataset.id === kept.id);
       const moved = tile ? tile.getBoundingClientRect().top - kept.top : 0;
       // Setting it for nothing would stop a swipe's momentum.
-      if (moved) this.scrollTop += moved;
+      if (moved) this.scroller!.scrollTop += moved;
     }
     // A page that doesn't fill the grid can't be scrolled.
     const loaded = changed.has("loading") && !this.loading;
-    if ((loaded || changed.has("photos")) && this.clientHeight) {
-      this.loadIfAtEnd();
-    }
+    if (loaded || changed.has("photos")) this.loadIfAtEnd();
   }
 
   override render() {
@@ -320,12 +366,23 @@ export default class CupPhotoGrid extends LitElement {
       return html`<p class="muted">Es ist keine Fotoquelle eingerichtet.</p>`;
     }
     const error = this.error || this.sourceError;
-    return html`${this.renderBar()}
-      ${
-        error
-          ? html`<div class="error-banner" role="alert">${error}</div>`
-          : nothing
-      }
+    return html`<div class="layout ${classMap({ open: this.foldersOpen })}">
+      <div class="head">
+        ${this.renderBar()}
+        ${
+          error
+            ? html`<div class="error-banner" role="alert">${error}</div>`
+            : nothing
+        }
+      </div>
+      <aside id="folders" aria-label="Ordner" ?hidden=${!this.foldersOpen}>
+        <cup-folder-tree
+          .folders=${this.folders}
+          .chosen=${this.chosen}
+          @folders-change=${this.onFolders}
+        ></cup-folder-tree>
+      </aside>
+      <div class="photos" @scroll=${this.loadIfAtEnd}>
       ${
         this.ranges.length
           ? html`<p class="muted small">
@@ -355,30 +412,40 @@ export default class CupPhotoGrid extends LitElement {
             : html`<p class="muted">
                 ${this.loading ? "Lädt…" : "Noch keine Fotos."}
               </p>`
-      }`;
+      }
+      </div>
+    </div>`;
+  }
+
+  private toggleFolders() {
+    this.foldersOpen = !this.foldersOpen;
+    savePref(FOLDERS_OPEN_PREF, this.foldersOpen);
   }
 
   private renderBar() {
     const chosen = this.chosen;
     const count = this.selected.size;
-    return html`<details>
-        <summary>
-          Ordner:
+    return html`<div class="bar">
+      <button
+        class="btn folders"
+        aria-expanded=${this.foldersOpen}
+        aria-controls="folders"
+        @click=${this.toggleFolders}
+      >
+        <span class="material-icon" aria-hidden="true"
+          >${this.foldersOpen ? "folder_open" : "folder"}</span
+        >
+        <span
+          >Ordner:
           ${
             !chosen.length
               ? "alle"
               : chosen.length === 1
                 ? chosen[0]
                 : `${chosen.length} gewählt`
-          }
-        </summary>
-        <cup-folder-tree
-          .folders=${this.folders}
-          .chosen=${chosen}
-          @folders-change=${this.onFolders}
-        ></cup-folder-tree>
-      </details>
-      <div class="bar">
+          }</span
+        >
+      </button>
       <button
         class="btn"
         aria-pressed=${this.rangeMode}
@@ -513,7 +580,7 @@ export default class CupPhotoGrid extends LitElement {
     this.photos = [];
     this.next = undefined;
     this.anchor = undefined;
-    this.scrollTop = 0;
+    if (this.scroller) this.scroller.scrollTop = 0;
     this.load(() => this.reload()).catch((error) => {
       // The next poll tries again.
       this.listed = undefined;

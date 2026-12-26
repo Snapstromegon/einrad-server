@@ -62,6 +62,11 @@ export default class CupViewAdminPhotographer extends LitElement {
         font-size: 15px;
       }
 
+      /* Room for the folders beside the photos. */
+      .page.photos {
+        max-width: 64rem;
+      }
+
       .tabs {
         display: flex;
         gap: 0.5rem;
@@ -191,7 +196,7 @@ export default class CupViewAdminPhotographer extends LitElement {
   }
 
   override render() {
-    return html`<div class="page">
+    return html`<div class="page ${this.tab}">
       <div class="tabs" role="group" aria-label="Ansicht">
         ${this.renderTab("live", "Live")} ${this.renderTab("acts", "Küren")}
         ${this.renderTab("photos", "Fotos")}

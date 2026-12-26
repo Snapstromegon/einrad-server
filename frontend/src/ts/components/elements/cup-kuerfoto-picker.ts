@@ -23,7 +23,7 @@ export default class CupKuerfotoPicker extends LitElement {
     touchStyles,
     css`
       dialog {
-        width: min(48rem, 100vw);
+        width: min(64rem, 100vw);
         max-width: 100vw;
         height: 100dvh;
         max-height: 100dvh;
