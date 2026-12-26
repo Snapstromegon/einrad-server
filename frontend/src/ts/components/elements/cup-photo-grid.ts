@@ -40,9 +40,9 @@ const photoTime = new Intl.DateTimeFormat("de-DE", {
 /**
  * The photo source's photos to link to an act: narrowed by folder, loaded
  * while scrolling, new ones appearing by themselves, one or a range of them
- * selected. The folders are a collapsible panel, beside the photos where there
- * is room. Scrolls itself, so give it a height. Fires `selection-change` with
- * the selected photos, oldest first.
+ * selected (Shift+click). The folders are a collapsible panel, beside the
+ * photos where there is room. Scrolls itself, so give it a height. Fires
+ * `selection-change` with the selected photos, oldest first.
  */
 @customElement("cup-photo-grid")
 export default class CupPhotoGrid extends LitElement {
@@ -76,8 +76,7 @@ export default class CupPhotoGrid extends LitElement {
         flex-wrap: wrap;
         align-items: center;
         gap: 0.375rem;
-        /* Also room for the outline of a pressed button. */
-        padding: 0.375rem 3px;
+        padding: 0.375rem 0;
       }
 
       .folders {
@@ -97,6 +96,8 @@ export default class CupPhotoGrid extends LitElement {
 
       .photos {
         grid-area: photos;
+        /* Room for the focus outline. */
+        padding: 2px;
         overflow: auto;
         /* Kept by hand: Safari has no scroll anchoring. */
         overflow-anchor: none;
@@ -113,10 +114,6 @@ export default class CupPhotoGrid extends LitElement {
           max-height: none;
           border-right: 1px solid var(--color-border);
         }
-      }
-
-      .bar button[aria-pressed="true"] {
-        outline: 3px solid var(--color-primary-strong);
       }
 
       ul {
@@ -140,7 +137,7 @@ export default class CupPhotoGrid extends LitElement {
         font: inherit;
         overflow-wrap: anywhere;
         cursor: pointer;
-        /* A long press or Shift+click selects photos, not text. */
+        /* Shift+click selects photos, not text. */
         user-select: none;
       }
 
@@ -194,13 +191,12 @@ export default class CupPhotoGrid extends LitElement {
   @state() private next?: string | null;
   @state() private loading = false;
   @state() private selected = new Map<string, PhotoInfo>();
-  @state() private rangeMode = false;
   @state() private foldersOpen = loadPref(
     FOLDERS_OPEN_PREF,
     matchMedia("(min-width: 48rem)").matches,
   );
   /** The photo a range starts at. */
-  @state() private anchor?: string;
+  private anchor?: string;
 
   /** What the loaded photos were listed for. */
   private listed?: string;
@@ -331,7 +327,8 @@ export default class CupPhotoGrid extends LitElement {
     // Remember the first photo in view, to keep it there.
     this.kept = undefined;
     const list = this.scroller;
-    if (changed.has("photos") && list && list.scrollTop > 0) {
+    const moves = changed.has("photos") || changed.has("foldersOpen");
+    if (moves && list && list.scrollTop > 0) {
       const top = list.getBoundingClientRect().top;
       for (const tile of this.tiles) {
         const box = tile.getBoundingClientRect();
@@ -353,7 +350,9 @@ export default class CupPhotoGrid extends LitElement {
     }
     // A page that doesn't fill the grid can't be scrolled.
     const loaded = changed.has("loading") && !this.loading;
-    if (loaded || changed.has("photos")) this.loadIfAtEnd();
+    if (loaded || changed.has("photos") || changed.has("foldersOpen")) {
+      this.loadIfAtEnd();
+    }
   }
 
   override render() {
@@ -446,13 +445,6 @@ export default class CupPhotoGrid extends LitElement {
           }</span
         >
       </button>
-      <button
-        class="btn"
-        aria-pressed=${this.rangeMode}
-        @click=${this.toggleRangeMode}
-      >
-        Bereich
-      </button>
       ${
         this.ranges.length
           ? html`<button
@@ -468,13 +460,7 @@ export default class CupPhotoGrid extends LitElement {
         Auswahl aufheben
       </button>
       <span class="small" role="status">
-        ${count} ausgewählt${
-          this.rangeMode
-            ? this.anchor
-              ? " · letztes Foto antippen"
-              : " · erstes Foto antippen"
-            : ""
-        }
+        ${count} ausgewählt
       </span>
     </div>`;
   }
@@ -529,7 +515,7 @@ export default class CupPhotoGrid extends LitElement {
   private onPhoto(e: MouseEvent) {
     const id = (e.currentTarget as HTMLElement).dataset.id!;
     const photo = this.photos.find((p) => p.id === id)!;
-    if (this.anchor && (this.rangeMode || e.shiftKey)) {
+    if (this.anchor && e.shiftKey) {
       const ids = new Set(
         rangeIds(
           this.photos.map((p) => p.id),
@@ -538,22 +524,12 @@ export default class CupPhotoGrid extends LitElement {
         ),
       );
       this.add(this.photos.filter((p) => ids.has(p.id)));
-      this.anchor = undefined;
       return;
     }
     this.anchor = id;
-    if (this.rangeMode) {
-      this.add([photo]);
-      return;
-    }
     const selected = new Map(this.selected);
     if (!selected.delete(id)) selected.set(id, photo);
     this.select(selected);
-  }
-
-  private toggleRangeMode() {
-    this.rangeMode = !this.rangeMode;
-    this.anchor = undefined;
   }
 
   /** Selects the photos taken while the act ran, loading as far back. */

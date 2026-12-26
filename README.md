@@ -299,7 +299,7 @@ bodies of that size.
 ## Kürfotos
 
 The Fotograf links photos to acts on their page (tab "Fotos") or at an act:
-any photo of the source, narrowed by folder, one by one or as a range. The
+any photo of the source, narrowed by folder, one by one or as a range (Shift+click). The
 chosen folders are remembered per device.
 
 Photos linked to acts are kept on the server, the originals in
