@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
-import { TASKS, taskNames } from "../../jury";
+import { TASKS, taskLabels, taskNames } from "../../jury";
 import {
   canTake,
   chooseSeat,
@@ -16,6 +16,7 @@ import {
 import type { Seat } from "../../jury-seats";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
+import { jurySeatStyles } from "../../styles/jury-seat";
 import type CupDialog from "../ui/cup-dialog.js";
 import "../ui/cup-dialog.js";
 
@@ -33,6 +34,7 @@ export default class CupJudgesMerge extends LitElement {
     resetStyles,
     iconStyles,
     adminStyles,
+    jurySeatStyles,
     css`
       cup-dialog {
         --dialog-width: 72rem;
@@ -42,35 +44,41 @@ export default class CupJudgesMerge extends LitElement {
         margin: 1rem 0 0.5rem;
       }
 
-      .task-row {
+      .grid {
         display: grid;
-        grid-template-columns: 6rem repeat(var(--cols), minmax(0, 1fr));
+        grid-template-columns: 2rem repeat(var(--cols), minmax(7rem, 1fr));
         gap: 0.4rem;
-        align-items: start;
-        margin-bottom: 0.4rem;
+        margin-bottom: 0.75rem;
+        overflow-x: auto;
       }
 
-      .seat {
-        display: block;
-        padding: 0.3rem;
-        border: 1px solid var(--color-border);
-        border-radius: 0.4rem;
-        background: var(--color-surface);
+      .task-row {
+        display: contents;
       }
 
-      .seat.free {
-        border-style: dashed;
+      .seat .pick {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
       }
 
-      .seat.reserve {
-        border-style: dashed;
-        border-color: var(--color-primary-strong);
+      .seat:hover .pick {
+        background: var(--color-hover);
       }
 
+      .seat:has(select:focus-visible) {
+        outline: 2px solid var(--color-primary-strong);
+        outline-offset: -1px;
+      }
+
+      /* The dropdown covers the whole seat, which shows its choice. */
       .seat select {
-        display: block;
+        position: absolute;
+        inset: 0;
         width: 100%;
-        min-width: 0;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
       }
 
       .dropped {
@@ -84,9 +92,11 @@ export default class CupJudgesMerge extends LitElement {
         padding-left: 1.25rem;
       }
 
-      @media (max-width: 800px) {
+      /* The seat table's breakpoint. */
+      @media (max-width: 720px) {
+        .grid,
         .task-row {
-          grid-template-columns: 1fr;
+          display: block;
         }
       }
     `,
@@ -131,20 +141,41 @@ export default class CupJudgesMerge extends LitElement {
       task,
       seats: target.seats.filter((seat) => seat.task === task),
     })).filter(({ seats }) => seats.length > 0);
-    const columns = Math.max(1, ...rows.map(({ seats }) => seats.length));
-    const grid = rows.map(({ task, seats }) => {
-      const cells = seats.map((s) => this.renderSeat(target, index, s, left));
-      return html`<div class="task-row">
-        <b>${taskNames[task]}</b>
-        ${cells}
-      </div>`;
-    });
-    const dropped = left.map((j) => html`<li>${j.name}, ${j.from}</li>`);
+    const widest = (reserve: boolean) =>
+      Math.max(
+        0,
+        ...rows.map(
+          ({ seats }) => seats.filter((s) => s.reserve === reserve).length,
+        ),
+      );
+    const columns = widest(false);
+    const reserves = widest(true);
+    // Like the Juryplan: the reserves of every task start in one column.
+    const cellsOf = (seats: Seat[], reserve: boolean, length: number) => {
+      const mine = seats.filter((s) => s.reserve === reserve);
+      return Array.from({ length }, (_, i) =>
+        mine[i]
+          ? this.renderSeat(target, index, mine[i], left)
+          : html`<div class="seat" data-state="off" aria-hidden="true"></div>`,
+      );
+    };
+    const grid = rows.map(
+      ({ task, seats }) => html`<div class="task-row">
+        <span class="letter"
+          ><span class="l">${taskLabels[task]}</span
+          ><span class="full">${taskNames[task]}</span></span
+        >
+        ${cellsOf(seats, false, columns)} ${cellsOf(seats, true, reserves)}
+      </div>`,
+    );
+    const dropped = left.map(
+      (j) => html`<li>${j.name} (${j.club}), ${j.from}</li>`,
+    );
     const absent = target.absent.map(
       ({ name }) => html`<li>${name}, nur der Fehlvermerk</li>`,
     );
     return html`<h4>Durchgang ${target.name}</h4>
-      <div style="--cols: ${columns}">${grid}</div>
+      <div class="grid" style="--cols: ${columns + reserves}">${grid}</div>
       <div class="dropped" role="status">
         ${
           dropped.length || absent.length
@@ -171,15 +202,33 @@ export default class CupJudgesMerge extends LitElement {
       .selected=${live(j.id === chosen)}
       ?disabled=${!canTake(j, seat.task)}
     >
-      ${j.name}, ${j.from}
+      ${j.name} (${j.club}), ${j.from}
     </option>`;
     const waiting = left.map(option);
     const seated = target.judges.filter((j) => !left.includes(j)).map(option);
     return html`<label
-      class="seat ${judge ? "" : "free"} ${seat.reserve ? "reserve" : ""}"
+      class="seat ${seat.reserve ? "reserve" : ""}"
+      data-state=${judge ? "filled" : "free"}
     >
-      <b>${seat.label}</b>
-      <select data-target=${index} data-seat=${key} @change=${this.onChoose}>
+      <span class="tab">${seat.label}</span>
+      <span class="pick">
+        ${
+          judge
+            ? html`<span
+                ><span class="name">${judge.name}</span>
+                <span class="club">${judge.club}</span>
+                <span class="club">bisher ${judge.from}</span></span
+              >`
+            : "frei"
+        }
+        <span aria-hidden="true">▾</span>
+      </span>
+      <select
+        aria-label=${seat.label}
+        data-target=${index}
+        data-seat=${key}
+        @change=${this.onChoose}
+      >
         <option value="" .selected=${live(!judge)}>– frei –</option>
         ${
           waiting.length
@@ -190,7 +239,6 @@ export default class CupJudgesMerge extends LitElement {
         }
         <optgroup label="Schon auf einem Platz">${seated}</optgroup>
       </select>
-      <small class="muted">${judge ? `bisher ${judge.from}` : nothing}</small>
     </label>`;
   }
 

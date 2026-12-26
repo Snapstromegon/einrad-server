@@ -25,6 +25,7 @@ type MergeUnit = Omit<Parameters<typeof seatRow>[0], "id"> & {
 export interface MergeJudge {
   id: string;
   name: string;
+  club: string;
   is_trained: boolean;
   /** The seats they have now, in the order of the Durchgänge. */
   assignments: PlanAssignment[];
@@ -80,11 +81,13 @@ export const mergeTargets = (
   const categoryName = new Map(
     sessions.flatMap((s) => s.categories).map((c) => [c.id, c.name]),
   );
-  const nameOf = (id: string) => {
+  const person = (id: string) => {
     const judge = judges.find((j) => j.id === id);
-    return judge
-      ? `${judge.firstname} ${judge.lastname} (${judge.club_name})`
-      : "?";
+    return {
+      name: judge ? `${judge.firstname} ${judge.lastname}` : "?",
+      club: judge?.club_name ?? "",
+      is_trained: !!judge?.is_trained,
+    };
   };
   const indexes = [...new Set(removed.map(targetOf))].sort((a, b) => a - b);
   return indexes.map((index): MergeTarget => {
@@ -115,8 +118,7 @@ export const mergeTargets = (
         const mine = merged.filter(({ row }) => row.judge_id === id);
         return {
           id,
-          name: nameOf(id),
-          is_trained: !!judges.find((j) => j.id === id)?.is_trained,
+          ...person(id),
           assignments: mine.map(({ row }) => row),
           from: mine.map(({ from }) => from).join(", "),
         };
@@ -125,7 +127,7 @@ export const mergeTargets = (
         .filter((s) => s !== target)
         .flatMap(rowsOf)
         .filter((a) => a.absent)
-        .map((a) => ({ id: a.id, name: nameOf(a.judge_id) })),
+        .map((a) => ({ id: a.id, name: person(a.judge_id).name })),
     };
   });
 };

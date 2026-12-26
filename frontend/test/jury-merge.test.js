@@ -76,9 +76,9 @@ describe("jury merge", () => {
     assert.deepEqual(
       target.judges.map((j) => [j.name, j.from]),
       [
-        ["max X (RV Nord)", "A T2"],
-        ["erika X (RV Nord)", "B T1"],
-        ["anna X (RV Nord)", "C T1"],
+        ["max X", "A T2"],
+        ["erika X", "B T1"],
+        ["anna X", "C T1"],
       ],
     );
     const seating = fillSeats(target);
