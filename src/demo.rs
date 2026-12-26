@@ -11,7 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::ids::{ActId, BookingId, ClubId, FinalSlotId, HeatId, JudgeId, JuryUnitId, RiderId};
+use crate::ids::{
+    ActId, BookingId, ClubId, DoubleJuryId, FinalSlotId, HeatId, JudgeId, JuryUnitId, RiderId,
+};
 use password_auth::generate_hash;
 use serde::Deserialize;
 use time::{Date, OffsetDateTime, UtcOffset};
@@ -51,6 +53,8 @@ pub struct DemoData {
     pub groups: Vec<DemoGroup>,
     #[serde(default)]
     pub acts: Vec<DemoAct>,
+    #[serde(default)]
+    pub double_juries: Vec<DemoDoubleJury>,
     #[serde(default)]
     pub representative_groups: Vec<DemoRepresentativeGroup>,
     /// Directory that relative `song_source` paths are resolved against.
@@ -278,6 +282,25 @@ pub struct DemoAct {
     pub ended_at: Option<OffsetDateTime>,
     /// Places the act in a slot of a final, as `set_final_placement` does.
     pub final_slot: Option<DemoFinalSlot>,
+    /// Places the act in a start block, instead of its category's own.
+    pub block: Option<DemoBlockSlot>,
+}
+
+/// A place in the start block of a category, also of another one than the
+/// act's own, like after `combine_blocks`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoBlockSlot {
+    pub category: String,
+    pub position: i64,
+}
+
+/// A Double jury (Doppeljury): links the first Durchgang of each jury unit
+/// (`heat: <name>` or `final: <name>`), in seat order.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoDoubleJury {
+    pub units: Vec<String>,
 }
 
 /// A slot of a final, named by the final's code and the slot's number in
@@ -393,6 +416,7 @@ impl DemoData {
         // riders' starts: a judge who then rides in their heat is a kept
         // conflict, flagged for the jury lead (#405).
         self.insert_judges(db).await?;
+        self.link_double_juries(db).await?;
         self.register_starts(db, &riders).await?;
 
         let group_ids = self.insert_groups(db, &riders).await?;
@@ -706,6 +730,43 @@ impl DemoData {
         Ok(())
     }
 
+    /// Links Durchgänge with the default seat offsets of `save_double_jury`:
+    /// each jury's seats continue after those of the ones before it.
+    async fn link_double_juries(&self, db: &sqlx::SqlitePool) -> Result<(), String> {
+        let units = crate::jury::list_units(db)
+            .await
+            .map_err(|e| e.to_string())?;
+        for double_jury in &self.double_juries {
+            let id = DoubleJuryId::new();
+            let mut offsets = [0; 3];
+            for (position, name) in (1_i64..).zip(&double_jury.units) {
+                let session = units
+                    .iter()
+                    .find(|unit| crate::jury::unit_label(unit.kind, &unit.name) == *name)
+                    .and_then(|unit| unit.sessions.first())
+                    .ok_or_else(|| {
+                        format!("[[double_juries]]: {name:?} has no Durchgang or doesn't exist.")
+                    })?;
+                sqlx::query!(
+                    "INSERT INTO double_jury_sessions (session_id, double_jury_id, position, offset_technical, offset_performance, offset_dismounts) VALUES (?, ?, ?, ?, ?, ?)",
+                    session.id,
+                    id,
+                    position,
+                    offsets[0],
+                    offsets[1],
+                    offsets[2],
+                )
+                .execute(db)
+                .await
+                .map_err(|e| format!("[[double_juries]]: couldn't link {name:?}: {e}"))?;
+                offsets[0] += session.needed_technical;
+                offsets[1] += session.needed_performance;
+                offsets[2] += session.needed_dismounts;
+            }
+        }
+        Ok(())
+    }
+
     /// Registers the singles, linked pairs and pair requests with the same
     /// rules as the API.
     async fn register_starts(
@@ -966,6 +1027,26 @@ impl DemoData {
 
             if let Some(slot) = &act.final_slot {
                 self.place_act(db, act_id, &label, slot).await?;
+            }
+            if let Some(block) = &act.block {
+                let placed = sqlx::query!(
+                    "INSERT INTO timeplan_slots (timeplan_id, position, act_id)
+                    SELECT timeplan.id, ?, ? FROM timeplan
+                    JOIN categories ON categories.id = timeplan.category_id
+                    WHERE categories.name = ?",
+                    block.position,
+                    act_id,
+                    block.category,
+                )
+                .execute(db)
+                .await
+                .map_err(|e| format!("Couldn't place the {label} in a block: {e}"))?;
+                if placed.rows_affected() == 0 {
+                    return Err(format!(
+                        "[[acts]]: the {label} can't start in the block {:?}: it isn't in the timeplan.",
+                        block.category
+                    ));
+                }
             }
         }
         Ok(())
@@ -1444,7 +1525,7 @@ mod tests {
     async fn a_demo_judge_can_sit_in_the_jury_plan() {
         let db = crate::reloadable_sqlite::in_memory_migrated().await;
         let mut data = DemoData::parse(DEMO).unwrap();
-        // Petra Wagner has no seat in "E EW 1" in the demo file.
+        // Petra Wagner has no seat in "E P 2" in the demo file.
         data.clubs
             .iter_mut()
             .flat_map(|club| &mut club.judges)
@@ -1452,7 +1533,7 @@ mod tests {
             .unwrap()
             .assignments
             .push(DemoJudgeAssignment {
-                unit: "heat: Expert 1 Einzel Weiblich (U17–U21)".into(),
+                unit: "heat: Expert 2 Paar (U23 und älter)".into(),
                 task: crate::jury::JudgeTask::Performance,
             });
         let data_path = data_dir();
@@ -1463,12 +1544,54 @@ mod tests {
             JOIN judge ON judge.id = jury_assignments.judge_id
             JOIN jury_sessions ON jury_sessions.id = jury_assignments.session_id
             JOIN heats ON heats.id = jury_sessions.heat_id
-            WHERE heats.code = 'E EW 1' AND judge.firstname = 'Petra'"#,
+            WHERE heats.code = 'E P 2' AND judge.firstname = 'Petra'"#,
         )
         .fetch_all(&db)
         .await
         .unwrap();
         assert_eq!(seats, [("Petra".to_string(), "performance".to_string())]);
+        std::fs::remove_dir_all(data_path).unwrap();
+    }
+
+    /// Two heats with one double jury, whose starts alternate in one block.
+    #[tokio::test]
+    async fn demo_file_has_a_double_jury_with_alternating_starts() {
+        let db = crate::reloadable_sqlite::in_memory_migrated().await;
+        let data = DemoData::parse(DEMO).unwrap();
+        let data_path = data_dir();
+        data.apply(&db, &data_path).await.unwrap();
+
+        let units = crate::jury::list_units(&db).await.unwrap();
+        let linked: Vec<_> = units
+            .iter()
+            .flat_map(|unit| &unit.sessions)
+            .filter(|session| session.double_jury.is_some())
+            .collect();
+        assert_eq!(linked.len(), 2);
+        assert!(linked[0].day.is_some() && linked[0].day == linked[1].day);
+
+        let plan = crate::jury::plan_assignments(&db, None, false)
+            .await
+            .unwrap();
+        let mut seats: Vec<_> = plan
+            .iter()
+            .filter(|seat| linked.iter().any(|session| session.id == seat.session_id))
+            .map(|seat| seat.seat_label.as_str())
+            .collect();
+        seats.sort_unstable();
+        assert_eq!(seats, ["P6", "T1", "T6"]);
+
+        let heats: Vec<String> = sqlx::query_scalar(
+            "SELECT heats.code FROM timeplan_slots
+            JOIN view_act ON view_act.id = timeplan_slots.act_id
+            JOIN categories ON categories.name = view_act.category
+            JOIN heats ON heats.id = categories.heat_id
+            ORDER BY timeplan_slots.position",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(heats, ["E EW 1", "E EW 2", "E EW 1", "E EW 2"]);
         std::fs::remove_dir_all(data_path).unwrap();
     }
 

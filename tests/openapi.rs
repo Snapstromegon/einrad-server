@@ -204,6 +204,7 @@ const QUERIES: &[&str] = &[
     "check_db_backup",
     "list_missing_songs",
     "predict_timeplan",
+    "timeplan_flow",
     "startlist",
     "whoami",
     "list_jury_units",

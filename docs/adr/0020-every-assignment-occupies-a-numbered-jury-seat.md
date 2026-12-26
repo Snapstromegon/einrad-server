@@ -12,7 +12,7 @@ This refines ADR 0019. The jury table of a Durchgang has numbered places: Techni
 
 **Lowering a needed count never strands a judge.** Lowering the unit's count or a Durchgang's override (or clearing an override) is refused while a seat above the new count is occupied; the jury lead clears the seat first. Only a real lowering counts: saving other fields of a unit whose migrated seats already exceed its count still works.
 
-**Re-merging** gives every kept assignment of a removed Durchgang its old seat in the target if that is free and within the target's count, else the lowest free one; if that is beyond the target's count the save is refused.
+**Re-merging** shows the jury lead the whole result before it is saved: every seat of the merged Durchgang is a dropdown of everyone assigned in the Durchgänge that become one. The seats start filled from the first on, one Durchgang after the other, each judge once and for the task they were assigned for. The jury lead may put anyone on any seat they may judge; who has no seat is dropped. The page sends the chosen seats, so what was shown is what is saved; the server only checks them against the current plan and counts and refuses (409) when they no longer fit. We first kept the seats of whoever stayed and let the jury lead untick people; choosing per seat is easier to read and works like the Juryplan.
 
 **Migration.** The migration numbers the existing assignments per Durchgang and task by assignment id (UUIDv7, so in the order they were assigned). The old rules allowed more judges than needed; those get seats beyond the count, which the seat table shows as extra seats and which new assignments cannot create. The down migration drops the seat column and keeps the assignments.
 

@@ -49,6 +49,7 @@ import {
 } from "../../../jury-tree";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
 import {
   type Competition,
   dateInputValue,
@@ -133,7 +134,7 @@ export default class CupClubStepJury extends LitElement {
       }
 
       /* The save error spans the form's full width; the gap spaces it. */
-      .judge-form .banner {
+      .judge-form cup-banner {
         margin: 0;
       }
 
@@ -973,14 +974,13 @@ export default class CupClubStepJury extends LitElement {
         </p>
       </div>
 
-      <p class="banner info">
-        <i class="material-icon">gavel</i>
-        <span class="grow">${this.infoText(rules?.min_age ?? 15)}</span>
-      </p>
+      <cup-banner tone="info" icon="gavel">
+        ${this.infoText(rules?.min_age ?? 15)}
+      </cup-banner>
       ${this.renderObligation()}
       ${
         this.error && this.editing === null
-          ? html`<p class="banner error" role="alert">${this.error}</p>`
+          ? html`<cup-banner tone="error">${this.error}</cup-banner>`
           : nothing
       }
       ${
@@ -1467,7 +1467,7 @@ export default class CupClubStepJury extends LitElement {
         </div>
         ${
           this.error
-            ? html`<p class="banner error wide" role="alert">${this.error}</p>`
+            ? html`<cup-banner tone="error" class="wide">${this.error}</cup-banner>`
             : nothing
         }
       </form>
