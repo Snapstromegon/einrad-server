@@ -273,6 +273,8 @@ registrations = [
   { unit = "final: Finale Kleingruppe Junior Expert (U15)", task = "performance" },
   { unit = "final: Finale Expert Einzel Weiblich (U17 und älter)", task = "technical" },
 ]
+# T1 of the double jury (see double_juries).
+assignments = [{ unit = "heat: Expert 1 Einzel Weiblich (U17–U21)", task = "technical" }]
 
 [[clubs.judges]]
 firstname = "Klaus"
@@ -284,6 +286,8 @@ registrations = [
   { unit = "heat: Expert 2 Einzel Weiblich (U23 und älter)", task = "performance" },
   { unit = "final: Finale Kleingruppe Expert (15+)", task = "technical" },
 ]
+# P6 of the double jury (see double_juries).
+assignments = [{ unit = "heat: Expert 2 Einzel Weiblich (U23 und älter)", task = "performance" }]
 
 [[clubs.judges]]
 firstname = "Mia"
@@ -450,6 +454,8 @@ registrations = [
   { unit = "heat: Expert 2 Einzel Weiblich (U23 und älter)", task = "technical" },
   { unit = "final: Finale Expert Einzel Weiblich (U17 und älter)", task = "performance" },
 ]
+# T6 of the double jury (see double_juries).
+assignments = [{ unit = "heat: Expert 2 Einzel Weiblich (U23 und älter)", task = "technical" }]
 
 [[clubs.judges]]
 firstname = "Lukas"
@@ -746,7 +752,8 @@ members = ["Felix Braun", "Leon Lehmann"]
 # shown; a short tone is generated unless song_source points to an audio file
 # relative to this file), song_url, song_checked, order, started_at, ended_at,
 # final_slot (the slot of a final the act is placed in, by the final's code and
-# the slot number in the act's heat).
+# the slot number in the act's heat), block (a place in the start block of a
+# category, also another one than the act's).
 #
 # The songs are by TheFatRat (https://www.thefatrat.com/downloads), used under
 # their terms (https://www.thefatrat.com/terms-and-conditions). Those don't
@@ -843,6 +850,7 @@ song = "TheFatRat - Elegy.mp3"
 song_url = "https://static.wixstatic.com/mp3/80cc5d_b27bcee24e8243c5bb04b08d16309c63.mp3"
 song_checked = true
 final_slot = { final = "E EW", number = 1 }
+block = { category = "EWU17", position = 4 }
 
 [[acts]]
 rider = "Karl Richter"
@@ -864,6 +872,20 @@ song_url = "https://static.wixstatic.com/mp3/80cc5d_0e46a274e15e471d81e0a52b219f
 rider = "Julia Krüger"
 act_type = "single"
 final_slot = { final = "E EW", number = 1 }
+block = { category = "EWU17", position = 3 }
+
+# The starts of the heats "E EW 1" and "E EW 2" alternate in the block EWU17,
+# like after "Kombinieren": Sophie, Marie, Julia, Hannah. Their double jury is
+# below the finals.
+[[acts]]
+rider = "Sophie Becker"
+act_type = "single"
+block = { category = "EWU17", position = 1 }
+
+[[acts]]
+rider = "Marie Lehmann"
+act_type = "single"
+block = { category = "EWU17", position = 2 }
 
 [[acts]]
 group = "Rollende Rebellen"
@@ -1465,6 +1487,11 @@ einfahrzeit_minutes = 10
 act_duration_minutes = 5
 judge_duration_minutes = 3
 slots = [{ heat = "GG15+", count = 1 }]
+
+# Double jury (Doppeljury): two juries at one table with continued seat
+# numbers (T1 to T5, T6 to T10), so one judges while the other's act rides.
+[[double_juries]]
+units = ["heat: Expert 1 Einzel Weiblich (U17–U21)", "heat: Expert 2 Einzel Weiblich (U23 und älter)"]
 
 # Timeplan entries can also carry their live state: started_at and ended_at.
 [[timeplan]]
