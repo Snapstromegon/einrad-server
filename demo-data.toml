@@ -876,7 +876,7 @@ block = { category = "EWU17", position = 3 }
 
 # The starts of the heats "E EW 1" and "E EW 2" alternate in the block EWU17,
 # like after "Kombinieren": Sophie, Marie, Julia, Hannah. Their double jury is
-# below the finals.
+# below the heats.
 [[acts]]
 rider = "Sophie Becker"
 act_type = "single"
@@ -1384,6 +1384,11 @@ name = "Großgruppe Expert (15+)"
 code = "GG15+"
 categories = ["GG15+"]
 
+# Double jury (Doppeljury): two juries at one table with continued seat
+# numbers (T1 to T5, T6 to T10), so one judges while the other's act rides.
+[[double_juries]]
+units = ["heat: Expert 1 Einzel Weiblich (U17–U21)", "heat: Expert 2 Einzel Weiblich (U23 und älter)"]
+
 # Finals: reserved slots for the best riders of the heats, planned before the
 # results are known. Each slot runs like an act with the final's durations;
 # slots lists them in start order as groups filled from a heat, e.g. 5 slots
@@ -1487,11 +1492,6 @@ einfahrzeit_minutes = 10
 act_duration_minutes = 5
 judge_duration_minutes = 3
 slots = [{ heat = "GG15+", count = 1 }]
-
-# Double jury (Doppeljury): two juries at one table with continued seat
-# numbers (T1 to T5, T6 to T10), so one judges while the other's act rides.
-[[double_juries]]
-units = ["heat: Expert 1 Einzel Weiblich (U17–U21)", "heat: Expert 2 Einzel Weiblich (U23 und älter)"]
 
 # Timeplan entries can also carry their live state: started_at and ended_at.
 [[timeplan]]
