@@ -326,8 +326,8 @@ assignments = [
 # Ride warning: red, in a final that is partly filled. Hannah Klein is placed
 # in slot 1 of "E EW 2" of "Finale Expert Einzel Weiblich"; that final's
 # other slots are open (only Julia Krüger of the other heat is placed).
-# Ride warning: none, across a custom block. She rides EWU50 right before
-# the Mittagspause and the Jury-Besprechung, "Expert 1 Paar" starts after them.
+# Ride warning: none, across a custom block. She rides in the block EWU17 right
+# before the Mittagspause and the Jury-Besprechung, "Expert 1 Paar" starts after them.
 # Picker only: red in the heat "Expert 2 Einzel Weiblich" (her own EWU50).
 # Ride conflict (#405): her registration for that heat is kept and flagged;
 # the judges are seeded before the starts, so the conflict came later.
