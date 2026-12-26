@@ -158,7 +158,7 @@ export default class CupPhotoGrid extends LitElement {
         cursor: default;
       }
 
-      img {
+      .image {
         width: 100%;
         aspect-ratio: 4 / 3;
         object-fit: cover;
@@ -195,6 +195,8 @@ export default class CupPhotoGrid extends LitElement {
     FOLDERS_OPEN_PREF,
     matchMedia("(min-width: 48rem)").matches,
   );
+  /** Photos that were in view: only their images are loaded. */
+  @state() private seen = new Set<string>();
   /** The photo a range starts at. */
   private anchor?: string;
 
@@ -202,6 +204,16 @@ export default class CupPhotoGrid extends LitElement {
   private listed?: string;
   @query(".photos") private scroller?: HTMLElement;
   @queryAll("li button") private tiles!: NodeListOf<HTMLElement>;
+  /** `loading="lazy"` also loads images far outside the view. */
+  private observer = new IntersectionObserver((entries) => {
+    const ids: string[] = [];
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      this.observer.unobserve(target);
+      ids.push((target as HTMLElement).dataset.id!);
+    }
+    if (ids.length) this.seen = new Set([...this.seen, ...ids]);
+  });
   /** Loads run one after another. */
   private queue: Promise<unknown> = Promise.resolve();
   private kept?: { id: string; top: number };
@@ -352,6 +364,11 @@ export default class CupPhotoGrid extends LitElement {
       // Setting it for nothing would stop a swipe's momentum.
       if (moved) this.scroller!.scrollTop += moved;
     }
+    if (changed.has("photos")) {
+      for (const tile of this.tiles) {
+        if (!this.seen.has(tile.dataset.id!)) this.observer.observe(tile);
+      }
+    }
     // A page that doesn't fill the grid can't be scrolled.
     const loaded = changed.has("loading") && !this.loading;
     if (loaded || changed.has("photos") || changed.has("foldersOpen")) {
@@ -480,11 +497,15 @@ export default class CupPhotoGrid extends LitElement {
         data-id=${photo.id}
         @click=${this.onPhoto}
       >
-        <img
-          src=${thumbnailUrl(photo.url)}
-          loading="lazy"
-          alt="Foto ${time}"
-        />
+        ${
+          this.seen.has(photo.id)
+            ? html`<img
+                class="image"
+                src=${thumbnailUrl(photo.url)}
+                alt="Foto ${time}"
+              />`
+            : html`<span class="image"></span>`
+        }
         <span class="small">${time}</span>
         ${
           photo.folder
@@ -558,6 +579,7 @@ export default class CupPhotoGrid extends LitElement {
     this.stored = e.detail;
     savePref(FOLDERS_PREF, e.detail);
     this.photos = [];
+    this.seen = new Set();
     this.next = undefined;
     this.anchor = undefined;
     if (this.scroller) this.scroller.scrollTop = 0;
