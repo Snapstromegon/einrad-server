@@ -2,13 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "vite-plus/test";
 import {
   canSplit,
-  deletions,
   splitBlocker,
   showsNeeded,
-  initialKeep,
-  keepIds,
-  mergeRows,
-  mergeSummary,
   needBody,
   reserveBody,
   planWarnings,
@@ -17,7 +12,6 @@ import {
   sessionNumber,
   sessionsOf,
   splitBody,
-  toggleKeep,
 } from "../src/ts/jury.ts";
 import { formatTime } from "../src/ts/utils.ts";
 
@@ -182,7 +176,6 @@ describe("jury sessions: splitting", () => {
       ]),
     );
     assert.deepEqual(ids(body), ["s2", "s1"]);
-    assert.deepEqual(mergeRows(u, body, [], []), []);
   });
 
   test("groups are ordered by number", () => {
@@ -269,203 +262,6 @@ describe("jury sessions: splitting", () => {
       reserve_dismounts: 0,
     });
     assert.equal(reserveBody(s, "technical", " ").reserve_technical, null);
-  });
-});
-
-describe("jury sessions: merging", () => {
-  const judges = [
-    { id: "j1", firstname: "Max", lastname: "Müller", club_name: "RV Nord" },
-    {
-      id: "j2",
-      firstname: "Erika",
-      lastname: "Mustermann",
-      club_name: "RV Süd",
-    },
-  ];
-  const s1 = session("s1", ["A"]);
-  const s2 = session("s2", ["B"]);
-  const s3 = session("s3", ["C"]);
-  const unit = { kind: "heat", id: "u", sessions: [s1, s2, s3] };
-  const a = (id, judge_id, session_id, task = "technical") => ({
-    id,
-    judge_id,
-    session_id,
-    unit_id: "u",
-    task,
-  });
-
-  test("a pure split has no rows", () => {
-    const body = splitBody(
-      { ...unit, sessions: [session("s1", ["A", "B"])] },
-      new Map([
-        ["A", 1],
-        ["B", 2],
-      ]),
-    );
-    assert.deepEqual(
-      mergeRows(
-        { ...unit, sessions: [session("s1", ["A", "B"])] },
-        body,
-        [a("x", "j1", "s1")],
-        judges,
-      ),
-      [],
-    );
-  });
-
-  test("a merge lists every assignment of the removed Durchgänge", () => {
-    const body = {
-      kind: "heat",
-      id: "u",
-      sessions: [
-        { id: "s1", category_ids: ["A", "B"] },
-        { id: "s3", category_ids: ["C"] },
-      ],
-    };
-    const rows = mergeRows(
-      unit,
-      body,
-      [
-        a("x1", "j1", "s2"),
-        a("x2", "j2", "s2", "performance"),
-        a("x3", "j1", "s1"),
-      ],
-      judges,
-    );
-    assert.deepEqual(
-      rows.map((r) => [
-        r.assignment_id,
-        r.judge_name,
-        r.club_name,
-        r.task,
-        r.from,
-        r.target_index,
-      ]),
-      [
-        ["x1", "Max Müller", "RV Nord", "technical", "B", 0],
-        ["x2", "Erika Mustermann", "RV Süd", "performance", "B", 0],
-      ],
-    );
-  });
-
-  test("the target is the group receiving most of the removed categories, tie earliest", () => {
-    const wide = session("s1", ["A", "B", "C", "D"]);
-    const other = session("s2", ["E"]);
-    const u = { kind: "heat", id: "u", sessions: [wide, other] };
-    const body = {
-      kind: "heat",
-      id: "u",
-      sessions: [
-        { category_ids: ["A"] },
-        { id: "s2", category_ids: ["B", "C", "E"] },
-        { category_ids: ["D"] },
-      ],
-    };
-    const rows = mergeRows(u, body, [a("x", "j1", "s1")], judges);
-    assert.equal(rows[0].target_index, 1);
-    const tie = {
-      ...body,
-      sessions: [
-        { category_ids: ["A", "B"] },
-        { id: "s2", category_ids: ["C", "D", "E"] },
-      ],
-    };
-    assert.equal(
-      mergeRows(u, tie, [a("x", "j1", "s1")], judges)[0].target_index,
-      0,
-    );
-  });
-
-  const rowsFor = (assignments) =>
-    mergeRows(
-      unit,
-      {
-        kind: "heat",
-        id: "u",
-        sessions: [{ id: "s1", category_ids: ["A", "B", "C"] }],
-      },
-      assignments,
-      judges,
-    );
-
-  test("initialKeep ticks everything", () => {
-    const rows = rowsFor([a("x1", "j1", "s2"), a("x2", "j2", "s3")]);
-    const keep = initialKeep(rows);
-    assert.deepEqual(
-      [...keep],
-      [
-        ["x1", { ticked: true, blocked: null }],
-        ["x2", { ticked: true, blocked: null }],
-      ],
-    );
-  });
-
-  test("a judge already in the target is unticked and disabled", () => {
-    const rows = rowsFor([
-      a("x1", "j1", "s2"),
-      a("own", "j1", "s1", "performance"),
-    ]);
-    assert.deepEqual(initialKeep(rows).get("x1"), {
-      ticked: false,
-      blocked: "duplicate",
-    });
-  });
-
-  test("a judge twice in the removed Durchgänge: the second is blocked until the first is unticked", () => {
-    const rows = rowsFor([
-      a("x1", "j1", "s2"),
-      a("x2", "j1", "s3", "performance"),
-    ]);
-    let keep = initialKeep(rows);
-    assert.deepEqual(keep.get("x1"), { ticked: true, blocked: null });
-    assert.deepEqual(keep.get("x2"), { ticked: false, blocked: "duplicate" });
-    keep = toggleKeep(keep, rows, "x1");
-    assert.deepEqual(keep.get("x1"), { ticked: false, blocked: null });
-    assert.deepEqual(keep.get("x2"), { ticked: true, blocked: null });
-    keep = toggleKeep(keep, rows, "x1");
-    assert.deepEqual(keep.get("x2"), { ticked: false, blocked: "duplicate" });
-    assert.deepEqual(keepIds(keep), ["x1"]);
-  });
-
-  test("toggleKeep ignores a disabled row", () => {
-    const rows = rowsFor([
-      a("x1", "j1", "s2"),
-      a("own", "j1", "s1", "performance"),
-    ]);
-    const keep = initialKeep(rows);
-    assert.deepEqual(toggleKeep(keep, rows, "x1").get("x1"), {
-      ticked: false,
-      blocked: "duplicate",
-    });
-  });
-
-  test("mergeSummary counts kept and deleted, singular and plural", () => {
-    const rows = rowsFor([
-      a("x1", "j1", "s2"),
-      a("x2", "j2", "s2"),
-      a("x3", "j1", "s3", "performance"),
-    ]);
-    const keep = initialKeep(rows);
-    assert.equal(
-      mergeSummary(rows, keep),
-      "2 Einteilungen werden übernommen, 1 wird gelöscht.",
-    );
-    const all = new Map(
-      [...keep].map(([id]) => [id, { ticked: true, blocked: null }]),
-    );
-    assert.equal(mergeSummary(rows, all), "3 Einteilungen werden übernommen.");
-    const one = new Map(
-      [...all].map(([id], i) => [id, { ticked: i === 0, blocked: null }]),
-    );
-    assert.equal(
-      mergeSummary(rows, one),
-      "1 Einteilung wird übernommen, 2 werden gelöscht.",
-    );
-    const none = new Map(
-      [...all].map(([id]) => [id, { ticked: false, blocked: null }]),
-    );
-    assert.equal(mergeSummary(rows, none), "3 werden gelöscht.");
-    assert.equal(mergeSummary([], new Map()), "");
   });
 });
 
@@ -587,43 +383,5 @@ describe("jury sessions: saving a split", () => {
 
   test("possible once loaded, also with no judges at all", () => {
     assert.equal(splitBlocker([[], [], { assignments: [] }], false), null);
-  });
-
-  test("an absence in a removed Durchgang is listed, to be deleted", () => {
-    const unit = unitOf(session("s1", ["A"]), session("s2", ["B"]));
-    const body = { sessions: [{ id: "s1", category_ids: ["A", "B"] }] };
-    const rows = mergeRows(
-      unit,
-      body,
-      [
-        {
-          id: "a",
-          judge_id: "j",
-          session_id: "s2",
-          task: "technical",
-          absent: true,
-        },
-      ],
-      [],
-    );
-    const keep = initialKeep(rows);
-    assert.deepEqual(keep.get("a"), { ticked: false, blocked: "absent" });
-    assert.deepEqual(deletions(keep), [{ id: "a", reason: "absent" }]);
-    assert.deepEqual(keepIds(toggleKeep(keep, rows, "a")), []);
-  });
-
-  test("a merge names what it deletes, and why", () => {
-    const keep = new Map([
-      ["a", { ticked: true, blocked: null }],
-      ["b", { ticked: false, blocked: null }],
-      ["c", { ticked: false, blocked: "duplicate" }],
-      ["d", { ticked: false, blocked: "absent" }],
-    ]);
-    assert.deepEqual(deletions(keep), [
-      { id: "b", reason: "unwanted" },
-      { id: "c", reason: "duplicate" },
-      { id: "d", reason: "absent" },
-    ]);
-    assert.deepEqual(keepIds(keep), ["a"]);
   });
 });

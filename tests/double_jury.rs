@@ -90,7 +90,7 @@ async fn setup() -> Setup {
                 { "category_ids": [categories[1]] },
                 { "category_ids": [categories[2]] },
             ],
-            "keep_assignment_ids": [],
+            "keep_assignments": [],
             "delete_assignments": [],
         }),
     )
@@ -560,7 +560,7 @@ async fn merge(s: &Setup, keep: usize, kept_assignments: Value) -> TestResponse 
         "set_jury_sessions",
         json!({
             "kind": "heat", "id": je["id"], "sessions": sessions,
-            "keep_assignment_ids": kept_assignments,
+            "keep_assignments": kept_assignments,
             "delete_assignments": [],
         }),
     )
@@ -608,7 +608,7 @@ async fn merging_refuses_a_move_that_puts_a_judge_twice_into_the_link() {
     // Merging everything into `a` would move Max's assignment of `c` there.
     let moved = assignment(&s, &max, c).await["id"].clone();
     refused(
-        &merge(&s, 1, json!([moved])).await,
+        &merge(&s, 1, json!([{ "id": moved, "seat": 1 }])).await,
         StatusCode::CONFLICT,
         ONE_SESSION,
     );

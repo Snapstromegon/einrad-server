@@ -225,7 +225,7 @@ async fn split(app: &TestApp, admin: &str, unit: &Value, groups: &[&[&str]]) {
             "/api/command/set_jury_sessions",
             json!({
                 "kind": unit["kind"], "id": unit["id"], "sessions": sessions,
-                "keep_assignment_ids": [], "delete_assignments": [],
+                "keep_assignments": [], "delete_assignments": [],
             }),
             Some(admin),
         )

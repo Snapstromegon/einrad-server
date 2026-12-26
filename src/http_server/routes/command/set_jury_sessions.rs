@@ -5,9 +5,9 @@ use utoipa::ToSchema;
 
 use crate::{
     http_server::{ClientError, HttpError, extractor::auth::Granted},
-    ids::{JuryAssignmentId, JuryUnitId},
+    ids::JuryUnitId,
     jury::{JuryEnabled, JuryUnitKind},
-    jury_sessions::{self, DeleteAssignment, SessionSplit, SplitResult},
+    jury_sessions::{self, DeleteAssignment, KeepAssignment, SessionSplit, SplitResult},
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     roles::permit,
 };
@@ -22,18 +22,21 @@ pub struct SetJurySessionsBody {
     /// Durchgang's assignments and overrides; without an `id` it is new; the
     /// unit's Durchgänge that are not listed are removed (merged).
     pub sessions: Vec<SessionSplit>,
-    /// The assignments of the removed Durchgänge to keep. They move to the
-    /// listed Durchgang that receives most of the removed one's categories.
-    pub keep_assignment_ids: Vec<JuryAssignmentId>,
-    /// The assignments of the removed Durchgänge to delete, each with why.
-    /// Each of their assignments is in exactly one of the two lists; an absent
-    /// one can only be deleted, with the reason `absent`.
+    /// What a merge keeps, each with its seat: of the removed Durchgänge,
+    /// which move to the listed Durchgang that receives most of the removed
+    /// one's categories, and of that Durchgang itself, on their present seat.
+    /// Empty when no Durchgang is removed.
+    pub keep_assignments: Vec<KeepAssignment>,
+    /// What a merge deletes, each with why. Every assignment of these
+    /// Durchgänge is in exactly one of the two lists. An absent one of a
+    /// removed Durchgang can only be deleted, with the reason `absent`; one of
+    /// the remaining Durchgang is not listed.
     pub delete_assignments: Vec<DeleteAssignment>,
 }
 
 /// Split a jury unit into Durchgänge (jury sessions) or merge them again,
 /// in one step. A merge that would seat a judge twice in a Double jury, or
-/// that doesn't say for every assignment whether to keep or delete it, is
+/// whose seats don't match the current plan, is
 /// refused (409). Jury lead.
 #[utoipa::path(
     post,
@@ -68,7 +71,7 @@ pub async fn set_jury_sessions(
         body.kind,
         body.id,
         body.sessions,
-        body.keep_assignment_ids,
+        body.keep_assignments,
         body.delete_assignments,
     )
     .await?;

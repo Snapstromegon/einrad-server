@@ -550,7 +550,7 @@ async fn seats_are_numbered_per_task_and_per_session() {
                     { "id": f.session, "category_ids": [emu17] },
                     { "id": null, "category_ids": [emu23] },
                 ],
-                "keep_assignment_ids": [],
+                "keep_assignments": [],
                 "delete_assignments": [],
             }),
             Some(&f.admin),
@@ -636,7 +636,7 @@ impl Fixture {
                         { "id": self.session, "category_ids": [emu17] },
                         { "id": null, "category_ids": [emu23] },
                     ],
-                    "keep_assignment_ids": [],
+                    "keep_assignments": [],
                     "delete_assignments": [],
                 }),
                 Some(&self.admin),
@@ -1052,18 +1052,12 @@ async fn other_tasks_are_not_affected() {
     assert_eq!(f.edit_unit(5, 0, 2, 2).await.status, StatusCode::OK);
 }
 
-// ---------- Re-merge gives moved assignments free seats ----------
-
-const MERGE_NO_SEATS: &str = "Im Durchgang Neu gibt es nicht genug freie Plätze für Technik: Anna Beispiel bekommt keinen Platz.";
+// ---------- A merge saves the seats its question showed ----------
 
 impl Fixture {
     /// Saves the split of the unit: groups of (existing Durchgang or new,
-    /// categories), keeping these assignments.
-    async fn save_split(&self, groups: Value, keep: Vec<Value>) -> common::TestResponse {
-        self.save_split_deleting(groups, keep, vec![]).await
-    }
-
-    async fn save_split_deleting(
+    /// categories), and what happens to the assignments of a merge.
+    async fn save_split(
         &self,
         groups: Value,
         keep: Vec<Value>,
@@ -1074,7 +1068,7 @@ impl Fixture {
                 "/api/command/set_jury_sessions",
                 json!({
                     "kind": self.unit["kind"], "id": self.unit["id"],
-                    "sessions": groups, "keep_assignment_ids": keep,
+                    "sessions": groups, "keep_assignments": keep,
                     "delete_assignments": delete,
                 }),
                 Some(&self.admin),
@@ -1098,104 +1092,23 @@ async fn no_duplicate_seats(app: &TestApp) {
     assert!(duplicates.is_empty());
 }
 
-#[tokio::test]
-async fn a_moved_assignment_keeps_its_seat_when_it_is_free() {
-    let mut f = Fixture::new().await;
-    let second = f.split_in_two().await;
-    let max = f.judge("Max", "Müller", true).await;
-    assert_eq!(
-        f.assign(&max, &second, "technical", Some(2)).await.status,
-        StatusCode::OK
-    );
-    let id = f.id_of(&max, &second).await;
-    let emu17 = f.app.category_id("EMU17").await;
-    let emu23 = f.app.category_id("EMU23").await;
-
-    let response = f
-        .save_split(
-            json!([{ "id": f.session, "category_ids": [emu17, emu23] }]),
-            vec![id],
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(f.seat_of(&max, &f.session).await.as_deref(), Some("T2"));
-    no_duplicate_seats(&f.app).await;
+fn at(id: &Value, seat: i64) -> Value {
+    json!({ "id": id, "seat": seat })
 }
 
-#[tokio::test]
-async fn a_moved_assignment_gets_the_lowest_free_seat_when_its_seat_is_taken() {
-    let mut f = Fixture::new().await;
-    let second = f.split_in_two().await;
-    let erika = f.judge("Erika", "Mustermann", true).await;
-    let max = f.judge("Max", "Müller", true).await;
-    f.assign_ok(&erika, "technical", Some(1)).await;
-    assert_eq!(
-        f.assign(&max, &second, "technical", Some(1)).await.status,
-        StatusCode::OK
-    );
-    let id = f.id_of(&max, &second).await;
-    let emu17 = f.app.category_id("EMU17").await;
-    let emu23 = f.app.category_id("EMU23").await;
-
-    let response = f
-        .save_split(
-            json!([{ "id": f.session, "category_ids": [emu17, emu23] }]),
-            vec![id],
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(f.seat_of(&erika, &f.session).await.as_deref(), Some("T1"));
-    assert_eq!(f.seat_of(&max, &f.session).await.as_deref(), Some("T2"));
-    no_duplicate_seats(&f.app).await;
+/// Erika on T1 and Max on T2 of the Durchgang that stays, Anna on T1 of the
+/// other one; the unit needs two technical judges.
+struct FullMerge {
+    f: Fixture,
+    /// Both groups in the first Durchgang.
+    merged: Value,
+    erika: Value,
+    max: Value,
+    anna: Value,
+    rows: [Value; 3],
 }
 
-#[tokio::test]
-async fn two_moved_assignments_do_not_collide() {
-    let mut f = Fixture::with_categories(&["EMU17", "EMU19", "EMU23"]).await;
-    let emu17 = f.app.category_id("EMU17").await;
-    let emu19 = f.app.category_id("EMU19").await;
-    let emu23 = f.app.category_id("EMU23").await;
-    let d1 = f.session.clone();
-    let response = f
-        .save_split(
-            json!([
-                { "id": d1, "category_ids": [emu17] },
-                { "id": null, "category_ids": [emu19] },
-                { "id": null, "category_ids": [emu23] },
-            ]),
-            vec![],
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    f.reload_unit().await;
-    let sessions: Vec<Value> = f.unit["sessions"].as_array().unwrap().clone();
-    assert_eq!(sessions.len(), 3);
-    let (d2, d3) = (sessions[1]["id"].clone(), sessions[2]["id"].clone());
-    let erika = f.judge("Erika", "Mustermann", true).await;
-    let max = f.judge("Max", "Müller", true).await;
-    let anna = f.judge("Anna", "Beispiel", true).await;
-    for (judge, session) in [(&erika, &d1), (&max, &d2), (&anna, &d3)] {
-        let response = f.assign(judge, session, "technical", Some(1)).await;
-        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    }
-    let keep = vec![f.id_of(&max, &d2).await, f.id_of(&anna, &d3).await];
-
-    let response = f
-        .save_split(
-            json!([{ "id": d1, "category_ids": [emu17, emu19, emu23] }]),
-            keep,
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    // By old seat, then assignment id: Max before Anna.
-    assert_eq!(f.seat_of(&erika, &d1).await.as_deref(), Some("T1"));
-    assert_eq!(f.seat_of(&max, &d1).await.as_deref(), Some("T2"));
-    assert_eq!(f.seat_of(&anna, &d1).await.as_deref(), Some("T3"));
-    no_duplicate_seats(&f.app).await;
-}
-
-#[tokio::test]
-async fn a_merge_that_leaves_no_free_seat_is_refused() {
+async fn full_merge() -> FullMerge {
     let mut f = Fixture::new().await;
     f.set_unit_needed(2, 2, 2, true).await;
     let second = f.split_in_two().await;
@@ -1204,135 +1117,112 @@ async fn a_merge_that_leaves_no_free_seat_is_refused() {
     let anna = f.judge("Anna", "Beispiel", true).await;
     f.assign_ok(&erika, "technical", Some(1)).await;
     f.assign_ok(&max, "technical", Some(2)).await;
-    assert_eq!(
-        f.assign(&anna, &second, "technical", Some(1)).await.status,
-        StatusCode::OK
-    );
-    let id = f.id_of(&anna, &second).await;
+    let response = f.assign(&anna, &second, "technical", Some(1)).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let rows = [
+        f.id_of(&erika, &f.session).await,
+        f.id_of(&max, &f.session).await,
+        f.id_of(&anna, &second).await,
+    ];
     let emu17 = f.app.category_id("EMU17").await;
     let emu23 = f.app.category_id("EMU23").await;
     let merged = json!([{ "id": f.session, "category_ids": [emu17, emu23] }]);
-    let before = assignments_state(&f.app).await;
-    let sessions_before = texts(&f.app.db, "SELECT hex(id) FROM jury_sessions ORDER BY 1").await;
-
-    let response = f.save_split(merged.clone(), vec![id.clone()]).await;
-    assert_eq!(response.status, REFUSED, "{:?}", response.body);
-    assert_eq!(message(&response), MERGE_NO_SEATS);
-    assert_eq!(assignments_state(&f.app).await, before);
-    assert_eq!(
-        texts(&f.app.db, "SELECT hex(id) FROM jury_sessions ORDER BY 1").await,
-        sessions_before
-    );
-
-    // Not kept, it merges and Anna's assignment is deleted.
-    let unwanted = json!({ "id": id, "reason": "unwanted" });
-    let response = f.save_split_deleting(merged, vec![], vec![unwanted]).await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(f.seat_of(&anna, &f.session).await, None);
-    assert_eq!(plan(&f.app, &f.admin).await.len(), 2);
+    FullMerge {
+        f,
+        merged,
+        erika,
+        max,
+        anna,
+        rows,
+    }
 }
 
 #[tokio::test]
-async fn a_refused_merge_names_the_categories_of_a_split_target() {
-    let mut f = Fixture::with_categories(&["EMU17", "EMU19", "EMU23"]).await;
-    f.set_unit_needed(2, 2, 2, true).await;
-    let emu17 = f.app.category_id("EMU17").await;
-    let emu19 = f.app.category_id("EMU19").await;
-    let emu23 = f.app.category_id("EMU23").await;
-    let d1 = f.session.clone();
-    let response = f
-        .save_split(
-            json!([
-                { "id": d1, "category_ids": [emu17] },
-                { "id": null, "category_ids": [emu19] },
-                { "id": null, "category_ids": [emu23] },
-            ]),
-            vec![],
+async fn a_merge_seats_everyone_where_the_question_showed() {
+    let m = full_merge().await;
+    let [erika_row, max_row, anna_row] = &m.rows;
+    // Erika gives up T1 for Anna.
+    let response =
+        m.f.save_split(
+            m.merged.clone(),
+            vec![at(max_row, 2), at(anna_row, 1)],
+            vec![json!({ "id": erika_row, "reason": "unwanted" })],
         )
         .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    f.reload_unit().await;
-    let d2 = f.unit["sessions"][1]["id"].clone();
-    let erika = f.judge("Erika", "Mustermann", true).await;
-    let max = f.judge("Max", "Müller", true).await;
-    let anna = f.judge("Anna", "Beispiel", true).await;
-    f.assign_ok(&erika, "technical", Some(1)).await;
-    f.assign_ok(&max, "technical", Some(2)).await;
-    assert_eq!(
-        f.assign(&anna, &d2, "technical", Some(1)).await.status,
-        StatusCode::OK
-    );
-    let id = f.id_of(&anna, &d2).await;
-    let before = assignments_state(&f.app).await;
-
-    // EMU19 joins EMU17, which has no free technical seat; EMU23 stays apart.
-    let response = f
-        .save_split(
-            json!([
-                { "id": d1, "category_ids": [emu17, emu19] },
-                { "id": null, "category_ids": [emu23] },
-            ]),
-            vec![id],
-        )
-        .await;
-    assert_eq!(response.status, REFUSED, "{:?}", response.body);
-    let text = message(&response);
-    assert!(text.contains("Im Durchgang EMU17, EMU19 "), "{text}");
-    assert!(
-        text.contains("Anna Beispiel bekommt keinen Platz"),
-        "{text}"
-    );
-    assert_eq!(assignments_state(&f.app).await, before);
+    assert_eq!(response.body, json!({ "moved": 1, "deleted": 1 }));
+    let first = &m.f.session;
+    assert_eq!(m.f.seat_of(&m.anna, first).await.as_deref(), Some("T1"));
+    assert_eq!(m.f.seat_of(&m.max, first).await.as_deref(), Some("T2"));
+    assert_eq!(m.f.seat_of(&m.erika, first).await, None);
+    no_duplicate_seats(&m.f.app).await;
 }
 
 #[tokio::test]
-async fn moved_seats_follow_the_target_of_each_assignment() {
-    let mut f = Fixture::with_categories(&["EMU17", "EMU19", "EMU21", "EMU23"]).await;
-    let c17 = f.app.category_id("EMU17").await;
-    let c19 = f.app.category_id("EMU19").await;
-    let c21 = f.app.category_id("EMU21").await;
-    let c23 = f.app.category_id("EMU23").await;
-    let first = f.session.clone();
-    let response = f
-        .save_split(
-            json!([
-                { "id": first, "category_ids": [c17, c19, c21] },
-                { "id": null, "category_ids": [c23] },
-            ]),
-            vec![],
-        )
-        .await;
-    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    f.reload_unit().await;
-    let second = f.unit["sessions"][1]["id"].clone();
-    let max = f.judge("Max", "Müller", true).await;
-    let erika = f.judge("Erika", "Mustermann", true).await;
-    assert_eq!(
-        f.assign(&max, &first, "technical", Some(1)).await.status,
-        StatusCode::OK
-    );
-    assert_eq!(
-        f.assign(&erika, &second, "technical", Some(1)).await.status,
-        StatusCode::OK
-    );
-    let id = f.id_of(&max, &first).await;
+async fn a_judge_without_a_free_seat_is_deleted_only_while_it_is_full() {
+    let m = full_merge().await;
+    let [erika_row, max_row, anna_row] = &m.rows;
+    let full = vec![json!({ "id": anna_row, "reason": "full" })];
+    let keep = vec![at(erika_row, 1), at(max_row, 2)];
 
-    // The first Durchgang goes: EMU17 to a new group, EMU19 and EMU21 to the
-    // second, which receives most of its categories; Max's seat 1 is taken
-    // there by Erika.
-    let response = f
-        .save_split(
-            json!([
-                { "id": null, "category_ids": [c17] },
-                { "id": second, "category_ids": [c19, c21, c23] },
-            ]),
-            vec![id],
-        )
-        .await;
+    // A colleague adds a seat while the question is open.
+    m.f.set_unit_needed(3, 2, 2, true).await;
+    let before = assignments_state(&m.f.app).await;
+    let stale =
+        m.f.save_split(m.merged.clone(), keep.clone(), full.clone())
+            .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
+    assert_eq!(assignments_state(&m.f.app).await, before);
+
+    m.f.set_unit_needed(2, 2, 2, true).await;
+    let response = m.f.save_split(m.merged, keep, full).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
-    assert_eq!(f.seat_of(&max, &second).await.as_deref(), Some("T2"));
-    assert_eq!(f.seat_of(&erika, &second).await.as_deref(), Some("T1"));
-    no_duplicate_seats(&f.app).await;
+    assert_eq!(m.f.seat_of(&m.anna, &m.f.session).await, None);
+    assert_eq!(plan(&m.f.app, &m.f.admin).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_merge_that_does_not_show_the_current_seats_is_refused() {
+    let m = full_merge().await;
+    let [erika_row, max_row, anna_row] = &m.rows;
+    let before = assignments_state(&m.f.app).await;
+    let unwanted = |id: &Value| json!({ "id": id, "reason": "unwanted" });
+    for (label, keep, delete, status) in [
+        (
+            "who stays is not named",
+            vec![],
+            vec![unwanted(anna_row)],
+            StatusCode::CONFLICT,
+        ),
+        (
+            "who stays sits elsewhere",
+            vec![at(erika_row, 2)],
+            vec![unwanted(max_row), unwanted(anna_row)],
+            StatusCode::CONFLICT,
+        ),
+        (
+            "beyond the needed seats",
+            vec![at(erika_row, 1), at(max_row, 2), at(anna_row, 3)],
+            vec![],
+            StatusCode::CONFLICT,
+        ),
+        (
+            "no seat zero",
+            vec![at(erika_row, 1), at(max_row, 2), at(anna_row, 0)],
+            vec![],
+            StatusCode::CONFLICT,
+        ),
+        (
+            "one seat twice",
+            vec![at(erika_row, 1), at(max_row, 2), at(anna_row, 1)],
+            vec![],
+            REFUSED,
+        ),
+    ] {
+        let response = m.f.save_split(m.merged.clone(), keep, delete).await;
+        assert_eq!(response.status, status, "{label}: {:?}", response.body);
+        assert_eq!(assignments_state(&m.f.app).await, before, "{label}");
+    }
 }
 
 // ---------- Published plan data: seat, day, block and time ----------

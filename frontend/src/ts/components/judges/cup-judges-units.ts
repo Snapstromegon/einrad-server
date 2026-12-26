@@ -1,18 +1,18 @@
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, property, query, state } from "lit/decorators.js";
+import {
+  customElement,
+  property,
+  query,
+  queryAll,
+  state,
+} from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
 import {
   canSplit,
   closedReason,
-  deletions,
-  initialKeep,
-  type KeepState,
-  keepIds,
-  mergeRows,
-  mergeSummary,
-  type MergeRow,
   needBody,
   reserveBody,
   reserveFor,
@@ -27,11 +27,22 @@ import {
   splitBody,
   stillEdited,
   TASKS,
-  toggleKeep,
   taskLabels,
   taskNames,
   unitName,
 } from "../../jury";
+import {
+  deletions,
+  initialMerge,
+  keeps,
+  mergeAsks,
+  type MergeRow,
+  mergeRows,
+  type MergeState,
+  mergeSummary,
+  toggleMerge,
+} from "../../jury-merge";
+import { type Seat, seatRow } from "../../jury-seats";
 import { adminStyles } from "../../styles/admin";
 import { iconStyles, resetStyles } from "../../styles/base";
 import { cardTableStyles } from "../../styles/card-table";
@@ -67,6 +78,16 @@ const fieldsOf = (unit: JuryUnit): JuryUnitFields => ({
   reserve_performance: unit.reserve_performance,
   reserve_dismounts: unit.reserve_dismounts,
 });
+
+/** The open question of a merge. */
+interface Merging {
+  body: SessionSplitBody;
+  rows: MergeRow[];
+  state: MergeState;
+  /** The unit and plan the question is about. */
+  unit: JuryUnit;
+  assignments: JuryPlan["assignments"];
+}
 
 /**
  * The jury units (heats' Vorläufe and finals) judges register for: their
@@ -126,19 +147,40 @@ export default class CupJudgesUnits extends LitElement {
         min-width: 0;
       }
 
-      cup-dialog ul {
-        list-style: none;
-        padding: 0;
-        margin: 0 0 1rem;
-        display: grid;
-        gap: 0.5rem;
+      .merge-seats {
+        width: 100%;
+        margin: 0.75rem 0;
+        border-collapse: collapse;
+      }
+
+      .merge-seats :is(th, td) {
+        padding: 0.25rem 0.5rem 0.25rem 0;
+        border-bottom: 1px solid var(--color-border);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .merge-seats caption {
+        padding-bottom: 0.25rem;
+        text-align: left;
+        font-weight: 600;
+      }
+
+      .merge-seats input {
+        flex: none;
+        width: auto;
+        margin: 0.2em 0 0;
+      }
+
+      .merge-seats tr.moves td {
+        background: var(--color-primary-soft);
       }
 
       cup-dialog {
-        --dialog-width: 36rem;
+        --dialog-width: 44rem;
       }
 
-      cup-dialog li label {
+      .merge-seats label {
         display: flex;
         gap: 0.5rem;
         align-items: flex-start;
@@ -168,12 +210,10 @@ export default class CupJudgesUnits extends LitElement {
   /** Categories whose typed Durchgang number is not 1 to 9. */
   @state() private invalidChoice = new Set<string>();
   /** A split that merges Durchgänge with Einteilungen, awaiting the keep list. */
-  @state() private merging: {
-    body: SessionSplitBody;
-    rows: MergeRow[];
-    keep: KeepState;
-  } | null = null;
+  @state() private merging: Merging | null = null;
 
+  @queryAll(".merge-seats input")
+  private mergeTicks!: NodeListOf<HTMLInputElement>;
   @query("cup-dialog") private dialog?: CupDialog;
 
   override willUpdate() {
@@ -481,54 +521,46 @@ export default class CupJudgesUnits extends LitElement {
       </div>`;
   }
 
-  /** The keep list of a merge: which Einteilungen move on, which are deleted. */
+  /** A merge, seat by seat: who sits where afterwards, and who gets no seat. */
   private renderMergeDialog() {
     const merging = this.merging;
     if (!merging) {
       return nothing;
     }
-    const { rows, keep } = merging;
-    const items = rows.map((row) => {
-      const state = keep.get(row.assignment_id);
-      return html`<li>
-        <label
-          ><input
-            type="checkbox"
-            .checked=${state?.ticked ?? false}
-            ?disabled=${!!state?.blocked}
-            data-id=${row.assignment_id}
-            @change=${this.onKeepToggle}
-          />
-          <span
-            >${row.judge_name} (${row.club_name}) – ${taskNames[row.task]}, aus
-            ${row.from}${
-              state?.blocked
-                ? html`<br /><small class="muted"
-                      >${
-                        state.blocked === "absent"
-                          ? "Als fehlend vermerkt; der Vermerk wird gelöscht"
-                          : "Schon im verbleibenden Durchgang eingeteilt"
-                      }</small
-                    >`
-                : nothing
-            }</span
-          ></label
-        >
-      </li>`;
-    });
+    const { rows, state } = merging;
+    const targets = [...new Set(rows.map((row) => row.target_index))];
+    const merged = targets.map((i) => this.renderMergedSession(merging, i));
+    const leftOut = rows
+      .filter((row) => state.get(row.assignment_id)!.seat === null)
+      .map(
+        (row) => html`<tr>
+          <td>${this.renderMergeTick(row, state)}</td>
+          <td>${row.from}</td>
+        </tr>`,
+      );
     return html`<cup-dialog
       heading="Durchgänge zusammenführen"
       warning
       @closed=${this.onMergeClosed}
     >
       <p>
-        Welche Einteilungen sollen im verbleibenden Durchgang bleiben? Die
-        anderen werden gelöscht.
+        So sitzt die Jury nach dem Zusammenführen. Wer abgewählt wird, verliert
+        die Einteilung; frei werdende Plätze werden neu vergeben.
       </p>
-      <ul>
-        ${items}
-      </ul>
-      <p><b>${mergeSummary(rows, keep)}</b></p>
+      ${merged}
+      ${
+        leftOut.length
+          ? html`<table class="merge-seats">
+            <tbody>
+              <tr>
+                <th colspan="2">Ohne Platz, die Einteilung wird gelöscht</th>
+              </tr>
+              ${leftOut}
+            </tbody>
+          </table>`
+          : nothing
+      }
+      <p role="status"><b>${mergeSummary(rows, state)}</b></p>
       <button slot="actions" class="btn" @click=${this.closeMerge}>
         Abbrechen
       </button>
@@ -541,6 +573,90 @@ export default class CupJudgesUnits extends LitElement {
         Zusammenführen
       </button>
     </cup-dialog>`;
+  }
+
+  /** All seats of a merged Durchgang, as they are filled afterwards. */
+  private renderMergedSession(
+    { unit, body, rows, state, assignments }: Merging,
+    index: number,
+  ) {
+    const { id, category_ids } = body.sessions[index];
+    const target = sessionsOf(unit).find((s) => s.id === id);
+    const session = { ...unit, ...target, id: "merged" };
+    const rowById = new Map(
+      rows
+        .filter((row) => row.target_index === index)
+        .map((row) => [row.assignment_id, row]),
+    );
+    const seated = assignments.flatMap((a) => {
+      const seat = rowById.has(a.id) ? state.get(a.id)!.seat : null;
+      return seat === null ? [] : [{ ...a, session_id: session.id, seat }];
+    });
+    const renderSeat = ({ label, assignment }: Seat) => {
+      const row = assignment && rowById.get(assignment.id);
+      return row
+        ? html`<tr class=${row.stays ? "" : "moves"}>
+            <td><b>${label}</b></td>
+            <td>${this.renderMergeTick(row, state)}</td>
+            <td>${row.from}</td>
+          </tr>`
+        : html`<tr class="muted">
+            <td>${label}</td>
+            <td colspan="2">frei</td>
+          </tr>`;
+    };
+    const seats = TASKS.flatMap((task) =>
+      seatRow(session, task, seated, 0),
+    ).map(renderSeat);
+    const names = sessionsOf(unit)
+      .flatMap((s) => s.categories)
+      .filter((c) => category_ids.includes(c.id))
+      .map((c) => c.name);
+    return html`<table class="merge-seats">
+      <caption>
+        Durchgang ${names.join(", ")}
+      </caption>
+      <thead>
+        <tr>
+          <th>Platz</th>
+          <th>JurorIn</th>
+          <th>Bisher</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${seats}
+      </tbody>
+    </table>`;
+  }
+
+  private renderMergeTick(row: MergeRow, state: MergeState) {
+    const { seat, blocked } = state.get(row.assignment_id)!;
+    const reason =
+      blocked === "absent"
+        ? "Als fehlend vermerkt; der Vermerk wird gelöscht"
+        : blocked === "duplicate"
+          ? "Schon in diesem Durchgang eingeteilt"
+          : blocked === "full"
+            ? `Kein freier ${row.reserve ? "Ersatzplatz" : "Platz"} für ${taskNames[row.task]}; dafür jemand anderen abwählen`
+            : null;
+    // Seats change hands: a reused checkbox would keep the other one's tick.
+    return keyed(
+      row.assignment_id,
+      html`<label
+      ><input
+        type="checkbox"
+        .checked=${seat !== null}
+        ?disabled=${blocked !== null}
+        data-id=${row.assignment_id}
+        @change=${this.onMergeToggle}
+      />
+      <span
+        >${row.judge_name} (${row.club_name})${
+          reason ? html`<br /><small class="muted">${reason}</small>` : nothing
+        }</span
+      ></label
+    >`,
+    );
   }
 
   private onRegistrableChange(e: Event) {
@@ -611,23 +727,24 @@ export default class CupJudgesUnits extends LitElement {
     }
     const body = splitBody(unit, this.choice);
     const rows = mergeRows(unit, body, assignments, judges);
-    if (rows.length) {
-      this.merging = { body, rows, keep: initialKeep(rows) };
+    const state = initialMerge(rows);
+    if (mergeAsks(rows)) {
+      this.merging = { body, rows, state, unit, assignments };
       return;
     }
-    await this.postSplit(body, [], []);
+    await this.postSplit(body, state);
   }
 
-  private async postSplit(
-    body: SessionSplitBody,
-    keep_assignment_ids: string[],
-    delete_assignments: schemas.DeleteAssignment[],
-  ) {
+  private async postSplit(body: SessionSplitBody, state: MergeState) {
     const result = await this.change(
       () =>
         unwrap(
           client.setJurySessions({
-            body: { ...body, keep_assignment_ids, delete_assignments },
+            body: {
+              ...body,
+              keep_assignments: keeps(state),
+              delete_assignments: deletions(state),
+            },
           }),
         ),
       "Durchgänge speichern",
@@ -645,7 +762,7 @@ export default class CupJudgesUnits extends LitElement {
     }
   }
 
-  private onKeepToggle(e: Event) {
+  private async onMergeToggle(e: Event) {
     const merging = this.merging;
     if (!merging) {
       return;
@@ -653,8 +770,11 @@ export default class CupJudgesUnits extends LitElement {
     const id = (e.target as HTMLElement).dataset.id!;
     this.merging = {
       ...merging,
-      keep: toggleKeep(merging.keep, merging.rows, id),
+      state: toggleMerge(merging.state, merging.rows, id),
     };
+    // The row moved to another table: keep the focus on it.
+    await this.updateComplete;
+    [...this.mergeTicks].find((input) => input.dataset.id === id)?.focus();
   }
 
   private async onMergeConfirm() {
@@ -663,11 +783,7 @@ export default class CupJudgesUnits extends LitElement {
       return;
     }
     this.closeMerge();
-    await this.postSplit(
-      merging.body,
-      keepIds(merging.keep),
-      deletions(merging.keep),
-    );
+    await this.postSplit(merging.body, merging.state);
   }
 
   private onMergeClosed() {

@@ -507,7 +507,7 @@ async fn split(
 ) -> common::TestResponse {
     let body = json!({
         "kind": unit["kind"], "id": unit["id"], "sessions": sessions,
-        "keep_assignment_ids": keep.unwrap_or_else(|| json!([])),
+        "keep_assignments": keep.unwrap_or_else(|| json!([])),
         "delete_assignments": [],
     });
     app.post("/api/command/set_jury_sessions", body, Some(admin))
@@ -795,7 +795,7 @@ async fn merging_moves_only_the_kept_assignments_and_deletes_the_rest() {
     let response = merge_split(
         &s,
         json!([group(None, &[s.emu17, s.emu23])]),
-        &[&max_id, &anna_id],
+        &[(&max_id, 1), (&anna_id, 1)],
         &[(&erika_id, "unwanted")],
     )
     .await;
@@ -831,7 +831,7 @@ async fn merging_into_a_surviving_session_moves_the_kept_assignments_there() {
         &s.admin,
         &s.unit,
         json!([group(Some(&s.first), &[s.emu17, s.emu23])]),
-        Some(json!([id])),
+        Some(json!([{ "id": id, "seat": 1 }])),
     )
     .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
@@ -876,7 +876,7 @@ async fn a_merge_that_also_splits_sends_kept_assignments_to_the_group_with_most_
         &admin,
         &unit,
         json!([group(None, &[c17]), group(Some(&second), &[c19, c21, c23])]),
-        Some(json!([id])),
+        Some(json!([{ "id": id, "seat": 1 }])),
     )
     .await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
@@ -900,7 +900,7 @@ async fn merging_refuses_a_duplicate_judge_in_the_target() {
         &s.admin,
         &s.unit,
         merged.clone(),
-        Some(json!([first_id, second_id])),
+        Some(json!([{ "id": first_id, "seat": 1 }, { "id": second_id, "seat": 1 }])),
     )
     .await;
     assert_eq!(
@@ -923,7 +923,7 @@ async fn merging_refuses_a_duplicate_judge_in_the_target() {
         &s.admin,
         &s.unit,
         merged.clone(),
-        Some(json!([first_id, second_id])),
+        Some(json!([{ "id": first_id, "seat": 1 }, { "id": second_id, "seat": 1 }])),
     )
     .await;
     assert_eq!(
@@ -936,7 +936,7 @@ async fn merging_refuses_a_duplicate_judge_in_the_target() {
     assert_eq!(state(&s.app).await, before);
 
     // With only one of them kept it succeeds.
-    let response = merge_split(&s, merged, &[&second_id], &[(&first_id, "unwanted")]).await;
+    let response = merge_split(&s, merged, &[(&second_id, 1)], &[(&first_id, "unwanted")]).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     assert_eq!(response.body, json!({ "moved": 1, "deleted": 1 }));
 }
@@ -947,6 +947,7 @@ async fn merging_refuses_a_duplicate_with_the_judge_already_in_the_target() {
     let max = add_judge(&s.app, &s.club.0, s.club.1, "Max", "Müller", true).await;
     assign_ok(&s.app, &s.admin, &max, &s.first, "technical").await;
     assign_ok(&s.app, &s.admin, &max, &s.second, "performance").await;
+    let first_id = assignment_id(&s.app, &s.admin, &max, &s.first).await;
     let second_id = assignment_id(&s.app, &s.admin, &max, &s.second).await;
     let before = state(&s.app).await;
     // The first survives with Max in it; the kept one would make it two.
@@ -955,7 +956,7 @@ async fn merging_refuses_a_duplicate_with_the_judge_already_in_the_target() {
         &s.admin,
         &s.unit,
         json!([group(Some(&s.first), &[s.emu17, s.emu23])]),
-        Some(json!([second_id])),
+        Some(json!([{ "id": first_id, "seat": 1 }, { "id": second_id, "seat": 1 }])),
     )
     .await;
     assert_eq!(
@@ -987,7 +988,6 @@ async fn merging_refuses_a_foreign_assignment_id() {
     let elsewhere = assignment_id(&s.app, &s.admin, &erika, &other["sessions"][0]["id"]).await;
     let before = state(&s.app).await;
     for (label, id) in [
-        ("surviving", surviving),
         ("another unit", elsewhere),
         ("unknown", json!(Uuid::now_v7())),
     ] {
@@ -996,7 +996,7 @@ async fn merging_refuses_a_foreign_assignment_id() {
             &s.admin,
             &s.unit,
             json!([group(Some(&s.first), &[s.emu17, s.emu23])]),
-            Some(json!([id])),
+            Some(json!([{ "id": surviving, "seat": 1 }, { "id": id, "seat": 2 }])),
         )
         .await;
         assert_eq!(response.status, StatusCode::CONFLICT, "{label}");
@@ -1174,16 +1174,20 @@ fn into_first(s: &Split) -> Value {
 async fn merge_split(
     s: &Split,
     sessions: Value,
-    keep: &[&Value],
+    keep: &[(&Value, i64)],
     delete: &[(&Value, &str)],
 ) -> common::TestResponse {
+    let keep: Vec<Value> = keep
+        .iter()
+        .map(|(id, seat)| json!({ "id": id, "seat": seat }))
+        .collect();
     let delete: Vec<Value> = delete
         .iter()
         .map(|(id, reason)| json!({ "id": id, "reason": reason }))
         .collect();
     let body = json!({
         "kind": s.unit["kind"], "id": s.unit["id"], "sessions": sessions,
-        "keep_assignment_ids": keep, "delete_assignments": delete,
+        "keep_assignments": keep, "delete_assignments": delete,
     });
     s.app
         .post("/api/command/set_jury_sessions", body, Some(&s.admin))
@@ -1202,7 +1206,13 @@ async fn a_merge_never_deletes_an_assignment_it_does_not_name() {
     assert_eq!(state(&s.app).await, before);
 
     let max_row = assignment_id(&s.app, &s.admin, &max, &s.second).await;
-    let both = merge_split(&s, into_first(&s), &[&max_row], &[(&max_row, "unwanted")]).await;
+    let both = merge_split(
+        &s,
+        into_first(&s),
+        &[(&max_row, 1)],
+        &[(&max_row, "unwanted")],
+    )
+    .await;
     assert_eq!(both.status, StatusCode::CONFLICT, "{:?}", both.body);
     assert_eq!(state(&s.app).await, before);
 
@@ -1222,7 +1232,7 @@ async fn a_merge_is_refused_when_the_plan_changed_meanwhile() {
     let erika = add_judge(&s.app, &s.club.0, s.club.1, "Erika", "Mustermann", true).await;
     assign_ok(&s.app, &s.admin, &erika, &s.second, "performance").await;
     let before = state(&s.app).await;
-    let stale = merge_split(&s, into_first(&s), &[&max_row], &[]).await;
+    let stale = merge_split(&s, into_first(&s), &[(&max_row, 1)], &[]).await;
     assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
     assert_eq!(state(&s.app).await, before);
 
@@ -1239,15 +1249,21 @@ async fn a_merge_is_refused_when_the_plan_changed_meanwhile() {
     let erika_row = assignment_id(&s.app, &s.admin, &erika, &s.second).await;
     let before = state(&s.app).await;
     for (keep, delete) in [
-        (vec![&max_row, &erika_row], vec![]),
-        (vec![&erika_row], vec![]),
-        (vec![&erika_row], vec![(&max_row, "unwanted")]),
+        (vec![(&max_row, 1), (&erika_row, 1)], vec![]),
+        (vec![(&erika_row, 1)], vec![]),
+        (vec![(&erika_row, 1)], vec![(&max_row, "unwanted")]),
     ] {
         let stale = merge_split(&s, into_first(&s), &keep, &delete).await;
         assert_eq!(stale.status, StatusCode::CONFLICT, "{:?}", stale.body);
         assert_eq!(state(&s.app).await, before);
     }
-    let merged = merge_split(&s, into_first(&s), &[&erika_row], &[(&max_row, "absent")]).await;
+    let merged = merge_split(
+        &s,
+        into_first(&s),
+        &[(&erika_row, 1)],
+        &[(&max_row, "absent")],
+    )
+    .await;
     assert_eq!(merged.status, StatusCode::OK, "{:?}", merged.body);
     assert_eq!(merged.body, json!({ "moved": 1, "deleted": 1 }));
 }
