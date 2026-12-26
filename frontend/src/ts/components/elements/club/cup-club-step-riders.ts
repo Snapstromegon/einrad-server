@@ -22,6 +22,9 @@ import {
 import { riderDeleteChoices } from "../../../linked-judge";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
+import type CupDialog from "../../ui/cup-dialog.js";
+import "../../ui/cup-dialog.js";
 import {
   actTypeLabels,
   actTypeShort,
@@ -88,48 +91,14 @@ export default class CupClubStepRiders extends LitElement {
     iconStyles,
     clubPortalStyles,
     css`
-      /* Popover in the top layer: centred in the viewport, escapes any
-         overflow/transform of ancestors. */
-      .delete-dialog {
-        position: fixed;
-        inset: 0;
-        margin: auto;
-        width: 32rem;
-        max-width: min(32rem, calc(100vw - 2rem));
-        height: fit-content;
-        max-height: calc(100vh - 2rem);
-        overflow-y: auto;
-        box-sizing: border-box;
-        padding: 1.5rem;
-        border: 1px solid var(--color-border);
-        border-radius: 0.75rem;
-        background: var(--color-surface);
-        color: var(--color-text);
-        box-shadow: 0 12px 48px var(--color-shadow);
-      }
-
-      /* ::backdrop cannot read custom properties everywhere: literal. */
-      .delete-dialog::backdrop {
-        background: rgb(0 0 0 / 0.6); /* color-literal-ok */
-      }
-
-      .delete-dialog h3 {
-        margin-top: 0;
-      }
-
-      .delete-dialog .choice {
+      cup-dialog .choice {
         margin-block: 0.75rem;
       }
 
-      .delete-dialog .hint {
+      cup-dialog .hint {
         margin: 0.25rem 0 0;
         font-size: 0.85rem;
         opacity: 0.8;
-      }
-
-      .delete-dialog .actions {
-        display: flex;
-        justify-content: flex-end;
       }
 
       .add-form {
@@ -283,7 +252,7 @@ export default class CupClubStepRiders extends LitElement {
   @state() error: string | null = null;
   @state() search = "";
   @state() edit: (RiderDraft & { id: string }) | null = null;
-  @query(".delete-dialog") deleteDialog?: HTMLElement;
+  @query("cup-dialog") deleteDialog?: CupDialog;
   @state() busy = new Set<string>();
   /** The rider whose linked judge the delete dialog asks about. */
   @state() pendingDelete: {
@@ -300,9 +269,6 @@ export default class CupClubStepRiders extends LitElement {
         .find((el) => el.dataset.id === this.target)
         ?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-    // The delete question is a popover: open it once it is rendered.
-    const dialog = this.deleteDialog;
-    if (dialog && !dialog.matches(":popover-open")) dialog.showPopover();
   }
 
   override render() {
@@ -320,29 +286,15 @@ export default class CupClubStepRiders extends LitElement {
       ${
         this.canRegister
           ? nothing
-          : html`<p class="banner info">
-              <i class="material-icon">lock</i>
-              <span class="grow"
-                >Der Meldeschluss ist vorbei – FahrerInnen können nicht mehr geändert
-                werden.</span
-              >
-            </p>`
+          : html`<cup-banner tone="info" icon="lock">
+              Der Meldeschluss ist vorbei – FahrerInnen können nicht mehr geändert
+                werden.
+            </cup-banner>`
       }
       ${this.renderDeleteDialog()}
       ${
         this.error
-          ? html`<p class="banner error" role="alert">
-              <i class="material-icon">error</i>
-              <span class="grow">${this.error}</span>
-              <button
-                class="icon-btn"
-                title="Schließen"
-                aria-label="Schließen"
-                @click=${this.clearError}
-              >
-                close
-              </button>
-            </p>`
+          ? html`<cup-banner tone="error" dismissible @dismiss=${this.clearError}>${this.error}</cup-banner>`
           : nothing
       }
       ${this.canRegister ? this.renderAddForm() : nothing}
@@ -829,12 +781,11 @@ export default class CupClubStepRiders extends LitElement {
     const pending = this.pendingDelete;
     if (!pending) return nothing;
     const { rider, choices } = pending;
-    return html`<div
-      class="delete-dialog"
-      popover="auto"
-      @toggle=${this.onDeleteToggle}
+    return html`<cup-dialog
+      heading="${riderName(rider)} ist als JurorIn gemeldet"
+      warning
+      @closed=${this.onDeleteClosed}
     >
-      <h3>${riderName(rider)} ist als JurorIn gemeldet</h3>
       <p>Was soll mit der JurorIn passieren?</p>
       <div class="choice">
         <button
@@ -861,25 +812,18 @@ export default class CupClubStepRiders extends LitElement {
           und ist danach nicht mehr verknüpft.
         </p>
       </div>
-      <div class="actions">
-        <button class="btn" @click=${this.closeDeleteDialog}>
-          ${choices.cancelLabel}
-        </button>
-      </div>
-    </div>`;
+      <button slot="actions" class="btn" @click=${this.closeDeleteDialog}>
+        ${choices.cancelLabel}
+      </button>
+    </cup-dialog>`;
   }
 
-  /**
-   * `popover="auto"`: Escape and a click on the backdrop close it, which
-   * is the safe answer (Abbrechen), so light-dismiss is wanted here.
-   */
-  private onDeleteToggle(e: Event) {
-    if ((e as ToggleEvent).newState === "closed") this.pendingDelete = null;
+  private onDeleteClosed() {
+    this.pendingDelete = null;
   }
 
   private closeDeleteDialog() {
-    const dialog = this.deleteDialog;
-    if (dialog?.matches(":popover-open")) dialog.hidePopover();
+    this.deleteDialog?.close();
     this.pendingDelete = null;
   }
 

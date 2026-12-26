@@ -122,6 +122,7 @@ pub struct TimeplanAct {
     pub music_started_at: Option<time::OffsetDateTime>,
     pub act_format: ActFormat,
     pub hall_video: HallVideo,
+    pub video_version: Option<String>,
     #[serde(with = "time::serde::iso8601")]
     pub predicted_start: time::OffsetDateTime,
     #[serde(with = "time::serde::iso8601")]
@@ -212,6 +213,7 @@ pub struct TimeplanFinalistAct {
     pub under_age: Option<f64>,
     pub act_format: ActFormat,
     pub hall_video: HallVideo,
+    pub video_version: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -355,7 +357,7 @@ pub struct PredictTimeplanQuery {
     /// Leave out the internal entries even for the organizer team, e.g. for
     /// the info board.
     #[serde(default)]
-    public: bool,
+    pub(crate) public: bool,
 }
 
 /// Predicts when each timeplan entry, act and break starts and ends. Before
@@ -567,6 +569,7 @@ pub fn predict_from(
                                 music_started_at: act.music_started_at,
                                 act_format: act.act_format,
                                 hall_video: act.hall_video,
+                                video_version: act.video_version.clone(),
                                 predicted_start,
                                 predicted_end: act
                                     .ended_at
@@ -647,6 +650,7 @@ pub fn predict_from(
                                         .and_then(|c| c.under_age),
                                     act_format: act.act_format,
                                     hall_video: act.hall_video,
+                                    video_version: act.video_version.clone(),
                                 }),
                                 act_duration_seconds: act_duration.whole_seconds(),
                                 judge_duration_seconds: judge_duration.whole_seconds(),
@@ -768,6 +772,7 @@ mod tests {
             music_started_at: None,
             act_format: ActFormat::Live,
             hall_video: HallVideo::Missing,
+            video_version: None,
             stored: true,
         })
     }

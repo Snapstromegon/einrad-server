@@ -12,6 +12,7 @@ import {
 import { competitionName } from "../../utils.js";
 import { authStyles } from "../../styles/auth.js";
 import { iconStyles, resetStyles } from "../../styles/base.js";
+import "../ui/cup-banner.js";
 
 @customElement("cup-context-user")
 export default class CupContextUser extends LitElement {
@@ -49,7 +50,7 @@ export default class CupContextUser extends LitElement {
             <h2>Vereinsanmeldung</h2>
             <p>Die Anmeldung erfolgt vereinsweise. Bitte nur einen Nutzer pro Verein anlegen.</p>
             <p><i>Aus Datenschutzgründen wurden alle Daten aus früheren Jahren gelöscht.</i></p>
-            ${this.error ? html`<p id="error">${this.error}</p>` : nothing}
+            ${this.error ? html`<cup-banner tone="error">${this.error}</cup-banner>` : nothing}
             <label>
               Email
               <input

@@ -10,6 +10,10 @@ import { repeat } from "lit/directives/repeat.js";
 import { videoMediaUrl } from "../../utils";
 import { type HallPlayback, needsSeek, videoTarget } from "../../video-sync";
 
+/** One video: a replaced file of an act is another one. */
+const videoKey = (video?: { act_id: string; version?: string | null } | null) =>
+  video ? `${video.act_id}|${video.version}` : undefined;
+
 /**
  * The hall's video over the whole info board, muted and in step with the
  * music control; the heading goes in the default slot. It shows nothing while
@@ -46,9 +50,12 @@ export default class CupHallVideo extends LitElement {
   `;
 
   @property({ attribute: false }) playback: HallPlayback | null = null;
-  /** The act whose video plays next. */
-  @property({ attribute: false }) preload?: string;
-  /** The act whose video could not be played. */
+  /** The act whose video plays next, and that video's version. */
+  @property({ attribute: false }) preload?: {
+    act_id: string;
+    version?: string | null;
+  };
+  /** The video (see `videoKey`) that could not be played. */
   @state() private failed?: string;
 
   @query("video.active") private active?: HTMLVideoElement | null;
@@ -59,7 +66,7 @@ export default class CupHallVideo extends LitElement {
       return;
     }
     // A new start gets another try, e.g. after a network glitch.
-    if (changed.get("playback")?.act_id !== this.playback?.act_id) {
+    if (videoKey(changed.get("playback")) !== videoKey(this.playback)) {
       this.failed = undefined;
       if (this.active?.error) {
         this.active.load();
@@ -76,7 +83,7 @@ export default class CupHallVideo extends LitElement {
     for (const other of this.idle) {
       other.pause();
     }
-    if (!playback || !video || this.failed === playback.act_id) {
+    if (!playback || !video || this.failed === videoKey(playback)) {
       this.removeAttribute("shown");
       return;
     }
@@ -102,26 +109,31 @@ export default class CupHallVideo extends LitElement {
   }
 
   private onError(e: Event) {
-    this.failed = (e.currentTarget as HTMLElement).dataset.act;
+    this.failed = (e.currentTarget as HTMLElement).dataset.video;
     this.sync();
   }
 
   override render() {
-    const active = this.playback?.act_id;
-    const acts = [...new Set([active, this.preload])].filter((id) => id);
+    const active = videoKey(this.playback);
+    // The playing one and the next, each once.
+    const videos = new Map(
+      [this.playback, this.preload]
+        .filter((video) => !!video)
+        .map((video) => [videoKey(video), video]),
+    );
     return html`<slot></slot>
       ${repeat(
-        acts,
-        (id) => id,
-        (id) =>
+        videos,
+        ([key]) => key,
+        ([key, { act_id, version }]) =>
           html`<video
-            class=${id === active ? "active" : ""}
-            data-act=${id}
+            class=${key === active ? "active" : ""}
+            data-video=${key}
             playsinline
             preload="auto"
             aria-label="Video der Kür"
             .muted=${true}
-            src=${videoMediaUrl(id as string)}
+            src=${videoMediaUrl(act_id, version)}
             @loadedmetadata=${this.sync}
             @error=${this.onError}
           ></video>`,

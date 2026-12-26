@@ -11,6 +11,7 @@ import {
 } from "../../../club-data";
 import { iconStyles, resetStyles } from "../../../styles/base";
 import { clubPortalStyles } from "../../../styles/club-portal";
+import "../../ui/cup-banner.js";
 import {
   actTypeLabels,
   groupSizeWarning,
@@ -147,7 +148,7 @@ export default class CupClubActRiders extends LitElement {
         color: var(--color-warning-strong);
       }
 
-      .banner {
+      cup-banner {
         margin: 0.5rem 0 0;
       }
 
@@ -228,18 +229,7 @@ export default class CupClubActRiders extends LitElement {
     if (!text) {
       return nothing;
     }
-    return html`<p class="banner ${level}" role="alert">
-      <i class="material-icon">${level === "error" ? "error" : "warning"}</i>
-      <span class="grow">${text}</span>
-      <button
-        class="icon-btn"
-        title="Schließen"
-        aria-label="Schließen"
-        @click=${level === "error" ? this.clearError : this.clearWarning}
-      >
-        close
-      </button>
-    </p>`;
+    return html`<cup-banner tone=${level} role="alert" dismissible @dismiss=${level === "error" ? this.clearError : this.clearWarning}>${text}</cup-banner>`;
   }
 
   renderGroupNote(group: ClubGroup) {

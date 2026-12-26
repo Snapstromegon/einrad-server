@@ -135,6 +135,15 @@ export default class CupApp extends LitElement {
         admin(() => html`<cup-view-admin-timeplan></cup-view-admin-timeplan>`),
     },
     {
+      path: new URLPattern({ pathname: "/admin-timeplan-v2" }),
+      load: loadAdmin(() => import("./views/cup-view-admin-timeplan-v2.js")),
+      render: () =>
+        admin(
+          () => html`<cup-view-admin-timeplan-v2></cup-view-admin-timeplan-v2>`,
+          { fullscreen: true },
+        ),
+    },
+    {
       path: new URLPattern({ pathname: "/admin-medals" }),
       load: loadAdmin(() => import("./views/cup-view-admin-medals.js")),
       render: () =>

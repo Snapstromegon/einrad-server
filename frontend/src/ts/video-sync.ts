@@ -4,6 +4,7 @@ export const MAX_DRIFT = 1;
 /** The hall's video as last asked, with `performance.now()` of the answer. */
 export interface HallPlayback {
   act_id: string;
+  version: string;
   position: number;
   playing: boolean;
   receivedAt: number;

@@ -30,19 +30,28 @@ import {
   songFileForAct,
   songDownloadUrl,
   songUrl,
-  videoViewUrl,
 } from "../../utils";
 import { songDurationChip } from "../../song-duration-chip";
 import { DOWNLOAD, STATUS } from "../../video-qualification";
 import "../elements/cup-waveform.js";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-kuerfotos.js";
+import "../elements/cup-video-upload.js";
+import "../elements/cup-video-watch.js";
 
 type Act = schemas.Act;
 type Category = schemas.Category;
 type ClubOverview = schemas.ClubOverview;
 type TimeplanEntry = schemas.TimeplanListEntry;
 type ActVideo = schemas.ActVideo;
+
+/** The review status of an act's video application, by shape and colour. */
+const STATUS_ICONS: Record<schemas.VideoApplicationSummary["status"], string> =
+  {
+    pending: "hourglass_top",
+    confirmed: "check_circle",
+    denied: "cancel",
+  };
 
 type Filter = "noMusic" | "unchecked" | "notCheckedIn" | "noCategory";
 
@@ -134,10 +143,6 @@ export default class CupViewAdminActsOverview extends LitElement {
         header {
           position: static;
         }
-      }
-
-      .photos {
-        margin-right: 0.375rem;
       }
 
       dialog {
@@ -248,7 +253,10 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 16em;
       }
 
-      col.w-name,
+      col.w-name {
+        width: 10em;
+      }
+
       col.w-clubs {
         width: 13em;
       }
@@ -258,13 +266,20 @@ export default class CupViewAdminActsOverview extends LitElement {
         width: 4em;
       }
 
-      /* Music and, for video acts, the video chip and switch (#590). */
       col.w-music {
-        width: 13em;
+        width: 9em;
+      }
+
+      col.w-video {
+        width: 12em;
+      }
+
+      col.w-photos {
+        width: 5em;
       }
 
       col.w-original {
-        width: 7em;
+        width: 8em;
       }
 
       col.w-checked {
@@ -272,12 +287,15 @@ export default class CupViewAdminActsOverview extends LitElement {
       }
 
       /* Medium screens: narrower text columns leave room for the riders. */
-      @media (max-width: 1100px) {
+      @media (max-width: 1300px) {
         col.w-move {
           width: 6.75em;
         }
 
-        col.w-name,
+        col.w-name {
+          width: 8em;
+        }
+
         col.w-clubs {
           width: 10em;
         }
@@ -292,7 +310,7 @@ export default class CupViewAdminActsOverview extends LitElement {
        * tables scroll sideways on their own instead of the page. Sticky
        * headers then stick inside the table only.
        */
-      @media (max-width: 860px) {
+      @media (max-width: 1200px) {
         table.acts {
           table-layout: auto;
         }
@@ -329,12 +347,18 @@ export default class CupViewAdminActsOverview extends LitElement {
         background: var(--color-primary-soft);
       }
 
+      /* In the centered video column. */
+      cup-video-upload {
+        justify-content: center;
+      }
+
       .reason {
         color: var(--color-warning-strong);
       }
 
-      a.chip {
-        text-decoration: none;
+      .status-icon {
+        font-size: 20px;
+        vertical-align: middle;
       }
     `,
   ];
@@ -1030,6 +1054,8 @@ export default class CupViewAdminActsOverview extends LitElement {
           <col class="w-music" />
           <col class="w-original" />
           <col class="w-checked" />
+          <col class="w-video" />
+          ${this.seesPhotos ? html`<col class="w-photos" />` : nothing}
           <col class="w-ci" />
         </colgroup>
         <thead>
@@ -1043,6 +1069,8 @@ export default class CupViewAdminActsOverview extends LitElement {
             <th class="c">Musik</th>
             <th class="c">Original Musik</th>
             <th class="c">geprüft</th>
+            <th class="c">Video</th>
+            ${this.seesPhotos ? html`<th class="c">Fotos</th>` : nothing}
             <th class="c" title="Eingecheckt">CI</th>
           </tr>
         </thead>
@@ -1076,7 +1104,7 @@ export default class CupViewAdminActsOverview extends LitElement {
 
     return html`<tbody>
       <tr class="group-head">
-        <th colspan="10">
+        <th colspan=${this.seesPhotos ? 12 : 11}>
           <div class="cat-head">
             <button
               class="cat-toggle"
@@ -1220,6 +1248,8 @@ export default class CupViewAdminActsOverview extends LitElement {
             <col class="w-music" />
           <col class="w-original" />
             <col class="w-checked" />
+          <col class="w-video" />
+          ${this.seesPhotos ? html`<col class="w-photos" />` : nothing}
             <col class="w-ci" />
           </colgroup>
           <thead>
@@ -1233,6 +1263,8 @@ export default class CupViewAdminActsOverview extends LitElement {
               <th class="c">Musik</th>
             <th class="c">Original Musik</th>
               <th class="c">geprüft</th>
+            <th class="c">Video</th>
+            ${this.seesPhotos ? html`<th class="c">Fotos</th>` : nothing}
               <th class="c" title="Eingecheckt">CI</th>
             </tr>
           </thead>
@@ -1267,12 +1299,10 @@ export default class CupViewAdminActsOverview extends LitElement {
     </details>`;
   }
 
-  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · CI */
   private renderPhotoButton(act: Act) {
-    if (!this.seesPhotos) return nothing;
     const count = kuerfotoStore.of(act.id).length;
     return html`<button
-      class="btn small photos"
+      class="btn small"
       title="Kürfotos"
       aria-label="Kürfotos von ${actParticipantsLabel(act)}: ${count}"
       data-id=${act.id}
@@ -1316,6 +1346,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     </dialog>`;
   }
 
+  /** Kürname · Teilnehmer · Verein(e) · Alter · Musik · Original Musik · geprüft · Video · (Fotos) · CI */
   private renderActCells(act: Act) {
     const clubs = actClubNames(act).join(", ");
     const file = songFileForAct(act);
@@ -1326,7 +1357,6 @@ export default class CupViewAdminActsOverview extends LitElement {
       !this.paused;
     const ci = this.checkInOf(act);
     return html`<td class="trunc" title=${act.name}>
-        ${this.renderPhotoButton(act)}
         ${hasName(act) ? act.name : html`<span class="text-warn">ohne Namen</span>`}
       </td>
       <td class="part wrap">
@@ -1337,7 +1367,7 @@ export default class CupViewAdminActsOverview extends LitElement {
       </td>
       <td class="trunc" title=${clubs}>${clubs}</td>
       <td class="num">${formatAge(act.max_age)}</td>
-      <td class="c">
+      <td class="c wrap">
         ${
           hasMusic(act)
             ? html`
@@ -1376,7 +1406,7 @@ export default class CupViewAdminActsOverview extends LitElement {
             : act.act_format === "video"
               ? html`<span class="muted" title="Video-Kür: keine Musik nötig">–</span>`
               : html`<span class="chip bad">fehlt</span>`
-        }${this.renderVideo(act)}
+        }
       </td>
       <td class="c">
         ${
@@ -1418,6 +1448,8 @@ export default class CupViewAdminActsOverview extends LitElement {
             : html`<span class="muted">–</span>`
         }
       </td>
+      <td class="c wrap">${this.renderVideo(act)}</td>
+      ${this.seesPhotos ? html`<td class="c">${this.renderPhotoButton(act)}</td>` : nothing}
       <td class="c">
         <span
           class="chip ${ci.tone}"
@@ -1461,38 +1493,85 @@ export default class CupViewAdminActsOverview extends LitElement {
   }
 
   /**
-   * The video application's status chip (its tooltip names the download
-   * when downloads are on), a link to the video in a new tab for who may see
-   * it, and for organizers the switch between live and video, offered only
-   * with an application.
+   * The application's status as an icon (its tooltip also names the download
+   * when downloads are on), for who may see it the server's video or else the
+   * submitted link, and for organizers the switch between live and
+   * video (offered with an application) and the upload of a video file.
    */
   private renderVideo(act: Act) {
     const video = this.videos.get(act.id);
-    const status = STATUS.find(([value]) => value === video?.status);
-    if (!video || !status) {
-      // Without an application only the way back to live is offered.
-      return act.act_format === "video"
-        ? this.renderFormatSwitch(act)
-        : nothing;
+    // Without a video only the way back to live is offered.
+    if (!video && act.act_format !== "video") {
+      return nothing;
     }
-    const title = `Videoantrag: ${status[1]}${
-      video.download.state === "disabled"
-        ? ""
-        : ` · ${DOWNLOAD[video.download.state]}`
-    }`;
-    const href = videoViewUrl(act.id, video.download.state, video.video_url);
-    return html`${
-      href
-        ? html`<a
-            class="chip ${status[2]}"
-            href=${href}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="${title} – in neuem Tab ansehen"
-            >Video ↗</a
-          >`
-        : html`<span class="chip ${status[2]}" title=${title}>Video</span>`
-    }${this.renderFormatSwitch(act)}`;
+    return html`${video ? this.renderVideoStatus(act, video) : nothing}${
+      video?.application || act.act_format === "video"
+        ? this.renderFormatSwitch(act)
+        : nothing
+    }${this.renderVideoUpload(act, video)}`;
+  }
+
+  private renderVideoStatus(
+    act: Act,
+    { application, upload, version }: ActVideo,
+  ) {
+    const status = STATUS.find(([value]) => value === application?.status);
+    const download = application?.download.state;
+    const title = [
+      status && `Videoantrag: ${status[1]}`,
+      upload
+        ? "Videodatei hochgeladen"
+        : download && download !== "disabled" && DOWNLOAD[download],
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const href = application?.video_url;
+    const canWatch =
+      can(this.user, "control_music") || can(this.user, "manage_competition");
+    return html`<span
+        class="material-icon status-icon ${status ? `text-${status[2]}` : "muted"}"
+        role="img"
+        title=${title}
+        aria-label=${title}
+        >${application ? STATUS_ICONS[application.status] : "movie"}</span
+      >${
+        version && canWatch
+          ? html`<cup-video-watch
+              act-id=${act.id}
+              act-name=${act.name}
+              .version=${version}
+            ></cup-video-watch>`
+          : nothing
+      }${
+        !version && href
+          ? html`<a
+              class="icon-btn"
+              href=${href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Eingereichten Link in neuem Tab öffnen"
+              aria-label="Eingereichten Link in neuem Tab öffnen"
+              >open_in_new</a
+            >`
+          : nothing
+      }`;
+  }
+
+  private renderVideoUpload(act: Act, video: ActVideo | undefined) {
+    const takesVideo = act.act_format === "video" || !!video?.application;
+    return can(this.user, "manage_competition") && (takesVideo || video?.upload)
+      ? html`<cup-video-upload
+          act-id=${act.id}
+          act-name=${act.name}
+          ?takes-video=${takesVideo}
+          ?uploaded=${!!video?.upload}
+          @changed=${this.onVideoChanged}
+        ></cup-video-upload>`
+      : nothing;
+  }
+
+  private onVideoChanged() {
+    void this.refresh();
   }
 
   /** For organizers: the switch between live and video. */

@@ -114,6 +114,10 @@ player-client = ["dep:futures-util", "dep:tokio-tungstenite"]
 # computer it runs on. Needs the ALSA headers like local-audio.
 cli-player = ["player-client", "local-audio"]
 
+# Less to compile, link and store; backtraces keep file and line.
+[profile.dev]
+debug = "line-tables-only"
+
 # Tests spend most of their time in dependencies (SQLite, Argon2, image
 # decoding). Debug assertions and overflow checks stay on.
 [profile.dev.package."*"]

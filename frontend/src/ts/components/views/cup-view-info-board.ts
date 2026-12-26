@@ -736,7 +736,7 @@ export default class CupViewInfoBoard extends LitElement {
     const next = nextVideoAct(acts, playing);
     return html`<cup-hall-video
       .playback=${this.videoPlayback}
-      .preload=${next?.id}
+      .preload=${next && { act_id: next.id, version: next.video_version }}
     >
       <div class="video-heading">
         ${act?.name ? html`<h1>${act.name}</h1>` : nothing}

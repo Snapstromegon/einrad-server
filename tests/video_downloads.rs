@@ -6,12 +6,13 @@
 mod common;
 
 use std::{
+    collections::HashMap,
     net::SocketAddr,
     sync::{Arc, Mutex},
 };
 
 use axum::{
-    Router,
+    Form, Router,
     body::Body,
     extract::{Path, State},
     http::{HeaderMap, Method, StatusCode, header},
@@ -53,12 +54,22 @@ type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
 struct Fake {
     /// The Authorization header of every request, by path.
     seen: Seen,
+    /// The Cookie headers received.
+    cookies: Arc<Mutex<Vec<String>>>,
     /// Where `cross.mp4` redirects to.
     cross: Arc<Mutex<String>>,
     broken: Arc<Mutex<bool>>,
 }
 
 impl Fake {
+    /// The passwords posted to a share's login.
+    fn logins(&self, token: &str) -> Vec<String> {
+        self.auth_of(&format!("/login/{token}"))
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
     fn auth_of(&self, path: &str) -> Vec<Option<String>> {
         let seen = self.seen.lock().unwrap();
         seen.iter()
@@ -85,6 +96,10 @@ fn record(fake: &Fake, path: &str, headers: &HeaderMap) -> Option<String> {
         .lock()
         .unwrap()
         .push((path.to_string(), auth.clone()));
+    if let Some(cookie) = headers.get(header::COOKIE) {
+        let cookie = cookie.to_str().unwrap().to_string();
+        fake.cookies.lock().unwrap().push(cookie);
+    }
     auth
 }
 
@@ -100,6 +115,97 @@ fn public_share(headers: &HeaderMap) -> Option<Response> {
 
 fn needs(auth: Option<String>, expected: &str) -> Option<Response> {
     (auth.as_deref() != Some(expected)).then(|| StatusCode::UNAUTHORIZED.into_response())
+}
+
+/// The password of a protected share.
+fn share_password(token: &str) -> Option<&'static str> {
+    match token {
+        "tok" => Some("share-pw"),
+        "club" | "away" | "leaving" | "moved" => Some("club-pw"),
+        _ => None,
+    }
+}
+
+fn session(headers: &HeaderMap) -> Option<&str> {
+    let cookies = headers.get(header::COOKIE)?.to_str().ok()?;
+    cookies
+        .split("; ")
+        .find_map(|c| c.strip_prefix("nc_session="))
+}
+
+fn set_session(response: Response, value: &str) -> Response {
+    let cookie = format!("nc_session={value}; path=/; HttpOnly; SameSite=Lax");
+    ([(header::SET_COOKIE, cookie)], response).into_response()
+}
+
+/// A protected share's DAV knows only the session of its web login, as
+/// Nextcloud 34 does: basic auth is refused, right password or not.
+fn share_denied(token: &str, headers: &HeaderMap) -> Option<Response> {
+    let logged_in = session(headers) == Some(&format!("in-{token}"));
+    let refused = share_password(token).is_some()
+        && (headers.contains_key(header::AUTHORIZATION) || !logged_in);
+    public_share(headers).or_else(|| refused.then(|| StatusCode::UNAUTHORIZED.into_response()))
+}
+
+const REQUEST_TOKEN: &str = "t0k+en/1=:abc";
+
+/// The web login of a password protected share.
+fn login_routes() -> Router<Fake> {
+    Router::new()
+        .route(
+            "/index.php/s/{token}",
+            get(
+                |State(f): State<Fake>, Path(token): Path<String>| async move {
+                    match token.as_str() {
+                        "missing" => StatusCode::NOT_FOUND.into_response(),
+                        "leaving" => redirect(&f.cross.lock().unwrap().clone()),
+                        _ => set_session(
+                            redirect(&format!("/index.php/s/{token}/authenticate/showShare")),
+                            "fresh",
+                        ),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/index.php/s/{token}/authenticate/showShare",
+            get(|headers: HeaderMap| async move {
+                if session(&headers) != Some("fresh") {
+                    return StatusCode::PRECONDITION_FAILED.into_response();
+                }
+                let page =
+                    format!(r#"<!DOCTYPE html><head data-requesttoken="{REQUEST_TOKEN}"></head>"#);
+                ([(header::CONTENT_TYPE, "text/html")], page).into_response()
+            })
+            .post(
+                |State(f): State<Fake>,
+                 Path(token): Path<String>,
+                 headers: HeaderMap,
+                 Form(form): Form<HashMap<String, String>>| async move {
+                    if session(&headers) != Some("fresh")
+                        || form.get("requesttoken").map(String::as_str) != Some(REQUEST_TOKEN)
+                    {
+                        return StatusCode::PRECONDITION_FAILED.into_response();
+                    }
+                    let password = form.get("password").cloned();
+                    f.seen
+                        .lock()
+                        .unwrap()
+                        .push((format!("/login/{token}"), password.clone()));
+                    if password.as_deref() != share_password(&token) {
+                        // The form again, not a redirect.
+                        return "Wrong password".into_response();
+                    }
+                    if token == "away" {
+                        return redirect(&f.cross.lock().unwrap().clone());
+                    }
+                    set_session(
+                        redirect(&format!("/index.php/s/{token}")),
+                        &format!("in-{token}"),
+                    )
+                },
+            ),
+        )
 }
 
 /// A WebDAV `PROPFIND` answer: the folder itself and two children.
@@ -197,19 +303,13 @@ async fn serve_fake() -> (SocketAddr, Fake) {
             "/public.php/dav/files/{token}",
             get(
                 |State(f): State<Fake>, Path(token): Path<String>, headers: HeaderMap| async move {
-                    let auth = record(&f, &format!("/share/{token}"), &headers);
-                    if let Some(denied) = public_share(&headers) {
+                    record(&f, &format!("/share/{token}"), &headers);
+                    if let Some(denied) = share_denied(&token, &headers) {
                         return denied;
                     }
-                    let expected = match token.as_str() {
-                        "tok" => Some("share-pw"),
-                        "club" => Some("club-pw"),
-                        _ => None,
-                    };
-                    if let Some(pw) = expected
-                        && let Some(denied) = needs(auth, &basic("anonymous", pw))
-                    {
-                        return denied;
+                    // A file the share's server has elsewhere.
+                    if token == "moved" {
+                        return redirect(&f.cross.lock().unwrap().clone());
                     }
                     video()
                 },
@@ -223,18 +323,11 @@ async fn serve_fake() -> (SocketAddr, Fake) {
                  Path(token): Path<String>,
                  headers: HeaderMap| async move {
                     let label = format!("/list/share/{token}");
-                    if let Some(denied) = public_share(&headers) {
+                    if let Some(denied) = share_denied(&token, &headers) {
                         record(&f, &label, &headers);
                         return denied;
                     }
                     match token.as_str() {
-                        "tok" => list(
-                            &f,
-                            &label,
-                            &method,
-                            &headers,
-                            Some(("anonymous", "share-pw")),
-                        ),
                         "missing" => StatusCode::NOT_FOUND.into_response(),
                         "broken" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
                         _ => list(&f, &label, &method, &headers, None),
@@ -283,6 +376,7 @@ async fn serve_fake() -> (SocketAddr, Fake) {
                 },
             ),
         )
+        .merge(login_routes())
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -663,10 +757,7 @@ async fn shares_use_their_roots_password_or_the_clubs_for_that_act_only() {
     .await;
     app.download_videos().await;
     assert_eq!(download_of(&app, &club, &act).await["state"], "ready");
-    assert_eq!(
-        fake.auth_of("/share/tok"),
-        [Some(basic("anonymous", "share-pw"))]
-    );
+    assert_eq!(fake.logins("tok"), ["share-pw"]);
 
     // An unknown share without a password asks for one; the decision stays when it comes.
     save(&app, &club, &act, &format!("http://{addr}/s/club"), None).await;
@@ -726,11 +817,7 @@ async fn shares_use_their_roots_password_or_the_clubs_for_that_act_only() {
     app.download_videos().await;
     assert_eq!(download_of(&app, &club, &act).await["state"], "ready");
     // The club's password was never sent to the configured share.
-    assert!(
-        fake.auth_of("/share/tok")
-            .iter()
-            .all(|a| *a == Some(basic("anonymous", "share-pw")))
-    );
+    assert_eq!(fake.logins("tok"), ["share-pw"]);
 }
 
 /// Records a decision and the video URL the admin leaves or corrects.
@@ -1053,10 +1140,7 @@ async fn system_profiles_and_share_roots_are_used_like_the_events() {
     .await;
     app.download_videos().await;
     assert_eq!(download_of(&app, &club, &act).await["state"], "ready");
-    assert_eq!(
-        fake.auth_of("/share/tok"),
-        [Some(basic("anonymous", "share-pw"))]
-    );
+    assert_eq!(fake.logins("tok"), ["share-pw"]);
 }
 
 #[tokio::test]
@@ -1303,14 +1387,15 @@ async fn testing_a_share_root_counts_the_entries_below_the_share() {
     )
     .await;
     assert_eq!(result, json!({ "entries": 2, "error": null }));
-    assert_eq!(
-        fake.auth_of("/list/share/tok"),
-        [Some(basic("anonymous", "share-pw"))]
-    );
+    assert_eq!(fake.logins("tok"), ["share-pw"]);
     // A share without a password is listed without credentials.
     let open = tested(&app, &admin, TEST_ROOT, root_body(&link("open"), None)).await;
     assert_eq!(open["entries"], 2);
     assert_eq!(fake.auth_of("/list/share/open"), [None]);
+    // A password a share doesn't need is never sent.
+    let unneeded = tested(&app, &admin, TEST_ROOT, root_body(&link("open"), Some("x"))).await;
+    assert_eq!(unneeded["entries"], 2);
+    assert!(fake.logins("open").is_empty());
     // Nothing was saved.
     assert_eq!(
         app.get("/api/query/get_video_qualification_settings", Some(&admin))
@@ -1489,4 +1574,40 @@ async fn connection_tests_follow_the_save_commands_permissions() {
         );
         assert_eq!(tested(&app, &admin, path, system(body)).await["entries"], 2);
     }
+}
+
+#[tokio::test]
+async fn a_share_login_never_leaves_the_shares_origin() {
+    let app = app().await;
+    let (admin, club, act) = setup(&app).await;
+    let (addr, fake) = serve_fake().await;
+    let (other, other_fake) = serve_fake().await;
+    *fake.cross.lock().unwrap() = format!("http://{other}/v.mp4");
+
+    // The login answers with a redirect elsewhere: not followed.
+    let url = format!("http://{addr}/s/away");
+    save(&app, &club, &act, &url, Some("club-pw")).await;
+    app.download_videos().await;
+    assert_eq!(download_of(&app, &club, &act).await["state"], "failed");
+    assert!(other_fake.seen.lock().unwrap().is_empty());
+
+    // The login page is elsewhere: the password is not sent.
+    let url = format!("http://{addr}/s/leaving");
+    save(&app, &club, &act, &url, Some("club-pw")).await;
+    app.download_videos().await;
+    assert_eq!(download_of(&app, &club, &act).await["state"], "failed");
+    assert!(fake.logins("leaving").is_empty());
+
+    let result = tested(&app, &admin, TEST_ROOT, root_body(&url, Some("club-pw"))).await;
+    assert_eq!(result["entries"], Value::Null, "{result:?}");
+
+    // The logged in share redirects the file elsewhere: fetched there
+    // without the session.
+    other_fake.seen.lock().unwrap().clear();
+    let url = format!("http://{addr}/s/moved");
+    save(&app, &club, &act, &url, Some("club-pw")).await;
+    app.download_videos().await;
+    assert_eq!(download_of(&app, &club, &act).await["state"], "ready");
+    assert_eq!(other_fake.auth_of("/v.mp4"), [None]);
+    assert!(other_fake.cookies.lock().unwrap().is_empty());
 }

@@ -752,7 +752,8 @@ async fn merging_keeps_a_reserve_on_a_reserve_seat_and_drops_the_absence_history
                     { "id": f.session, "category_ids": [categories[0]] },
                     { "category_ids": [categories[1]] },
                 ],
-                "keep_assignment_ids": [],
+                "keep_assignments": [],
+                "delete_assignments": [],
             }),
             Some(&f.admin),
         )
@@ -791,14 +792,15 @@ async fn merging_keeps_a_reserve_on_a_reserve_seat_and_drops_the_absence_history
             json!({
                 "kind": f.unit["kind"], "id": f.unit["id"],
                 "sessions": [{ "id": f.session, "category_ids": categories }],
-                "keep_assignment_ids": [reserve_row["id"]],
+                "keep_assignments": [{ "id": reserve_row["id"], "task": "technical", "reserve": true, "seat": 1 }],
+                "delete_assignments": [{ "id": regular_row["id"], "absent": true }],
             }),
             Some(&f.admin),
         )
         .await;
     assert_eq!(merged.status, StatusCode::OK, "{:?}", merged.body);
     assert_eq!(merged.body["moved"], 1);
-    assert_eq!(merged.body["deleted"], 0);
+    assert_eq!(merged.body["deleted"], 1);
     assert_eq!(f.seat_of(&max).await, Some(("Ersatz T1".to_string(), true)));
     assert_eq!(plan(&f.app, &f.admin).await.len(), 1);
 }

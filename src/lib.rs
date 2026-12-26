@@ -49,3 +49,4 @@ pub mod timeplan;
 pub mod utils;
 pub mod video_applications;
 pub mod video_download;
+pub mod video_uploads;

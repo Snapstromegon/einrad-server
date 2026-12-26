@@ -61,6 +61,7 @@ mod list_video_applications;
 mod list_work_queues;
 pub(crate) mod predict_timeplan;
 mod startlist;
+mod timeplan_flow;
 mod whoami;
 
 pub fn get_query_router() -> OpenApiRouter {
@@ -122,6 +123,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(get_startlist_csv::get_startlist_csv))
         .routes(routes!(get_structure::get_structure))
         .routes(routes!(predict_timeplan::predict_timeplan))
+        .routes(routes!(timeplan_flow::timeplan_flow))
         .routes(routes!(list_clubs::list_clubs))
         .routes(routes!(list_bookings::list_bookings))
         .routes(routes!(list_booking_log::list_booking_log))
