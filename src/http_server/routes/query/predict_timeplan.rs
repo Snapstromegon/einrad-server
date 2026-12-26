@@ -355,7 +355,7 @@ pub struct PredictTimeplanQuery {
     /// Leave out the internal entries even for the organizer team, e.g. for
     /// the info board.
     #[serde(default)]
-    public: bool,
+    pub(crate) public: bool,
 }
 
 /// Predicts when each timeplan entry, act and break starts and ends. Before

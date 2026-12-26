@@ -62,6 +62,42 @@
   --color-orange: #f58800;
   --color-yellow: #e8b400;
   --color-error: #e2001a;
+  /* The disciplines in the timeline; the same whatever the brand is. */
+  --color-discipline-male: #1f6fd6;
+  --color-discipline-female: #b83280;
+  --color-discipline-pair: #0f9e6e;
+  --color-discipline-group: #c96a08;
+  --color-discipline-none: #7d8794;
+  --color-discipline-male-soft: oklch(
+    from var(--color-discipline-male) l c h / 12%
+  );
+  --color-discipline-male-border: oklch(
+    from var(--color-discipline-male) l c h / 36%
+  );
+  --color-discipline-female-soft: oklch(
+    from var(--color-discipline-female) l c h / 12%
+  );
+  --color-discipline-female-border: oklch(
+    from var(--color-discipline-female) l c h / 36%
+  );
+  --color-discipline-pair-soft: oklch(
+    from var(--color-discipline-pair) l c h / 12%
+  );
+  --color-discipline-pair-border: oklch(
+    from var(--color-discipline-pair) l c h / 36%
+  );
+  --color-discipline-group-soft: oklch(
+    from var(--color-discipline-group) l c h / 12%
+  );
+  --color-discipline-group-border: oklch(
+    from var(--color-discipline-group) l c h / 36%
+  );
+  --color-discipline-none-soft: oklch(
+    from var(--color-discipline-none) l c h / 12%
+  );
+  --color-discipline-none-border: oklch(
+    from var(--color-discipline-none) l c h / 36%
+  );
 
   /* On the primary color, in every scheme. The muted text is mixed towards
      the primary color (in linear light) only as far as 4.6:1 contrast
@@ -478,6 +514,16 @@
     /* The fixed values fit only the default colors. */
     --color-primary: var(--color-default-primary);
     --color-secondary: var(--color-default-secondary);
+    --color-discipline-male-soft: #1f6fd61f;
+    --color-discipline-male-border: #1f6fd65c;
+    --color-discipline-female-soft: #b832801f;
+    --color-discipline-female-border: #b832805c;
+    --color-discipline-pair-soft: #0f9e6e1f;
+    --color-discipline-pair-border: #0f9e6e5c;
+    --color-discipline-group-soft: #c96a081f;
+    --color-discipline-group-border: #c96a085c;
+    --color-discipline-none-soft: #7d87941f;
+    --color-discipline-none-border: #7d87945c;
     --color-on-primary: #ffffff;
     --color-on-primary-muted: #b9bcc1;
     --color-on-primary-border: #ffffff54;

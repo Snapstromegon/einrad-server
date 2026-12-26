@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 const COMPETITION: &str = include_str!("fixtures/competition.toml");
 
 /// The endpoints with start list or timeplan content.
-const HIDDEN_WHILE_UNPUBLISHED: [&str; 4] = [
+const HIDDEN_WHILE_UNPUBLISHED: [&str; 5] = [
     "/api/query/startlist",
     "/api/query/get_startlist_csv",
     "/api/query/predict_timeplan",
+    "/api/query/timeplan_flow",
     "/api/query/list_timeplan",
 ];
 
@@ -54,17 +55,17 @@ async fn statuses(app: &TestApp, cookie: Option<&str>) -> Vec<StatusCode> {
 #[tokio::test]
 async fn the_public_gets_nothing_of_an_unpublished_startlist() {
     let app = unpublished_app().await;
-    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 4]);
+    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 5]);
     let (club, _) = app.create_club_owner("Other", "Other RSV").await;
     assert_eq!(
         statuses(&app, Some(&club)).await,
-        [StatusCode::FORBIDDEN; 4]
+        [StatusCode::FORBIDDEN; 5]
     );
     for role in ["treasurer", "check_in"] {
         let cookie = cookie_with_roles(&app, role, &[role]).await;
         assert_eq!(
             statuses(&app, Some(&cookie)).await,
-            [StatusCode::FORBIDDEN; 4],
+            [StatusCode::FORBIDDEN; 5],
             "{role}"
         );
     }
@@ -83,7 +84,7 @@ async fn the_organizer_team_sees_the_unpublished_startlist() {
         let cookie = cookie_with_roles(&app, role, &[role]).await;
         assert_eq!(
             statuses(&app, Some(&cookie)).await,
-            [StatusCode::OK; 4],
+            [StatusCode::OK; 5],
             "{role}"
         );
         let startlist = app.get("/api/query/startlist", Some(&cookie)).await;
@@ -139,7 +140,7 @@ async fn only_admins_publish_and_revoke() {
         )
         .await;
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 4]);
+    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 5]);
 
     assert_eq!(set_published(&app, &admin, true).await, StatusCode::OK);
     let jury_lead = cookie_with_roles(&app, "Lead", &["jury_lead"]).await;
@@ -147,7 +148,7 @@ async fn only_admins_publish_and_revoke() {
         set_published(&app, &jury_lead, false).await,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(statuses(&app, None).await, [StatusCode::OK; 4]);
+    assert_eq!(statuses(&app, None).await, [StatusCode::OK; 5]);
 }
 
 #[tokio::test]
@@ -155,7 +156,7 @@ async fn publishing_opens_it_to_everyone_and_changes_need_no_new_approval() {
     let app = unpublished_app().await;
     let admin = app.create_admin().await;
     assert_eq!(set_published(&app, &admin, true).await, StatusCode::OK);
-    assert_eq!(statuses(&app, None).await, [StatusCode::OK; 4]);
+    assert_eq!(statuses(&app, None).await, [StatusCode::OK; 5]);
 
     // A rider registering later shows up right away.
     let (owner, club_id) = app.create_club_owner("Second", "Second RSV").await;
@@ -171,8 +172,8 @@ async fn revoking_returns_it_to_the_organizer_team() {
     let admin = app.create_admin().await;
     assert_eq!(set_published(&app, &admin, true).await, StatusCode::OK);
     assert_eq!(set_published(&app, &admin, false).await, StatusCode::OK);
-    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 4]);
-    assert_eq!(statuses(&app, Some(&admin)).await, [StatusCode::OK; 4]);
+    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 5]);
+    assert_eq!(statuses(&app, Some(&admin)).await, [StatusCode::OK; 5]);
 }
 
 #[tokio::test]
@@ -229,7 +230,7 @@ async fn a_new_competition_starts_unpublished_and_a_replace_keeps_the_approval()
 async fn without_a_competition_nothing_is_published() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::without_competition(db).await;
-    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 4]);
+    assert_eq!(statuses(&app, None).await, [StatusCode::FORBIDDEN; 5]);
 }
 
 #[tokio::test]
