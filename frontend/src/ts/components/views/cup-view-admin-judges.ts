@@ -1,5 +1,5 @@
 import { consume } from "@lit/context";
-import { Task } from "@lit/task";
+import { Task, TaskStatus } from "@lit/task";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
@@ -207,8 +207,9 @@ export default class CupViewAdminJudges extends LitElement {
           <cup-judges-units
             class="no-print"
             .units=${units}
-            .judges=${this.judges.value?.[0] ?? []}
-            .assignments=${this.judges.value?.[2].assignments ?? []}
+            .judges=${this.judges.value?.[0]}
+            .assignments=${this.judges.value?.[2].assignments}
+            .judgesFailed=${this.judges.status === TaskStatus.ERROR}
             .saving=${this.saving}
             .change=${this.change}
             @jury-status=${this.onStatus}
@@ -219,7 +220,11 @@ export default class CupViewAdminJudges extends LitElement {
   }
 
   private renderKpis() {
-    const [judges, clubs] = this.judges.value ?? [[], [], null];
+    // Without the data there are no numbers to state; the page says why.
+    if (!this.judges.value) {
+      return nothing;
+    }
+    const [judges, clubs] = this.judges.value;
     const trained = judges.filter((j) => j.is_trained).length;
     const withObligation = clubs.filter((c) => c.jury && c.jury.required > 0);
     const met = withObligation.filter((c) => c.jury!.missing === 0).length;
@@ -862,15 +867,17 @@ export default class CupViewAdminJudges extends LitElement {
       return result;
     } catch (error) {
       this.error = `${action} fehlgeschlagen: ${errorMessage(error)}`;
-      // A refusal usually means the view was stale: show the current plan.
-      void Promise.all([this.units.run(), this.judges.run()]);
       // The banner is at the top; the refusal may come from further down. The
-      // double jury dialog shows and scrolls to its own.
+      // double jury dialog shows and scrolls to its own. Centred, as the
+      // sticky header would cover it at the edge.
       if (!this.doubleJury) {
         void this.updateComplete.then(() =>
-          this.errorBanner?.scrollIntoView?.({ block: "nearest" }),
+          this.errorBanner?.scrollIntoView?.({ block: "center" }),
         );
       }
+      // A refusal usually means the view was stale: show the current plan
+      // before the next save is possible.
+      await Promise.all([this.units.run(), this.judges.run()]);
       return undefined;
     } finally {
       this.saving = false;
