@@ -13,7 +13,7 @@ updates:
     directory: "/frontend" # Location of package manifests
     schedule:
       interval: "daily"
-  # Mailpit's image tag; deploy/mailpit.yml reads it from the Dockerfile.
+  # Mailpit's image tag; deploy/mailpit.yml and the tests read it from the Dockerfile.
   - package-ecosystem: "docker"
     directory: "/deploy/mailpit"
     schedule:
