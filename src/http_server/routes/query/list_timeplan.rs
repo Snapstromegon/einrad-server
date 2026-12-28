@@ -1,4 +1,4 @@
-use crate::ids::{CategoryId, FinalId};
+use crate::ids::{CategoryId, FinalId, InfoBoardStateId};
 use axum::{Extension, Json};
 use tracing::instrument;
 
@@ -30,8 +30,8 @@ pub struct TimeplanListEntry {
     /// Start blocks only: overrides the home category's (or final's)
     /// Einfahrzeit.
     einfahrzeit_seconds: Option<i64>,
-    /// Custom entries: the break image next to the clock on the info board.
-    show_photos: bool,
+    /// Custom entries: what the info board shows while it runs.
+    info_board_state_id: Option<InfoBoardStateId>,
     /// Custom entries: an internal timeplan entry. Only the organizer team
     /// gets it as it is; everyone else gets a "Pause" of the same length.
     internal: bool,
@@ -80,7 +80,7 @@ pub async fn list_timeplan(
             final_id as "final_id: FinalId",
             (SELECT name FROM finals WHERE finals.id = timeplan.final_id) as final_name,
             einfahrzeit_seconds,
-            show_photos,
+            info_board_state_id as "info_board_state_id: InfoBoardStateId",
             internal AND NOT ?1 as "internal!: bool",
             EXISTS (
                 SELECT 1 FROM timeplan_slots

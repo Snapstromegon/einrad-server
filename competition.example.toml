@@ -743,13 +743,31 @@ act_duration_minutes = 5
 judge_duration_minutes = 3
 slots = [{ heat = "GG15+", count = 1 }]
 
+# Info board states: what the board shows during a custom entry or a break
+# inside a start block. Edited in the admin UI ("Anzeigen"); without any here,
+# the database keeps its states. Built in: "Bild + Uhr", "Nur Uhr",
+# "Siegerehrung" and "Countdown" (the latter two are the defaults for custom
+# entries and breaks and can't be renamed or deleted). States listed here are
+# the whole list: any other besides the defaults is removed, so also list
+# "Nur Uhr" if an entry uses it. mode is "together" or
+# "rotation" (then with rotation_seconds). blocks: "clock", "countdown" (to
+# the end of the break or entry), "next_item", "random_photos", "award" (the
+# ceremony as the music control shows it, instead of the break image) and
+# "break_image". show_name (the name of the entry or break) and show_sidebar
+# (title, logo, photo QR code and timeplan) are on unless set to false.
+# [[info_board_states]]
+# name = "Pause mit Fotos"
+# mode = "rotation"
+# rotation_seconds = 15
+# blocks = ["random_photos", "countdown", "next_item"]
+# show_sidebar = false
+
 # Timeplan in order. An entry runs a category (its duration comes from the
 # category and its acts), a final (from the final and its slots), or is a
 # custom entry with a label and duration. earliest_start is optional. While a
-# custom entry runs, the info board shows its label, the clock and the break
-# image, or an act's Kürfotos chosen by the music control; show_photos = false
-# leaves out the break image. internal = true makes a custom
-# entry an internal timeplan entry: only the organizer team sees it, public
+# custom entry runs, the info board shows its label and the info board state
+# named by info_board_state (see above); without one "Siegerehrung".
+# internal = true makes a custom entry an internal timeplan entry: only the organizer team sees it, public
 # screens show a break. kind = "acts" makes an entry a start block with a
 # label, e.g. "Nachstarter" (with or without a category or final);
 # einfahrzeit_minutes overrides a start block's Einfahrzeit. Example times:

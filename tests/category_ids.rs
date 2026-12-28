@@ -107,14 +107,6 @@ async fn assert_references_intact(db: &SqlitePool) {
         ["1"]
     );
     assert_eq!(
-        texts(
-            db,
-            "SELECT CAST(show_photos AS TEXT) FROM timeplan WHERE id = 1"
-        )
-        .await,
-        ["0"]
-    );
-    assert_eq!(
         texts(db, "SELECT timeplan_id || ' ' || label FROM timeplan_slots").await,
         ["1 Umbau"]
     );
@@ -153,7 +145,8 @@ async fn every_category_gets_a_valid_v7_and_every_reference_survives() {
     // The sequence of the timeplan goes on after the highest ID.
     exec(
         &db,
-        "INSERT INTO timeplan (kind, label, duration_seconds) VALUES ('custom', 'x', 60)",
+        "INSERT INTO timeplan (kind, label, duration_seconds, info_board_state_id) \
+         SELECT 'custom', 'x', 60, id FROM info_board_states WHERE name = 'Nur Uhr'",
     )
     .await;
     assert_eq!(

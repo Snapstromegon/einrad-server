@@ -45,6 +45,7 @@ mod list_displays;
 mod list_finals;
 mod list_groups;
 mod list_heats;
+mod list_info_board_states;
 mod list_judges;
 mod list_jury_plan;
 mod list_jury_units;
@@ -116,6 +117,7 @@ pub fn get_query_router() -> OpenApiRouter {
         .routes(routes!(list_categories::list_categories))
         .routes(routes!(list_finals::list_finals))
         .routes(routes!(list_heats::list_heats))
+        .routes(routes!(list_info_board_states::list_info_board_states))
         .routes(routes!(list_timeplan::list_timeplan))
         .routes(routes!(startlist::startlist))
         .routes(routes!(get_startlist_csv::get_startlist_csv))

@@ -332,9 +332,10 @@ async fn an_empty_deadline_means_12_hours_before_the_event_starts() {
 
     // With one, it starts with the first entry; always as it is now.
     sqlx::query(
-        "INSERT INTO timeplan (earliest_start_time, duration_seconds, label, position)
-        VALUES ('2027-06-05T09:30:00+02:00', 600, 'Begrüßung', 0),
-               ('2027-06-05T08:00:00+02:00', 600, 'Später einsortiert', 1)",
+        "INSERT INTO timeplan (earliest_start_time, duration_seconds, label, position, info_board_state_id)
+        SELECT column1, column2, column3, column4, (SELECT id FROM info_board_states WHERE name = 'Nur Uhr')
+        FROM (VALUES ('2027-06-05T09:30:00+02:00', 600, 'Begrüßung', 0),
+               ('2027-06-05T08:00:00+02:00', 600, 'Später einsortiert', 1))",
     )
     .execute(&app.db)
     .await

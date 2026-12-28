@@ -24,7 +24,8 @@ use crate::{
     act_type::ActType,
     config::{
         CategoryConfig, CompetitionConfig, CompetitionFile, FinalConfig, HeatConfig,
-        TimeplanEntryConfig, toml_date, toml_date_option, toml_datetime_option,
+        InfoBoardStateConfig, TimeplanEntryConfig, toml_date, toml_date_option,
+        toml_datetime_option,
     },
     email_verification::EmailVerification,
     gender::Gender,
@@ -43,6 +44,8 @@ pub struct DemoData {
     pub heats: Vec<HeatConfig>,
     #[serde(default)]
     pub finals: Vec<FinalConfig>,
+    #[serde(default)]
+    pub info_board_states: Vec<InfoBoardStateConfig>,
     #[serde(default)]
     pub timeplan: Vec<DemoTimeplanEntry>,
     #[serde(default)]
@@ -71,8 +74,7 @@ pub struct DemoTimeplanEntry {
     pub final_name: Option<String>,
     pub label: Option<String>,
     pub duration_minutes: Option<f64>,
-    #[serde(default = "crate::utils::default_true")]
-    pub show_photos: bool,
+    pub info_board_state: Option<String>,
     #[serde(default)]
     pub internal: bool,
     #[serde(default, deserialize_with = "toml_datetime_option")]
@@ -377,7 +379,8 @@ impl DemoData {
                 label: entry.label.clone(),
                 duration_minutes: entry.duration_minutes,
                 einfahrzeit_minutes: None,
-                show_photos: entry.show_photos,
+                info_board_state: entry.info_board_state.clone(),
+                show_photos: None,
                 internal: entry.internal,
                 earliest_start: entry.earliest_start,
             })
@@ -387,6 +390,7 @@ impl DemoData {
             categories: self.categories.clone(),
             heats: self.heats.clone(),
             finals: self.finals.clone(),
+            info_board_states: self.info_board_states.clone(),
             timeplan,
         };
         seed::apply(db, Some(&file), false).await?;

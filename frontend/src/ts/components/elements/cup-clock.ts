@@ -11,7 +11,8 @@ export default class CupClock extends LitElement {
     }
 
     #wrapper {
-      font-size: 10vh;
+      /* Of the info board, or the screen: the editor previews a board. */
+      font-size: 10cqh;
       font-variant-numeric: tabular-nums;
       font-family: "Mona Sans";
     }
