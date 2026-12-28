@@ -61,8 +61,8 @@ pub async fn build(
     let mut validator = jsonwebtoken::Validation::new(jwt_algorithm);
     validator.validate_aud = false;
     let jwt = Arc::new(JWTConfig::new(
-        jsonwebtoken::EncodingKey::from_secret(settings.jwt_secret.as_bytes()),
-        jsonwebtoken::DecodingKey::from_secret(settings.jwt_secret.as_bytes()),
+        jsonwebtoken::EncodingKey::from_secret(settings.jwt_secret.as_bytes())?,
+        jsonwebtoken::DecodingKey::from_secret(settings.jwt_secret.as_bytes())?,
         jwt_algorithm,
         validator,
         settings.insecure_cookies,

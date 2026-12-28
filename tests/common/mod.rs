@@ -360,8 +360,8 @@ impl TestApp {
         let mut validation = Validation::new(Algorithm::HS512);
         validation.validate_aud = false;
         let jwt = Arc::new(JWTConfig::new(
-            EncodingKey::from_secret(b"integration-test-secret"),
-            DecodingKey::from_secret(b"integration-test-secret"),
+            EncodingKey::from_secret(b"integration-test-secret").unwrap(),
+            DecodingKey::from_secret(b"integration-test-secret").unwrap(),
             Algorithm::HS512,
             validation,
             true,
