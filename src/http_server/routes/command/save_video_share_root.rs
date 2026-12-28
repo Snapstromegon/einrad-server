@@ -84,6 +84,10 @@ impl SaveVideoShareRootBody {
     }
 }
 
+pub(super) fn password_again() -> HttpError {
+    HttpError::BadRequestMessage("Bei geändertem Link braucht es das Passwort erneut.".into())
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SaveVideoShareRootResponse {
     id: Uuid,
@@ -135,6 +139,26 @@ pub async fn save_video_share_root(
         ),
         None => None,
     };
+    // The stored password only ever goes to the share it was typed for.
+    if let Some(id) = body.id
+        && password.is_none()
+        && !body.clear_password
+    {
+        let moved = sqlx::query_scalar!(
+            r#"SELECT password IS NOT NULL AND (instance_url <> ? OR share_token <> ?)
+                as "moved!: bool"
+            FROM video_share_roots WHERE id = ? AND scope = ?"#,
+            instance_url,
+            token,
+            id,
+            body.scope
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if moved == Some(true) {
+            return Err(password_again());
+        }
+    }
     let id = if let Some(id) = body.id {
         let changed = sqlx::query!(
             "UPDATE video_share_roots SET instance_url = ?, share_token = ?,

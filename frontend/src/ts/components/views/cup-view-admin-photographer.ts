@@ -1,9 +1,10 @@
 import { css, html, LitElement, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { failureText, PollController, unwrap } from "../../api";
 import { client, type schemas } from "../../apiClient";
-import { kuerfotoStore } from "../../kuerfoto-store";
+import { kuerfotoStore, watchKuerfotos } from "../../kuerfoto-store";
+import { actRanges, defaultActId } from "../../kuerfotos";
 import {
   actPosition,
   entryTitle,
@@ -26,6 +27,8 @@ import {
 } from "../../utils";
 import "../elements/cup-act-participants.js";
 import "../elements/cup-kuerfotos.js";
+import type CupPhotoGrid from "../elements/cup-photo-grid.js";
+import "../elements/cup-photo-grid.js";
 import "../elements/cup-photo-preview.js";
 import "../elements/cup-timeplan.js";
 
@@ -33,9 +36,15 @@ type Act = schemas.Act;
 
 const actTitle = (act: Act) => act.name || act.group_name || "Kür";
 
+/** Names an act where its category and riders aren't shown beside it. */
+const actChoice = (act: Act) =>
+  [act.category, actParticipantsLabel(act)].filter(Boolean).join(" · ");
+
+type Tab = "live" | "acts" | "photos";
+
 /**
  * The Fotograf's page, made for a phone: what is on now with the info board's
- * photo, and all acts to link Kürfotos to.
+ * photo, all acts to link Kürfotos to, and all photos to link to an act.
  */
 @customElement("cup-view-admin-photographer")
 export default class CupViewAdminPhotographer extends LitElement {
@@ -104,18 +113,42 @@ export default class CupViewAdminPhotographer extends LitElement {
         border-bottom: 1px solid var(--color-border);
       }
 
+      cup-photo-grid {
+        height: 60dvh;
+      }
+
+      /* In reach while picking, also on a phone. */
+      .link {
+        position: sticky;
+        bottom: 0.5rem;
+        z-index: 1;
+      }
+
+      select.inline {
+        width: 100%;
+        min-height: 44px;
+        font-size: 16px;
+      }
+
       cup-timeplan {
         border: 1px solid var(--color-border);
       }
     `,
   ];
 
-  @state() private tab: "live" | "acts" = "live";
+  @state() private tab: Tab = "live";
   @state() private timeplan?: Timeplan;
   @state() private acts: Act[] = [];
   @state() private now = Date.now();
   @state() private search = "";
+  /** The act chosen in the "Fotos" tab; else it follows the running one. */
+  @state() private photoAct?: string;
+  /** The running act when photos were first selected: the next act starting
+   * must not take the selection with it. */
+  @state() private heldAct?: string;
+  @state() private selected: schemas.PhotoInfo[] = [];
   @state() private error = "";
+  @query("cup-photo-grid") private photoGrid!: CupPhotoGrid;
   private actsLoadedAt = 0;
 
   timeplanPoll = new PollController(this, 2000, (signal) => this.load(signal));
@@ -126,6 +159,11 @@ export default class CupViewAdminPhotographer extends LitElement {
   clock = new PollController(this, 1000, () => {
     this.now = Date.now();
   });
+
+  constructor() {
+    super();
+    watchKuerfotos(this);
+  }
 
   override connectedCallback() {
     super.connectedCallback?.();
@@ -156,17 +194,24 @@ export default class CupViewAdminPhotographer extends LitElement {
     return html`<div class="page">
       <div class="tabs" role="group" aria-label="Ansicht">
         ${this.renderTab("live", "Live")} ${this.renderTab("acts", "Küren")}
+        ${this.renderTab("photos", "Fotos")}
       </div>
       ${
         this.error
           ? html`<div class="error-banner" role="alert">${this.error}</div>`
           : nothing
       }
-      ${this.tab === "live" ? this.renderLive() : this.renderActs()}
+      ${
+        this.tab === "live"
+          ? this.renderLive()
+          : this.tab === "acts"
+            ? this.renderActs()
+            : this.renderPhotos()
+      }
     </div>`;
   }
 
-  private renderTab(tab: "live" | "acts", label: string) {
+  private renderTab(tab: Tab, label: string) {
     return html`<button
       class="btn"
       aria-pressed=${this.tab === tab}
@@ -178,7 +223,13 @@ export default class CupViewAdminPhotographer extends LitElement {
   }
 
   private onTab(e: Event) {
-    this.tab = (e.currentTarget as HTMLElement).dataset.tab as "live" | "acts";
+    const tab = (e.currentTarget as HTMLElement).dataset.tab as Tab;
+    if (tab === this.tab) return;
+    this.tab = tab;
+    // The grid starts empty again.
+    this.selected = [];
+    this.photoAct = undefined;
+    this.heldAct = undefined;
   }
 
   private onSearch(e: Event) {
@@ -365,5 +416,103 @@ export default class CupViewAdminPhotographer extends LitElement {
           )}
         </section>`,
       )}`;
+  }
+
+  private renderPhotos() {
+    const timeplan = this.timeplan;
+    if (!timeplan) {
+      return html`<p class="muted">Lädt…</p>`;
+    }
+    const target = this.targetAct();
+    const act = this.acts.find((a) => a.id === target);
+    const choices = this.acts.filter(
+      (a) =>
+        a.id === target || (!a.withdrawn && actMatchesSearch(a, this.search)),
+    );
+    const open = [...kuerfotoStore.openActs()].filter((id) => id !== target);
+    const count = this.selected.length;
+    return html`<section>
+        <input
+          class="inline"
+          type="search"
+          placeholder="Kür, FahrerIn oder Verein suchen"
+          aria-label="Küren durchsuchen"
+          .value=${this.search}
+          @input=${this.onSearch}
+        />
+        <select
+          class="inline"
+          aria-label="Kür, mit der verknüpft wird"
+          @change=${this.onPhotoAct}
+        >
+          <option value="" disabled ?selected=${!act}>Kür wählen…</option>
+          ${repeat(
+            choices,
+            (a) => a.id,
+            (a) =>
+              html`<option value=${a.id} .selected=${a.id === target}>
+                ${actChoice(a)}
+              </option>`,
+          )}
+        </select>
+        <cup-photo-grid
+          act-id=${target ?? ""}
+          .ranges=${target ? actRanges(timeplan, target) : []}
+          @selection-change=${this.onSelection}
+        ></cup-photo-grid>
+        <button
+          class="btn primary link"
+          ?disabled=${!count || !act}
+          @click=${this.linkSelected}
+        >
+          ${count === 1 ? "1 Foto" : `${count} Fotos`}
+          ${act ? `mit ${actParticipantsLabel(act)}` : nothing} verknüpfen
+        </button>
+        ${
+          act
+            ? html`<cup-kuerfotos no-picker act-id=${act.id}></cup-kuerfotos>`
+            : nothing
+        }
+      </section>
+      ${repeat(
+        open,
+        (id) => id,
+        (id) => {
+          const other = this.acts.find((a) => a.id === id);
+          return html`<section>
+            <h3>${other ? actChoice(other) : "Kür"}</h3>
+            <cup-kuerfotos no-picker act-id=${id}></cup-kuerfotos>
+          </section>`;
+        },
+      )}`;
+  }
+
+  private targetAct() {
+    return (
+      this.photoAct ??
+      this.heldAct ??
+      (this.timeplan && defaultActId(this.timeplan))
+    );
+  }
+
+  private onPhotoAct(e: Event) {
+    this.photoAct = (e.target as HTMLSelectElement).value;
+  }
+
+  private onSelection(e: CustomEvent<schemas.PhotoInfo[]>) {
+    this.selected = e.detail;
+    this.heldAct = e.detail.length ? this.targetAct() : undefined;
+  }
+
+  private linkSelected() {
+    const target = this.targetAct();
+    if (!target) return;
+    for (const photo of this.selected) {
+      // Selected before the act was chosen, it may be linked already.
+      if (!kuerfotoStore.has(target, photo.id)) {
+        kuerfotoStore.link(target, { photo });
+      }
+    }
+    this.photoGrid.clearSelection();
   }
 }

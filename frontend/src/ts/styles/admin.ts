@@ -44,6 +44,13 @@ export const touchStyles = css`
  * own scroll container use `.scroll`, which resets the offset to 0.
  */
 export const adminStyles = css`
+  /* ::backdrop cannot read custom properties everywhere: literal. */
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.5); /* color-literal-ok */
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+
   :host {
     display: block;
     font-size: 13px;

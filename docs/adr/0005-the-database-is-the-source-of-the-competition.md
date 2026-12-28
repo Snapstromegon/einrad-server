@@ -5,3 +5,5 @@ The competition's settings (dates, fees, payment, jury rules, photos and feature
 The system config (`config.toml`: server, database, SMTP, auth, admin) stays file and environment based. It has no features: a feature the competition leaves unset follows the build default, so features stay with the competition, also once one server runs several competitions (#336). ADR 0001 still holds: one competition per database, and a replace keeps the competition's id.
 
 Amended by ADR 0028: a few system settings (the JWT secret first) live in the database too, in the system settings table; the rest of the system config stays file and environment based.
+
+**The photo source from a saved login** (`photos_profile_id`, `photos_folder`) is the one setting the file can't express: it names a Nextcloud profile of this database, and writing its password into a file is not wanted. An export leaves it out; an import keeps it unless the file sets a photo source of its own, which replaces it. The organizer can choose the system's profiles too, and so sees the folder names of the operator's account; only a Systemadmin can edit them.

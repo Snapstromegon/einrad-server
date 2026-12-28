@@ -10,7 +10,7 @@ use crate::{
     http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
     ids::{ActId, KuerfotoId},
     kuerfotos::{self, Kuerfoto, SourceKind, Status},
-    photos::Photos,
+    photos::{Photos, source_key},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -59,6 +59,20 @@ pub async fn link_kuerfoto_from_source(
     let id = KuerfotoId::new();
     let file = id.to_string();
     let db = reloadable.get().await.clone();
+    // The same source written another way (e.g. since as a login) is stored as
+    // before, so the unique index sees the photo is linked already.
+    let linked: Vec<String> = sqlx::query_scalar(
+        "SELECT photo_source FROM kuerfotos
+        WHERE act_id = ? AND source = ? AND photo_source IS NOT NULL",
+    )
+    .bind(body.act_id)
+    .bind(&location)
+    .fetch_all(&db)
+    .await?;
+    let photo_source = linked
+        .into_iter()
+        .find(|linked| source_key(linked) == source_key(&photo_source))
+        .unwrap_or(photo_source);
     sqlx::query(
         r#"
         INSERT INTO kuerfotos (id, act_id, source_kind, source, photo_source,

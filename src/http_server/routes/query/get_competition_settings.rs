@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 use crate::{
     competition::{Competition, Features, ResolvedFeatures},
     http_server::{ClientError, HttpError, HttpServerOptions, extractor::auth::Granted},
-    photos::PhotosSettings,
+    photos::{PhotosLogin, PhotosSettings},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
 };
@@ -16,8 +16,12 @@ use crate::{
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CompetitionSettings {
     pub competition: Competition,
-    /// Where the info board's photos come from, with the password.
+    /// The typed photo source, without its password.
     pub photos: Option<PhotosSettings>,
+    /// Whether a password is stored for `photos`.
+    pub photos_password_set: bool,
+    /// Or the saved login the photos come from.
+    pub photos_login: Option<PhotosLogin>,
     /// What the features the competition leaves unset are: the build
     /// default.
     pub feature_defaults: ResolvedFeatures,
@@ -26,7 +30,7 @@ pub struct CompetitionSettings {
     pub file_id_mismatch: Option<String>,
 }
 
-/// The competition's settings to edit, with the photo password. Admin.
+/// The competition's settings to edit; the photo password is write-only. Admin.
 #[utoipa::path(
     get,
     tags=["query", "competition"],
@@ -47,8 +51,21 @@ pub async fn get_competition_settings(
     let mut competition = Competition::current(&db)
         .await?
         .ok_or(HttpError::NotFound)?;
+    let mut photos = competition.photos.take();
+    let password = photos.as_mut().and_then(|photos| photos.password.take());
+    // An older source may hold one in its URL; the user stays, so saving it
+    // again says where both belong.
+    if let Some(photos) = &mut photos
+        && let Ok(mut url) = url::Url::parse(&photos.source)
+        && url.password().is_some()
+        && url.set_password(None).is_ok()
+    {
+        photos.source = url.into();
+    }
     Ok(Json(CompetitionSettings {
-        photos: competition.photos.take(),
+        photos_password_set: password.is_some(),
+        photos,
+        photos_login: competition.photos_login.take(),
         feature_defaults: Features::default().resolve(),
         file_id_mismatch: http_options
             .competition_file_id

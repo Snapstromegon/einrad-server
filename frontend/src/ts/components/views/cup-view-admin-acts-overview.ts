@@ -1331,6 +1331,7 @@ export default class CupViewAdminActsOverview extends LitElement {
     if (!act) return nothing;
     const label = actParticipantsLabel(act);
     return html`<dialog
+      closedby="any"
       aria-label="Kürfotos"
       @close=${this.onPhotosClosed}
     >

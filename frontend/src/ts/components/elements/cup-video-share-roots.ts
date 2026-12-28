@@ -14,7 +14,8 @@ type ShareRoot = schemas.VideoShareRoot;
  * Lists, adds, edits and deletes the share roots of one `scope` (the system's
  * or the event's): public Nextcloud shares with their password, optionally
  * mapped to a profile and its user folder for shares that don't allow
- * downloads. The password is write-only. Fires `changed` after every save or
+ * downloads. The password is write-only and stays
+ * only while the link does. Fires `changed` after every save or
  * delete so the owner can load the list again. With `readonly` it only lists,
  * e.g. the system's share roots in an event.
  */

@@ -6,6 +6,8 @@ import {
   referenceExample,
   toLocalInput,
   toOffsetTime,
+  keepsPhotoPassword,
+  photoSourceKind,
 } from "../src/ts/competition.ts";
 
 const nothingDropped = {
@@ -109,5 +111,35 @@ describe("deriveCompetitionId", () => {
     assert.ok(!id.endsWith("-"), id);
     assert.ok(id.endsWith("2027"), id);
     assert.match(id, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+  });
+});
+
+describe("photoSourceKind", () => {
+  test("tells which fields a typed source needs", () => {
+    const dav = "https://cloud.example.org/remote.php/dav/files/anna/s/Fotos";
+    assert.equal(photoSourceKind("https://cloud.example.org/s/AbC"), "share");
+    assert.equal(photoSourceKind(dav), "webdav");
+    assert.equal(photoSourceKind("/srv/fotos"), "local");
+    assert.equal(photoSourceKind(""), "local");
+  });
+});
+
+describe("keepsPhotoPassword", () => {
+  test("keeps it for the same server and user, or the same share", () => {
+    const dav = "https://cloud.example.org/remote.php/dav/files/anna/Fotos";
+    const stored = { source: `${dav}/Freitag`, user: "anna" };
+    assert.equal(keepsPhotoPassword(stored, `${dav}/Samstag`, "anna"), true);
+    assert.equal(keepsPhotoPassword(stored, `${dav}/Samstag`, "bob"), false);
+    assert.equal(
+      keepsPhotoPassword(stored, "https://other.example.org/x", "anna"),
+      false,
+    );
+    assert.equal(keepsPhotoPassword(stored, "https://", "anna"), false);
+    const share = { source: "https://cloud.example.org/s/AbC" };
+    assert.equal(keepsPhotoPassword(share, share.source, ""), true);
+    assert.equal(
+      keepsPhotoPassword(share, "https://cloud.example.org/s/XyZ", ""),
+      false,
+    );
   });
 });

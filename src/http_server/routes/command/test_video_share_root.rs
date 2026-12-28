@@ -9,11 +9,13 @@ use crate::{
     http_server::{
         ClientError, HttpError, HttpServerOptions,
         extractor::auth::Granted,
-        routes::command::save_video_share_root::{SaveVideoShareRootBody, ShareRootInput},
+        routes::command::save_video_share_root::{
+            SaveVideoShareRootBody, ShareRootInput, password_again,
+        },
     },
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
-    video_download::{DownloadPlan, FetchError, Fetcher, Profile, ShareRoot},
+    video_download::{DownloadPlan, Fetcher, Profile, ShareRoot},
 };
 
 /// The outcome of a connection test: the number of entries found, or why the
@@ -38,11 +40,7 @@ pub(super) async fn test_connection(
         },
         Err(error) => TestConnectionResponse {
             entries: None,
-            error: Some(match error {
-                FetchError::Status(404) => "Nicht gefunden: Link oder Ordner stimmen nicht.".into(),
-                FetchError::Timeout => "Zeitüberschreitung: der Server antwortet nicht.".into(),
-                other => other.to_string(),
-            }),
+            error: Some(error.connection_message()),
         },
     })
 }
@@ -81,14 +79,23 @@ pub async fn test_video_share_root(
     let db = db.get().await.clone();
     let password = match (password, body.id, body.clear_password) {
         (Some(typed), _, _) => Some(typed),
-        (None, Some(id), false) => sqlx::query_scalar!(
-            "SELECT password FROM video_share_roots WHERE id = ? AND scope = ?",
-            id,
-            body.scope
-        )
-        .fetch_optional(&db)
-        .await?
-        .ok_or(HttpError::NotFound)?,
+        (None, Some(id), false) => {
+            let stored = sqlx::query!(
+                r#"SELECT password, instance_url <> ? OR share_token <> ? as "moved!: bool"
+                FROM video_share_roots WHERE id = ? AND scope = ?"#,
+                instance_url,
+                token,
+                id,
+                body.scope
+            )
+            .fetch_optional(&db)
+            .await?
+            .ok_or(HttpError::NotFound)?;
+            if stored.moved && stored.password.is_some() {
+                return Err(password_again());
+            }
+            stored.password
+        }
         (None, _, _) => None,
     };
     let mapped = match (body.profile_id, folder) {

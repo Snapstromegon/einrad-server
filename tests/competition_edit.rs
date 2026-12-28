@@ -53,7 +53,7 @@ async fn only_admins_see_and_edit_the_competition() {
 }
 
 #[tokio::test]
-async fn the_settings_show_the_photo_password_and_the_feature_defaults() {
+async fn the_settings_keep_the_photo_password_secret() {
     let db = common::in_memory_migrated().await;
     let app = TestApp::new(db).await;
     common::set_photos(
@@ -67,7 +67,9 @@ async fn the_settings_show_the_photo_password_and_the_feature_defaults() {
     .await;
     let admin = app.create_admin().await;
     let body = settings(&app, &admin).await;
-    assert_eq!(body["photos"]["password"], "geheim");
+    assert_eq!(body["photos"]["password"], Value::Null);
+    assert_eq!(body["photos_password_set"], true);
+    assert!(!body.to_string().contains("geheim"));
     assert_eq!(
         body["feature_defaults"],
         json!({ "jury_registration": true, "moderation_input": false, "hall_video": true })

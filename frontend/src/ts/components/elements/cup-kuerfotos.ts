@@ -88,6 +88,8 @@ export default class CupKuerfotos extends LitElement {
   @property({ attribute: "act-id" }) actId = "";
   /** Names the act in the picker. */
   @property({ attribute: "act-label" }) actLabel = "";
+  /** Where the page offers the photos itself. */
+  @property({ attribute: "no-picker", type: Boolean }) noPicker = false;
 
   @consume({ context: userContext, subscribe: true })
   user: User | null = null;
@@ -132,7 +134,7 @@ export default class CupKuerfotos extends LitElement {
           : nothing
       }
       ${
-        canEdit
+        canEdit && !this.noPicker
           ? html`<button
               class="btn"
               @click=${this.openPicker}

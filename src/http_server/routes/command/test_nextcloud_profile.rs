@@ -8,7 +8,7 @@ use crate::{
         ClientError, HttpError, HttpServerOptions,
         extractor::auth::Granted,
         routes::command::{
-            save_nextcloud_profile::{ProfileInput, SaveNextcloudProfileBody},
+            save_nextcloud_profile::{ProfileInput, SaveNextcloudProfileBody, password_again},
             test_video_share_root::{TestConnectionResponse, test_connection},
         },
     },
@@ -51,14 +51,21 @@ pub async fn test_nextcloud_profile(
         (Some(typed), _) => typed,
         (None, Some(id)) => {
             let db = db.get().await.clone();
-            sqlx::query_scalar!(
-                "SELECT app_password FROM nextcloud_profiles WHERE id = ? AND scope = ?",
+            let stored = sqlx::query!(
+                r#"SELECT app_password, instance_url <> ? OR username <> ? as "moved!: bool"
+                FROM nextcloud_profiles WHERE id = ? AND scope = ?"#,
+                instance_url,
+                username,
                 id,
                 body.scope
             )
             .fetch_optional(&db)
             .await?
-            .ok_or(HttpError::NotFound)?
+            .ok_or(HttpError::NotFound)?;
+            if stored.moved {
+                return Err(password_again());
+            }
+            stored.app_password
         }
         (None, None) => {
             return Err(HttpError::BadRequestMessage(

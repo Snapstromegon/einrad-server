@@ -4,7 +4,7 @@
 //! file gives the same file again.
 //!
 //! In the file: the competition with its id, the features it sets, the
-//! photos with their password, the logo and break image as SVG or URL, the sponsors, the colors it sets, the
+//! typed photo source with its password (not one from a saved Nextcloud login), the logo and break image as SVG or URL, the sponsors, the colors it sets, the
 //! categories with their ages, the heats, the finals (both with the jury
 //! settings that differ from the default, and their jury sessions if split or
 //! overridden) and the timeplan entries. Not in it: a raster image (only SVG fits
@@ -35,7 +35,7 @@ use crate::{
 const HEADER: &str = "\
 # Competition file exported from the database; the import and --competition
 # take it unchanged. It contains the photo password, if there is one: share it
-# only in trusted channels.
+# only in trusted channels. Photos from a saved Nextcloud login are left out.
 
 ";
 

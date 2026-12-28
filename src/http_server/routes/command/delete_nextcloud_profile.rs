@@ -22,7 +22,8 @@ pub struct DeleteNextcloudProfileBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeleteNextcloudProfileResponse {}
 
-/// Deletes a Nextcloud profile. Refused while a share root maps to it. Event
+/// Deletes a Nextcloud profile. Refused while a share root maps to it or the
+/// photos come from it. Event
 /// profiles: admin; system profiles: system admin.
 #[utoipa::path(
     post,
@@ -56,9 +57,9 @@ pub async fn delete_nextcloud_profile(
     .execute(&mut *tx)
     .await
     .map_err(|e| match &e {
-        sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
-            HttpError::Conflict("Das Profil wird von einem Freigabe-Eintrag verwendet.".into())
-        }
+        sqlx::Error::Database(db) if db.is_foreign_key_violation() => HttpError::Conflict(
+            "Das Profil wird von einem Freigabe-Eintrag oder als Fotoquelle verwendet.".into(),
+        ),
         _ => e.into(),
     })?;
     if deleted.rows_affected() == 0 {

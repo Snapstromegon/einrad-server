@@ -220,13 +220,16 @@ export default class CupVideoQualificationSettings extends LitElement {
       ${
         loaded
           ? html`${this.renderSettings(loaded)}
-            ${this.enabled ? this.renderNextcloud(loaded) : nothing}`
+            ${this.renderNextcloud(loaded)}`
           : nothing
       }
     </section>`;
   }
 
-  /** The event's own profiles and share roots, then the system's read-only. */
+  /**
+   * The event's own profiles and share roots, then the system's read-only. The
+   * profiles also serve as photo source, so they show without the videos.
+   */
   private renderNextcloud(loaded: Loaded) {
     const own = <T extends { scope: string }>(list: T[]) =>
       list.filter((item) => item.scope === "event");
@@ -236,22 +239,30 @@ export default class CupVideoQualificationSettings extends LitElement {
         .profiles=${own(loaded.nextcloud_profiles)}
         @changed=${this.reloadLists}
       ></cup-nextcloud-profiles>
-      <cup-video-share-roots
-        .roots=${own(loaded.share_roots)}
-        .profiles=${loaded.nextcloud_profiles}
-        @changed=${this.reloadLists}
-      ></cup-video-share-roots>
+      ${
+        this.enabled
+          ? html`<cup-video-share-roots
+              .roots=${own(loaded.share_roots)}
+              .profiles=${loaded.nextcloud_profiles}
+              @changed=${this.reloadLists}
+            ></cup-video-share-roots>`
+          : nothing
+      }
       <cup-nextcloud-profiles
         readonly
         scope="system"
         .profiles=${system(loaded.nextcloud_profiles)}
       ></cup-nextcloud-profiles>
-      <cup-video-share-roots
-        readonly
-        scope="system"
-        .roots=${system(loaded.share_roots)}
-        .profiles=${system(loaded.nextcloud_profiles)}
-      ></cup-video-share-roots>`;
+      ${
+        this.enabled
+          ? html`<cup-video-share-roots
+              readonly
+              scope="system"
+              .roots=${system(loaded.share_roots)}
+              .profiles=${system(loaded.nextcloud_profiles)}
+            ></cup-video-share-roots>`
+          : nothing
+      }`;
   }
 
   private renderSettings(loaded: Loaded) {

@@ -9,11 +9,15 @@ import { type Connection, renderConnection } from "./connection-result";
 
 type Profile = schemas.NextcloudProfile;
 
+/** Fired on `window` after a profile was saved or deleted. */
+export const NEXTCLOUD_PROFILES_CHANGED = "cup-nextcloud-profiles-changed";
+
 /**
  * Lists, adds, edits and deletes the Nextcloud profiles of one `scope` (the
  * system's or the event's): a read-only WebDAV login (app password) per
  * Nextcloud instance. The app password is write-only: the server never sends
- * it, and an empty field keeps the stored one. Fires `changed` after every
+ * it, and an empty field keeps the stored one while URL and username stay.
+ * Fires `changed` after every
  * save or delete so the owner can load the list again. With `readonly` it
  * only lists, e.g. the system's profiles in an event.
  */
@@ -92,7 +96,7 @@ export default class CupNextcloudProfiles extends LitElement {
         Das Passwort wird nie angezeigt${
           this.readonly
             ? ". Diese Profile pflegt der Systemadmin für alle Veranstaltungen."
-            : "; ein leeres Feld lässt es unverändert."
+            : "; ein leeres Feld lässt es unverändert, solange URL und Benutzername gleich bleiben."
         }
       </p>
       ${
@@ -135,6 +139,7 @@ export default class CupNextcloudProfiles extends LitElement {
     try {
       await change();
       this.dispatchEvent(new Event("changed"));
+      window.dispatchEvent(new Event(NEXTCLOUD_PROFILES_CHANGED));
       return true;
     } catch (error) {
       this.error = failureText(context, error);

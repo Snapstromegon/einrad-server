@@ -7,10 +7,9 @@ use utoipa::ToSchema;
 
 use super::preview_competition_import::{CompetitionFileBody, parse, require_system_in_setup};
 use crate::{
-    competition::Competition,
     http_server::{ClientError, HttpError, extractor::auth::Granted},
     image_fetch::ImageFetcher,
-    photos::Photos,
+    photos::{Photos, current_settings},
     reloadable_sqlite::ReloadableSqlite,
     roles::permit,
     seed::{self, Applied, Dropped},
@@ -79,8 +78,7 @@ pub async fn import_competition(
         ImageFetcher::shared().refresh_in_background(reloadable, None);
     }
     // The poller would notice within seconds; the info board shouldn't wait.
-    let competition = Competition::current(&db).await?;
-    photos.configure(competition.and_then(|c| c.photos).as_ref());
+    photos.configure(current_settings(&db).await?.as_ref());
 
     Ok(Json(ImportCompetitionResponse { outcome, dropped }))
 }

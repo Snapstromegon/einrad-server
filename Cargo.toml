@@ -25,7 +25,7 @@ required-features = ["cli-player"]
 askama = "0.16.0"
 axum = { version = "0.8", features = ["macros", "multipart", "ws"] }
 axum-embed = "0.1.0"
-axum-extra = { version = "0.12", features = ["cookie"] }
+axum-extra = { version = "0.12", features = ["cookie", "query"] }
 clap = { version = "4.6.1", features = ["derive", "env"] }
 color-eyre = "0.6.5"
 dotenvy = "0.15.7"
