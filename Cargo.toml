@@ -99,7 +99,7 @@ jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundl
 [dev-dependencies]
 futures-util = { version = "0.3", features = ["sink"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
-testcontainers = "0.28"
+testcontainers = "0.29"
 tokio-tungstenite = "0.30.0"
 tower = { version = "0.5.3", features = ["util"] }
 
