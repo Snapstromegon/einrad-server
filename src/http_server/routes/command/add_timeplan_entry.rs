@@ -1,4 +1,5 @@
 use crate::ids::{CategoryId, FinalId};
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -65,10 +66,11 @@ pub struct AddTimeplanEntryBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn add_timeplan_entry(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<AddTimeplanEntryBody>,
 ) -> Result<Json<AddTimeplanEntryResponse>, HttpError> {
@@ -135,6 +137,7 @@ pub async fn add_timeplan_entry(
         set_entry_order(&mut tx, &ids).await?;
     }
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     Ok(Json(AddTimeplanEntryResponse { id }))
 }

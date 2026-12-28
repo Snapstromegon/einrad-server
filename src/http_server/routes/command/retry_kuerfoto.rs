@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -44,8 +45,9 @@ struct DBKuerfotoSource {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(reloadable, photos, options))]
+#[instrument(skip(reloadable, photos, options, live))]
 pub async fn retry_kuerfoto(
+    Extension(live): Extension<LiveBus>,
     Extension(reloadable): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
@@ -98,6 +100,7 @@ pub async fn retry_kuerfoto(
         .bind(body.id)
         .fetch_optional(&db)
         .await?;
+        live.publish(Topic::Timeplan);
         let Some(kuerfoto) = kuerfoto else {
             // Unlinked meanwhile.
             kuerfotos::remove_files(&options.data_path, &row.original_file, &row.resized_file)

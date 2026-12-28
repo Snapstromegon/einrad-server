@@ -108,19 +108,19 @@ fn text<T: Serialize>(message: &T) -> Message {
 
 /// Pings the peer, and notices when it went silent: nothing, not even a
 /// pong, for the idle timeout.
-struct Heartbeat {
+pub(crate) struct Heartbeat {
     ping: Interval,
     last_seen: Instant,
     idle_timeout: Duration,
 }
 
-enum Beat {
+pub(crate) enum Beat {
     Ping,
     Silent,
 }
 
 impl Heartbeat {
-    fn new(timing: Timing) -> Self {
+    pub(crate) fn new(timing: Timing) -> Self {
         let now = Instant::now();
         let mut ping = interval_at(now + timing.ping_every, timing.ping_every);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -132,7 +132,7 @@ impl Heartbeat {
     }
 
     /// Time to ping, or the peer went silent.
-    async fn next(&mut self) -> Beat {
+    pub(crate) async fn next(&mut self) -> Beat {
         tokio::select! {
             _ = self.ping.tick() => Beat::Ping,
             () = sleep_until(self.last_seen + self.idle_timeout) => Beat::Silent,
@@ -140,16 +140,16 @@ impl Heartbeat {
     }
 
     /// Any message counts.
-    fn seen(&mut self) {
+    pub(crate) fn seen(&mut self) {
         self.last_seen = Instant::now();
     }
 
     /// Pings; false if the connection is gone or silent.
-    async fn handle(&self, beat: Beat, socket: &mut WebSocket) -> bool {
+    pub(crate) async fn handle(&self, beat: Beat, socket: &mut WebSocket) -> bool {
         match beat {
             Beat::Ping => socket.send(Message::Ping(Bytes::new())).await.is_ok(),
             Beat::Silent => {
-                info!("Closing a silent playback websocket");
+                info!("Closing a silent websocket");
                 false
             }
         }

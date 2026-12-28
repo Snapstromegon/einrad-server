@@ -1,4 +1,5 @@
 use crate::ids::RiderId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -46,10 +47,11 @@ pub struct EditRiderBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn edit_rider(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(mut body): Json<EditRiderBody>,
@@ -93,5 +95,7 @@ pub async fn edit_rider(
     .map_err(|e| people::map_duplicate(e, &body.firstname, &body.lastname))?;
 
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(EditRiderResponse {}))
 }

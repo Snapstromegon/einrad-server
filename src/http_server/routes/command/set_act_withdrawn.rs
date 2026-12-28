@@ -1,4 +1,5 @@
 use crate::ids::ActId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -38,10 +39,11 @@ pub struct SetActWithdrawnBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn set_act_withdrawn(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::ManageRegistrations>,
     Json(body): Json<SetActWithdrawnBody>,
 ) -> Result<Json<SetActWithdrawnResponse>, HttpError> {
@@ -64,5 +66,7 @@ pub async fn set_act_withdrawn(
         return Err(HttpError::NotFound);
     }
 
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(SetActWithdrawnResponse {}))
 }

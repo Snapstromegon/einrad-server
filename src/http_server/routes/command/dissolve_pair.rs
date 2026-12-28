@@ -1,4 +1,5 @@
 use crate::ids::ActId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -36,10 +37,11 @@ pub struct DissolvePairBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn dissolve_pair(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(body): Json<DissolvePairBody>,
@@ -52,5 +54,7 @@ pub async fn dissolve_pair(
     ensure_act_access(&mut transaction, &auth, body.act_id).await?;
     rider_registration::dissolve_pair(&mut transaction, body.act_id).await?;
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(DissolvePairResponse {}))
 }

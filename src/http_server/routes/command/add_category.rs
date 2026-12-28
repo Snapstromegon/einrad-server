@@ -1,4 +1,5 @@
 use crate::ids::CategoryId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -53,10 +54,11 @@ pub struct AddCategoryBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn add_category(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<AddCategoryBody>,
 ) -> Result<Json<AddCategoryResponse>, HttpError> {
@@ -102,6 +104,8 @@ pub async fn add_category(
         .await
         .map_err(HttpError::ErrorMessages)?;
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
 
     Ok(Json(AddCategoryResponse {
         category_id,

@@ -5,7 +5,8 @@ use serde::Serialize;
 use tracing::{error, info};
 
 use crate::{
-    jwt::JWTConfig, photos::Photos, player::PlayerHub, reloadable_sqlite::ReloadableSqlite,
+    jwt::JWTConfig, live::LiveBus, photos::Photos, player::PlayerHub,
+    reloadable_sqlite::ReloadableSqlite,
 };
 
 mod download_name;
@@ -190,6 +191,7 @@ pub struct HttpServer {
     options: Arc<HttpServerOptions>,
     player_hub: Arc<PlayerHub>,
     photos: Arc<Photos>,
+    live: LiveBus,
 }
 
 impl HttpServer {
@@ -199,6 +201,7 @@ impl HttpServer {
         jwt: Arc<JWTConfig>,
         player_hub: Arc<PlayerHub>,
         photos: Arc<Photos>,
+        live: LiveBus,
     ) -> Self {
         Self {
             db,
@@ -206,6 +209,7 @@ impl HttpServer {
             jwt,
             player_hub,
             photos,
+            live,
         }
     }
 
@@ -217,6 +221,7 @@ impl HttpServer {
             self.jwt.clone(),
             self.player_hub.clone(),
             self.photos.clone(),
+            self.live.clone(),
         )
     }
 

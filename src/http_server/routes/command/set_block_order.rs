@@ -1,4 +1,5 @@
 use crate::ids::{ActId, HeatId};
+use crate::live::{LiveBus, Topic};
 use std::{collections::HashSet, sync::Arc};
 
 use axum::{Extension, Json, http::StatusCode};
@@ -70,10 +71,11 @@ fn invalid(message: &str) -> HttpError {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn set_block_order(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<SetBlockOrderBody>,
@@ -365,6 +367,7 @@ pub async fn set_block_order(
         }
     }
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     // The next act may be another one now.
     if let Err(e) = player_hub.cue_from_timeplan().await {

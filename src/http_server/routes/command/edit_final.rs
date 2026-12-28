@@ -1,4 +1,5 @@
 use crate::ids::{FinalId, HeatId};
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -45,10 +46,11 @@ pub struct EditFinalBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn edit_final(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<EditFinalBody>,
 ) -> Result<Json<EditFinalResponse>, HttpError> {
@@ -136,5 +138,6 @@ pub async fn edit_final(
     }
 
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
     Ok(Json(EditFinalResponse {}))
 }

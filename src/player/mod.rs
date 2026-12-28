@@ -46,6 +46,7 @@ use crate::{
         http_types::ActParticipant,
         query::predict_timeplan::{TimeplanItemStatus, predict},
     },
+    live::{LiveBus, Topic},
     normalize::NormalizationStatus,
     reloadable_sqlite::{ReloadableSqlite, begin_write},
     timeplan::{Audience, mark_music_started},
@@ -428,6 +429,7 @@ struct Inner {
 /// The shared state of remote playback; see the module docs.
 pub struct PlayerHub {
     db: ReloadableSqlite,
+    live: LiveBus,
     inner: Mutex<Inner>,
     /// Held while a queue change is written and read back, so this instance
     /// publishes the queue in the order the database got it.
@@ -442,9 +444,10 @@ pub struct PlayerHub {
 }
 
 impl PlayerHub {
-    pub fn new(db: ReloadableSqlite) -> Arc<Self> {
+    pub fn new(db: ReloadableSqlite, live: LiveBus) -> Arc<Self> {
         Arc::new(Self {
             db,
+            live,
             inner: Mutex::new(Inner {
                 players: vec![],
                 active: None,
@@ -848,10 +851,14 @@ impl PlayerHub {
     /// can't wait for the database.
     fn music_started(&self, act_id: ActId, seconds_ago: f64) {
         let db = self.db.clone();
+        let live = self.live.clone();
         tokio::spawn(async move {
             let db = db.get().await.clone();
             match mark_music_started(&db, act_id, seconds_ago).await {
-                Ok(true) => info!("Music of act {act_id} started"),
+                Ok(true) => {
+                    live.publish(Topic::Timeplan);
+                    info!("Music of act {act_id} started");
+                }
                 Ok(false) => {}
                 Err(e) => warn!("Couldn't record the music start of act {act_id}: {e}"),
             }
@@ -1174,6 +1181,8 @@ impl PlayerHub {
                 let mut inner = self.lock();
                 inner.shown_kuerfotos = shown;
                 self.publish(&inner);
+                // The info board refetches its Kürfotos with the timeplan.
+                self.live.publish(Topic::Timeplan);
             }
             ControllerMessage::LocalPlayback(_) => {
                 return Err("Die eigene Wiedergabe gilt nur mit einer Verbindung".into());
@@ -1499,7 +1508,7 @@ mod tests {
     use super::*;
 
     fn hub(db: sqlx::SqlitePool) -> Arc<PlayerHub> {
-        PlayerHub::new(ReloadableSqlite::new(db, String::new()))
+        PlayerHub::new(ReloadableSqlite::new(db, String::new()), LiveBus::default())
     }
 
     /// Registers a new web player.

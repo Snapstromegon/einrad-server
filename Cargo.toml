@@ -101,6 +101,8 @@ futures-util = { version = "0.3", features = ["sink"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 testcontainers = "0.28"
 tokio-tungstenite = "0.30.0"
+# Paused time.
+tokio = { version = "1.54.1", features = ["test-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 
 [features]

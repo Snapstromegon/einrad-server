@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -45,6 +46,7 @@ pub struct LinkKuerfotoFromSourceBody {
 // The body stays out of the log: a URL may hold a token.
 #[instrument(skip_all)]
 pub async fn link_kuerfoto_from_source(
+    Extension(live): Extension<LiveBus>,
     Extension(reloadable): Extension<ReloadableSqlite>,
     Extension(photos): Extension<Arc<Photos>>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
@@ -113,6 +115,7 @@ pub async fn link_kuerfoto_from_source(
         .bind(id)
         .fetch_optional(&db)
         .await?;
+        live.publish(Topic::Timeplan);
         let Some(kuerfoto) = kuerfoto else {
             // Unlinked or its act deleted meanwhile.
             kuerfotos::remove_files(&options.data_path, &file, &file).await;

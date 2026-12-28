@@ -1,4 +1,5 @@
 use crate::ids::ActId;
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -41,10 +42,11 @@ pub struct EditClubActBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn edit_club_act(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     Extension(http_options): Extension<Arc<HttpServerOptions>>,
     auth: Auth,
     capabilities: Capabilities,
@@ -72,5 +74,7 @@ pub async fn edit_club_act(
     .execute(&db)
     .await?;
 
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(EditClubActResponse {}))
 }

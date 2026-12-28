@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -38,10 +39,11 @@ pub struct SetBlockWarmupBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn set_block_warmup(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<SetBlockWarmupBody>,
 ) -> Result<Json<SetBlockWarmupResponse>, HttpError> {
@@ -80,6 +82,7 @@ pub async fn set_block_warmup(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     Ok(Json(SetBlockWarmupResponse {}))
 }

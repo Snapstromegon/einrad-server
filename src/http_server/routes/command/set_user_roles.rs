@@ -1,4 +1,5 @@
 use crate::ids::UserId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -36,10 +37,11 @@ pub struct SetUserRolesBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn set_user_roles(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Granted<permit::ManageUsers>,
     Json(body): Json<SetUserRolesBody>,
 ) -> Result<Json<SetUserRolesResponse>, HttpError> {
@@ -85,6 +87,7 @@ pub async fn set_user_roles(
     }
 
     transaction.commit().await?;
+    live.publish(Topic::User(body.user_id));
     info!("Set the roles of user {} to {:?}", body.user_id, body.roles);
     Ok(Json(SetUserRolesResponse {}))
 }

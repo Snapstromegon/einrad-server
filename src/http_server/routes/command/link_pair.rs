@@ -1,4 +1,5 @@
 use crate::ids::{ActId, RiderId};
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -40,10 +41,11 @@ pub struct LinkPairBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn link_pair(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(body): Json<LinkPairBody>,
@@ -63,5 +65,7 @@ pub async fn link_pair(
         rider_registration::link_pair(&mut transaction, body.rider_id, body.partner_id, clubs)
             .await?;
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(LinkPairResponse { act_id }))
 }

@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument};
@@ -32,9 +33,10 @@ pub struct SetStartlistPublishedBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 pub async fn set_startlist_published(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<SetStartlistPublishedBody>,
 ) -> Result<Json<SetStartlistPublishedResponse>, HttpError> {
@@ -52,5 +54,7 @@ pub async fn set_startlist_published(
         return Err(HttpError::StatusCode(StatusCode::NOT_FOUND));
     }
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(SetStartlistPublishedResponse {}))
 }

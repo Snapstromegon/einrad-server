@@ -27,6 +27,7 @@ pub mod jury;
 pub mod jury_sessions;
 pub mod jwt;
 pub mod kuerfotos;
+pub mod live;
 pub mod logo;
 pub mod mailer;
 pub mod metrics;

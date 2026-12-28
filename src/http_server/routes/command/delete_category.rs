@@ -1,4 +1,5 @@
 use crate::ids::CategoryId;
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -32,10 +33,11 @@ pub struct DeleteCategoryBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn delete_category(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     _: Granted<permit::PlanCompetition>,
     Json(body): Json<DeleteCategoryBody>,
 ) -> Result<Json<DeleteCategoryResponse>, HttpError> {
@@ -71,6 +73,8 @@ pub async fn delete_category(
 
     // Commit the transaction
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
 
     Ok(Json(DeleteCategoryResponse {}))
 }

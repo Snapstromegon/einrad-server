@@ -28,6 +28,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::{
     image_fetch::ImageFetcher,
     jwt::JWTConfig,
+    live::{self, LiveBus},
     metrics,
     photos::Photos,
     player::{self, PlayerHub},
@@ -49,7 +50,7 @@ pub(crate) struct StaticAssets;
         description = "API for managing registrations",
         license(name = "AGPL-3.0-or-later", url = "https://www.gnu.org/licenses/agpl-3.0.html"),
     ),
-    // The messages of the remote playback websocket (`/api/ws/player`),
+    // The messages of the websockets (`/api/ws/player`, `/api/ws/live`),
     // so the frontend gets their types.
     components(schemas(
         player::ControllerMessage,
@@ -57,6 +58,8 @@ pub(crate) struct StaticAssets;
         player::PlayerMessage,
         player::ToPlayer,
         player::HubState,
+        live::ws::LiveSubscribe,
+        live::ws::LiveMessage,
     )),
     servers(
         (url = "http://localhost:3000"),
@@ -126,10 +129,12 @@ pub fn get_api_router(
     jwt_config: Arc<JWTConfig>,
     player_hub: Arc<PlayerHub>,
     photos: Arc<Photos>,
+    live: LiveBus,
 ) -> Router {
     let (router, openapi) = get_openapi_router();
     router
         .route("/api/ws/player", get(player::ws::player_ws))
+        .route("/api/ws/live", get(live::ws::live_ws))
         .route("/api/competition/logo", get(logo::competition_logo))
         .route("/api/competition/break-image", get(logo::break_image))
         .route(
@@ -155,6 +160,7 @@ pub fn get_api_router(
         .layer(Extension(player_hub))
         .layer(Extension(photos))
         .layer(Extension(ImageFetcher::shared()))
+        .layer(Extension(live))
 }
 
 #[must_use]
@@ -168,6 +174,7 @@ pub fn get_router(
     jwt_config: Arc<JWTConfig>,
     player_hub: Arc<PlayerHub>,
     photos: Arc<Photos>,
+    live: LiveBus,
 ) -> Router {
     let request_id_layer = ServiceBuilder::new()
         .layer(SetRequestIdLayer::new(
@@ -211,6 +218,7 @@ pub fn get_router(
             jwt_config,
             player_hub,
             photos,
+            live,
         ))
         .layer(request_id_layer)
 }

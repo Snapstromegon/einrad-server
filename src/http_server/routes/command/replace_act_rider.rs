@@ -1,4 +1,5 @@
 use crate::ids::{ActId, RiderId};
+use crate::live::{LiveBus, Topic};
 use axum::{Extension, Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -46,10 +47,11 @@ pub struct ReplaceActRiderBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db))]
+#[instrument(skip(db, live))]
 #[axum::debug_handler]
 pub async fn replace_act_rider(
     Extension(db): Extension<ReloadableSqlite>,
+    Extension(live): Extension<LiveBus>,
     auth: Auth,
     capabilities: Capabilities,
     Json(body): Json<ReplaceActRiderBody>,
@@ -105,5 +107,7 @@ pub async fn replace_act_rider(
     .await?;
 
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
+    live.publish(Topic::Startlist);
     Ok(Json(ReplaceActRiderResponse {}))
 }

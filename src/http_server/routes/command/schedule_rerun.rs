@@ -1,4 +1,5 @@
 use crate::ids::{ActId, HeatId};
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json, http::StatusCode};
@@ -49,9 +50,10 @@ pub struct ScheduleRerunBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, player_hub))]
+#[instrument(skip(db, player_hub, live))]
 #[axum::debug_handler]
 pub async fn schedule_rerun(
+    Extension(live): Extension<LiveBus>,
     Extension(db): Extension<ReloadableSqlite>,
     Extension(player_hub): Extension<Arc<PlayerHub>>,
     _: Granted<permit::PlanCompetition>,
@@ -120,6 +122,7 @@ pub async fn schedule_rerun(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    live.publish(Topic::Timeplan);
 
     // The next act may be another one now.
     if let Err(e) = player_hub.cue_from_timeplan().await {

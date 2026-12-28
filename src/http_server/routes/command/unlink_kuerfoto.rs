@@ -1,3 +1,4 @@
+use crate::live::{LiveBus, Topic};
 use std::sync::Arc;
 
 use axum::{Extension, Json};
@@ -35,8 +36,9 @@ pub struct UnlinkKuerfotoBody {
         (status=500, content_type="application/json", body=ClientError),
     ),
 )]
-#[instrument(skip(db, options))]
+#[instrument(skip(db, options, live))]
 pub async fn unlink_kuerfoto(
+    Extension(live): Extension<LiveBus>,
     Extension(db): Extension<ReloadableSqlite>,
     Extension(options): Extension<Arc<HttpServerOptions>>,
     auth: Granted<permit::ManageActPhotos>,
@@ -52,6 +54,7 @@ pub async fn unlink_kuerfoto(
             .ok_or(HttpError::NotFound)?;
     // The files only go once the row is gone for good.
     transaction.commit().await?;
+    live.publish(Topic::Timeplan);
     // Now rather than at the next cleanup, which also retries a failure.
     kuerfotos::remove_files(&options.data_path, &original_file, &resized_file).await;
     info!("{} unlinked the Kürfoto {}", auth.name, body.id);
