@@ -669,8 +669,8 @@ idempotent and
 
 The image is the `FROM` line of
 [`deploy/mailpit/Dockerfile`](deploy/mailpit/Dockerfile), which only exists
-so Dependabot keeps the tag current; a new tag replaces the container and
-keeps the mails. Port, domain and limit are in
+so Dependabot keeps the tag current; the tests run the same image. A new tag
+replaces the container and keeps the mails. Port, domain and limit are in
 [`group_vars/preview.yml`](deploy/group_vars/preview.yml).
 
 ### PR previews

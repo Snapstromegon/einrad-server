@@ -13,11 +13,18 @@ use testcontainers::{
 };
 
 const IMAGE: &str = "docker.io/axllent/mailpit";
-const TAG: &str = "v1.35.1";
 const SMTP_PORT: u16 = 1025;
 const HTTP_PORT: u16 = 8025;
 
 pub const FROM_ADDRESS: &str = "noreply@cup.test";
+
+/// The tag that is deployed, kept current by Dependabot.
+fn deployed_tag() -> &'static str {
+    include_str!("../../deploy/mailpit/Dockerfile")
+        .split_once("FROM axllent/mailpit:")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .expect("the Dockerfile names Mailpit's image")
+}
 
 pub struct Mailpit {
     // Keeps the container alive; it is removed when dropped.
@@ -68,7 +75,7 @@ impl Mailpit {
         let mut last_error = None;
         for _ in 0..3 {
             let (smtp_port, http_port) = (free_port(), free_port());
-            match GenericImage::new(IMAGE, TAG)
+            match GenericImage::new(IMAGE, deployed_tag())
                 .with_wait_for(WaitFor::message_on_stdout("accessible via"))
                 .with_mapped_port(smtp_port, SMTP_PORT.tcp())
                 .with_mapped_port(http_port, HTTP_PORT.tcp())
