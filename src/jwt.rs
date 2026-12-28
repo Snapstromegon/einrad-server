@@ -46,8 +46,8 @@ impl JWTClaims {
 ///
 /// let secret = b"a-test-secret";
 /// let config = JWTConfig::new(
-///     EncodingKey::from_secret(secret),
-///     DecodingKey::from_secret(secret),
+///     EncodingKey::from_secret(secret).unwrap(),
+///     DecodingKey::from_secret(secret).unwrap(),
 ///     Algorithm::HS512,
 ///     Validation::new(Algorithm::HS512),
 ///     false,
@@ -181,8 +181,8 @@ mod tests {
 
     fn config(insecure_cookies: bool) -> JWTConfig {
         JWTConfig::new(
-            EncodingKey::from_secret(SECRET),
-            DecodingKey::from_secret(SECRET),
+            EncodingKey::from_secret(SECRET).unwrap(),
+            DecodingKey::from_secret(SECRET).unwrap(),
             Algorithm::HS512,
             Validation::new(Algorithm::HS512),
             insecure_cookies,
@@ -224,8 +224,8 @@ mod tests {
     fn token_signed_with_other_secret_is_rejected() {
         let config = config(false);
         let other = JWTConfig::new(
-            EncodingKey::from_secret(b"other-secret"),
-            DecodingKey::from_secret(b"other-secret"),
+            EncodingKey::from_secret(b"other-secret").unwrap(),
+            DecodingKey::from_secret(b"other-secret").unwrap(),
             Algorithm::HS512,
             Validation::new(Algorithm::HS512),
             false,

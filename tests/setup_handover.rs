@@ -279,7 +279,7 @@ async fn the_completion_logs_the_admin_in_with_a_cookie_of_the_new_secret() {
     let token = cookie.strip_prefix("jwt=").unwrap();
     let claims = jsonwebtoken::decode::<JWTClaims>(
         token,
-        &jsonwebtoken::DecodingKey::from_secret(secret.as_bytes()),
+        &jsonwebtoken::DecodingKey::from_secret(secret.as_bytes()).unwrap(),
         &validation,
     )
     .expect("signed with the new secret")
@@ -365,7 +365,7 @@ async fn only_the_admin_missing_still_hands_over() {
     validation.validate_aud = false;
     jsonwebtoken::decode::<JWTClaims>(
         cookie.strip_prefix("jwt=").unwrap(),
-        &jsonwebtoken::DecodingKey::from_secret(b"jwt-from-env"),
+        &jsonwebtoken::DecodingKey::from_secret(b"jwt-from-env").unwrap(),
         &validation,
     )
     .unwrap();
