@@ -15,22 +15,35 @@ import {
   type Discipline,
   disciplineNames,
   disciplineOf,
+  inspected,
   levelNames,
   type Level,
+  type Part,
   levelOf,
   levelZoom,
 } from "../../timeline";
+import { splitHeats, splitHeatsText } from "../../heats";
+import {
+  entryOf,
+  type Intent,
+  movable,
+  plan,
+  type Step,
+} from "../../timeline-edit";
 import {
   actClubNames,
   actParticipantsLabel,
   dayKey,
+  formatDateTime,
   formatDay,
   formatDuration,
   formatTime,
 } from "../../utils";
 import "../elements/cup-timeline.js";
+import "../elements/cup-timeline-form.js";
 import "../elements/cup-timeline-inspector.js";
 import type CupTimeline from "../elements/cup-timeline.js";
+import type CupTimelineForm from "../elements/cup-timeline-form.js";
 import type {
   Performer,
   TimelineSelect,
@@ -43,7 +56,14 @@ interface Data {
   /** Delay in seconds. */
   delay: number;
   performers: Map<string, Performer>;
+  entries: schemas.TimeplanListEntry[];
+  categories: schemas.Category[];
+  finals: schemas.Final[];
 }
+
+/** Sends one command of an edit. */
+const send = async ({ command, body }: Step) =>
+  unwrap(client[command]({ body: body as never }));
 
 const LEVELS = Object.keys(levelNames) as Level[];
 const DISCIPLINES = ["male", "female", "pair", "group"] as const;
@@ -169,8 +189,16 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   @state() private now = Date.now();
   @state() private zoom = 0;
   @state() private selected?: TimelineSelect;
+  /** The form for a new entry is open; it goes behind entry `after`. */
+  @state() private adding?: { after: number | null };
+  /** The clips as they were when a drag began: nothing moves under it. */
+  @state() private held?: Clip[];
+  @state() private problem = "";
+
+  @state() private busy = false;
 
   @query("cup-timeline") private timeline?: CupTimeline;
+  @query("cup-timeline-form") private form?: CupTimelineForm;
 
   private last?: Data;
   private placed = false;
@@ -178,8 +206,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   private data = new Task(this, {
     args: () => [],
     task: async (_args, { signal }): Promise<Data> => {
-      const [flow, categories, finals, acts] = await Promise.all([
+      const [flow, entries, categories, finals, acts] = await Promise.all([
         unwrap(client.timeplanFlow({ signal })),
+        unwrap(client.listTimeplan({ signal })),
         unwrap(client.listCategories({ signal })),
         unwrap(client.listFinals({ signal })),
         unwrap(client.listActs({ signal })),
@@ -195,6 +224,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
         );
       this.last = {
         flow,
+        entries,
+        categories,
+        finals,
         discipline,
         heatOf: (categoryId) => byCategory.get(categoryId)?.heat_id,
         delay: flow.delay_seconds,
@@ -214,7 +246,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     },
   });
 
-  poll = new PollController(this, 20_000, () => this.data.run());
+  poll = new PollController(this, 20_000, () =>
+    this.busy || this.held ? undefined : this.data.run(),
+  );
 
   /** The now line and what overruns move between the polls. */
   clock = new PollController(this, 5000, () => {
@@ -223,6 +257,9 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
 
   /** The clips of the loaded timeplan as of now. */
   private get clips(): Clip[] {
+    if (this.held) {
+      return this.held;
+    }
     const data = this.current;
     return data ? clips(data.flow, data.discipline, this.now, data.heatOf) : [];
   }
@@ -320,26 +357,129 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
   }
 
   private onSelect(e: CustomEvent<TimelineSelect>) {
+    this.adding = undefined;
     this.selected = e.detail;
+  }
+
+  private onDrag(e: CustomEvent<boolean>) {
+    this.held = e.detail ? this.clips : undefined;
+  }
+
+  /** Behind the last entry that starts by then, else behind the first. */
+  private openAdd(time: number) {
+    const entries = this.clips.filter((c) => c.start <= time);
+    const clip = entries.at(-1) ?? this.clips[0];
+    this.selected = undefined;
+    this.adding = { after: clip ? entryOf(clip) : null };
+  }
+
+  private onAddAt(e: CustomEvent<number>) {
+    this.openAdd(e.detail);
+  }
+
+  /** Keyboard users go straight into the form, past every clip. */
+  private async onAddButton() {
+    const clip = this.clips.find((c) => c.key === this.selected?.clip);
+    this.selected = undefined;
+    this.adding = { after: clip ? entryOf(clip) : null };
+    await this.updateComplete;
+    await this.form?.updateComplete;
+    this.form?.focus();
+  }
+
+  /**
+   * Applies an edit to the timeplan as it is now, not as shown: someone else
+   * may have changed it. Whatever happens, the view reloads afterwards.
+   */
+  private async onIntent(e: CustomEvent<Intent>) {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.problem = "";
+    const intent = e.detail;
+    let next: TimelineSelect | undefined;
+    let done = 0;
+    let total = 0;
+    let saved = false;
+    try {
+      const [entries, prediction] = await Promise.all([
+        unwrap(client.listTimeplan()),
+        unwrap(client.predictTimeplan()),
+      ]);
+      const planned = plan(intent, { entries, items: prediction.items });
+      if ("refusal" in planned) {
+        this.problem = planned.refusal;
+        return;
+      }
+      total = planned.steps.length;
+      for (const step of planned.steps) {
+        await send(step);
+        done++;
+      }
+      if (intent.type === "add") {
+        this.adding = undefined;
+      }
+      saved = ["edit", "warmup", "edit-break"].includes(intent.type);
+      if (intent.type === "move-slot") {
+        next = { clip: `block:${intent.to}`, part: intent.slot };
+      }
+    } catch (error) {
+      const partly = done ? ` nach ${done} von ${total} Schritten` : "";
+      this.problem = `Speichern${partly} fehlgeschlagen: ${errorMessage(error)}`;
+    } finally {
+      await this.data.run();
+      // Only now is it there to select.
+      this.selected = next ?? this.selected;
+      this.busy = false;
+      if (saved) {
+        this.form?.saved();
+      }
+    }
   }
 
   /** Closes the details and puts the focus back on what opened them. */
   private onClose() {
     const selected = this.selected;
     this.selected = undefined;
+    this.adding = undefined;
     if (selected) {
       this.timeline?.focusStop(selected.clip, selected.part);
     }
   }
 
   private onKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape" && this.selected) {
+    if (e.key === "Escape" && (this.selected || this.adding)) {
       this.onClose();
     }
   }
 
+  private dismiss() {
+    this.problem = "";
+  }
+
   private reload() {
     this.data.run();
+  }
+
+  /** Today's warning: the Vorlaufklassen whose categories run on two days. */
+  private renderSplitHeats(data: Data) {
+    const split = splitHeats(
+      data.categories,
+      movable(data.entries, data.flow.blocks).map((e) => ({
+        category: e.category,
+        start:
+          data.flow.blocks.find((b) => b.id === e.id)?.planned_start ??
+          e.earliest_start_time,
+      })),
+    );
+    if (!split.length) {
+      return nothing;
+    }
+    const { label, title } = splitHeatsText(split);
+    return html`<span class="chip warn" title=${title}
+      >${split.length} ${label}</span
+    >`;
   }
 
   private renderToolbar(data: Data, list: Clip[], on: Axis) {
@@ -362,6 +502,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           : nothing
       }
       <span class="chip">${formatTime(new Date(this.now))} Uhr</span>
+      ${this.renderSplitHeats(data)}
       ${
         whole
           ? html`<span class="seg" role="group" aria-label="Tag">
@@ -399,6 +540,7 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           <span class="material-icon">zoom_in</span>
         </button>
       </span>
+      <button class="btn small" @click=${this.onAddButton}>Hinzufügen</button>
       <button class="btn small" @click=${this.onNow}>Zu jetzt</button>
       <button class="btn small" aria-pressed=${this.vertical} @click=${this.onOrientation}>
         Vertikal
@@ -417,13 +559,15 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
     </div>`;
   }
 
-  private renderTimeline(data: Data) {
-    const list = this.clips;
+  private renderTimeline(data: Data, list: Clip[]) {
     if (!list.length) {
-      return html`<p class="empty">Der Zeitplan ist noch leer.</p>`;
+      return html`<p class="empty">Der Zeitplan ist noch leer.</p>
+        <cup-timeline-inspector @close=${this.onClose}>
+          ${this.renderProblem()} ${this.renderForm(data, list)}
+        </cup-timeline-inspector>`;
     }
     const on = this.axisOf(list);
-    const clip = list.find((c) => c.key === this.selected?.clip);
+    const panel = inspected(list, this.selected, !!this.adding);
     return html`${this.renderToolbar(data, list, on)}
       <div class="main">
         <cup-timeline
@@ -433,24 +577,70 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
           .performers=${data.performers}
           .now=${this.now}
           .selected=${this.selected}
+          ?editable=${!this.busy}
+          @timeline-intent=${this.onIntent}
+          @timeline-add=${this.onAddAt}
+          @timeline-drag=${this.onDrag}
           @timeline-zoomed=${this.onZoomed}
           @timeline-select=${this.onSelect}
         ></cup-timeline>
         ${
-          clip
+          panel
             ? html`<cup-timeline-inspector
-                .clip=${clip}
-                .piece=${clip.parts.find((p) => p.item.id === this.selected?.part)}
+                .clip=${panel.clip}
+                .piece=${panel.piece}
                 .performers=${data.performers}
                 @close=${this.onClose}
-              ></cup-timeline-inspector>`
+              >
+                ${this.renderProblem()}
+                ${this.renderForm(data, list, panel.clip, panel.piece)}
+              </cup-timeline-inspector>`
             : nothing
         }
       </div>`;
   }
 
+  private renderProblem() {
+    return this.problem
+      ? html`<div class="error-banner" role="alert">
+          <span>${this.problem}</span>
+          <button class="btn small" @click=${this.dismiss}>OK</button>
+        </div>`
+      : nothing;
+  }
+
+  private renderForm(data: Data, list: Clip[], clip?: Clip, piece?: Part) {
+    const order = movable(data.entries, data.flow.blocks).map((e) => e.id);
+    const id = clip ? entryOf(clip) : 0;
+    // With day and time: several entries may have the same title.
+    const titles = new Map(
+      list.map((c) => [
+        entryOf(c),
+        `${c.title} (${formatDateTime(new Date(c.start))})`,
+      ]),
+    );
+    const after = this.adding?.after;
+    return html`<cup-timeline-form
+      ?busy=${this.busy}
+      .clip=${clip}
+      .piece=${piece}
+      .entry=${data.entries.find((e) => e.id === id)}
+      .order=${order}
+      .behind=${this.adding?.after ?? null}
+      .titles=${titles}
+      place=${after ? `Hinter ${titles.get(after)}` : "Am Ende"}
+      .blocks=${list.filter(
+        (c) => c.kind === "block" && c.status !== "ended" && c !== clip,
+      )}
+      .categories=${data.categories}
+      .finals=${data.finals}
+      @timeline-intent=${this.onIntent}
+    ></cup-timeline-form>`;
+  }
+
   override render() {
     const data = this.current;
+    const list = this.clips;
     const failed = this.data.status === TaskStatus.ERROR;
     return html`<div class="page" @keydown=${this.onKeyDown}>
       ${
@@ -464,7 +654,13 @@ export default class CupViewAdminTimeplanV2 extends LitElement {
             </div>`
           : nothing
       }
-      ${data ? this.renderTimeline(data) : failed ? nothing : html`<p class="empty">Lade Zeitplan …</p>`}
+      ${this.busy ? html`<p class="muted" role="status">Speichert …</p>` : nothing}
+      ${
+        data && inspected(list, this.selected, !!this.adding)
+          ? nothing
+          : this.renderProblem()
+      }
+      ${data ? this.renderTimeline(data, list) : failed ? nothing : html`<p class="empty">Lade Zeitplan …</p>`}
     </div>`;
   }
 }

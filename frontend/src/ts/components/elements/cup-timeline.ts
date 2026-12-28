@@ -20,6 +20,7 @@ import {
 } from "../../timeline";
 import { formatTime } from "../../utils";
 import "./cup-timeline-block.js";
+import { type Dragged, dropAt, type Intent } from "../../timeline-edit";
 import type {
   default as CupTimelineBlock,
   Performer,
@@ -157,6 +158,31 @@ export default class CupTimeline extends LitElement {
         }
       }
 
+      :host([editable]) .lane {
+        user-select: none;
+      }
+
+      .drop {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: calc(var(--s) * var(--z) * 1px);
+        border-left: 4px solid var(--color-focus);
+        margin-left: -2px;
+        pointer-events: none;
+        z-index: 3;
+      }
+
+      :host([vertical]) .drop {
+        left: 0;
+        right: 0;
+        bottom: auto;
+        top: calc(var(--s) * var(--z) * 1px);
+        border-left: 0;
+        border-top: 4px solid var(--color-focus);
+        margin: -2px 0 0;
+      }
+
       .tick {
         position: absolute;
         top: 0;
@@ -259,6 +285,19 @@ export default class CupTimeline extends LitElement {
   /** The selected clip's key and part's id. */
   @property({ attribute: false }) selected?: { clip: string; part?: string };
   @property({ type: Boolean, reflect: true }) vertical = false;
+
+  @property({ type: Boolean, reflect: true }) editable = false;
+
+  /** Where a dragged clip would land, as a time. */
+  @state() private drop?: number;
+
+  private drag?: {
+    dragged: Dragged;
+    x: number;
+    y: number;
+    moved: boolean;
+    intent?: Intent;
+  };
 
   /** The opened group of empty blocks: its first one's key. */
   @state() private open = "";
@@ -419,6 +458,124 @@ export default class CupTimeline extends LitElement {
     }
   }
 
+  private timeUnder(x: number, y: number) {
+    const box = this.scroller;
+    const scroll = (this.vertical ? box?.scrollTop : box?.scrollLeft) ?? 0;
+    return timeAt(this.axis, (scroll + this.pointerAt(x, y)) / this.zoom);
+  }
+
+  /** What a pointer on `path` would drag: a planned clip or part of it. */
+  private dragTarget(path: EventTarget[]): Dragged | undefined {
+    const [button] = path as HTMLElement[];
+    const block = path.find(
+      (t): t is CupTimelineBlock =>
+        (t as HTMLElement).localName === "cup-timeline-block",
+    );
+    if (!block || button === undefined) {
+      return undefined;
+    }
+    const element = button.closest?.("button");
+    if (element?.classList.contains("head")) {
+      return block.clip.status === "planned"
+        ? { clip: block.clip.key }
+        : undefined;
+    }
+    const part = block.clip.parts.find(
+      (p) => p.item.id === element?.dataset.item,
+    );
+    return part && part.status === "planned" && part.item.kind !== "warm_up"
+      ? { clip: block.clip.key, part: part.item.id }
+      : undefined;
+  }
+
+  /** Mouse and pen drag; touch scrolls and uses the buttons in the details. */
+  private onPointerDown(e: PointerEvent) {
+    if (!this.editable || e.pointerType === "touch" || e.button !== 0) {
+      return;
+    }
+    const dragged = this.dragTarget(e.composedPath());
+    if (!dragged) {
+      return;
+    }
+    this.drag = { dragged, x: e.clientX, y: e.clientY, moved: false };
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.endDrag);
+    window.addEventListener("keydown", this.onDragKey);
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    const drag = this.drag;
+    if (!drag) {
+      return;
+    }
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) {
+        return;
+      }
+      drag.moved = true;
+      this.dispatchEvent(new CustomEvent("timeline-drag", { detail: true }));
+    }
+    // Near an edge the timeline scrolls along.
+    const at = this.pointerAt(e.clientX, e.clientY);
+    const along = at < 40 ? -24 : at > this.room - 40 ? 24 : 0;
+    this.scroller?.scrollBy(this.vertical ? { top: along } : { left: along });
+    const time = this.timeUnder(e.clientX, e.clientY);
+    const drop = dropAt(this.clips, drag.dragged, time);
+    drag.intent = drop?.intent;
+    this.drop = drop?.at;
+  };
+
+  private onPointerUp = () => {
+    const drag = this.drag;
+    if (drag?.moved) {
+      // The click that follows a drag must not open the details.
+      const swallow = (e: Event) => e.stopPropagation();
+      window.addEventListener("click", swallow, { capture: true });
+      setTimeout(() =>
+        window.removeEventListener("click", swallow, { capture: true }),
+      );
+      if (drag.intent) {
+        this.dispatchEvent(
+          new CustomEvent<Intent>("timeline-intent", { detail: drag.intent }),
+        );
+      }
+    }
+    this.endDrag();
+  };
+
+  private onDragKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      this.endDrag();
+    }
+  };
+
+  private endDrag = () => {
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("pointercancel", this.endDrag);
+    window.removeEventListener("keydown", this.onDragKey);
+    if (this.drag?.moved) {
+      this.dispatchEvent(new CustomEvent("timeline-drag", { detail: false }));
+    }
+    this.drag = undefined;
+    this.drop = undefined;
+  };
+
+  /** A double click (or tap) on a free spot; a single one does nothing. */
+  private onDoubleClick(e: MouseEvent) {
+    const onSomething = e
+      .composedPath()
+      .some((t) => (t as HTMLElement).localName === "button");
+    if (this.editable && !onSomething) {
+      this.dispatchEvent(
+        new CustomEvent<number>("timeline-add", {
+          detail: this.timeUnder(e.clientX, e.clientY),
+        }),
+      );
+    }
+  }
+
   override updated(changed: PropertyValues<this>) {
     if (changed.has("vertical")) {
       this.zoom = 0;
@@ -524,6 +681,8 @@ export default class CupTimeline extends LitElement {
       @touchmove=${this.onTouch}
       @touchend=${this.onTouch}
       @keydown=${this.onKeyDown}
+      @pointerdown=${this.onPointerDown}
+      @dblclick=${this.onDoubleClick}
     >
       <div
         class="canvas"
@@ -562,6 +721,14 @@ export default class CupTimeline extends LitElement {
               ></cup-timeline-block>`,
           )}
         </div>
+        ${
+          this.drop === undefined
+            ? nothing
+            : html`<div
+                class="drop"
+                style="--s:${minuteOf(this.axis, this.drop)}"
+              ></div>`
+        }
         <div class="empty-marks">
           ${repeat(
             stacks,

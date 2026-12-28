@@ -4,6 +4,7 @@ import {
   categoriesWithoutHeat,
   heatsOnSeveralDays,
   skippedWithoutPlannedFinal,
+  splitHeats,
 } from "../src/ts/heats.ts";
 
 const heats = [
@@ -81,5 +82,23 @@ describe("categoriesWithoutHeat (GRP-1)", () => {
       ["KG15+", "GG15+"],
     );
     assert.deepEqual(categoriesWithoutHeat([]), []);
+  });
+});
+
+describe("splitHeats", () => {
+  test("goes by the days of each category's blocks", () => {
+    const categories = [
+      { name: "EMU11", heat: "JE EM" },
+      { name: "EMU13", heat: "JE EM" },
+      { name: "EMU17", heat: null },
+    ];
+    const blocks = [
+      { category: "EMU11", start: "2027-06-05T09:00:00" },
+      { category: "EMU13", start: "2027-06-06T09:00:00" },
+      { category: "EMU17" },
+    ];
+    assert.deepEqual(splitHeats(categories, blocks), [
+      { name: "JE EM", days: ["2027-6-5", "2027-6-6"] },
+    ]);
   });
 });

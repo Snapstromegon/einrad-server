@@ -147,6 +147,39 @@ export const startCountLabel = (block: ActsEntry | undefined) => {
 export const slotStart = (slot: TimeplanSlot): TimeplanStart | undefined =>
   "Act" in slot ? slot.Act : "Finalist" in slot ? slot.Finalist : undefined;
 
+/** A slot as `set_block_order` takes it back. */
+export const slotInput = (slot: TimeplanSlot): schemas.BlockSlotInput => {
+  if ("Break" in slot) {
+    return {
+      Break: {
+        id: slot.Break.id,
+        label: slot.Break.label,
+        duration_seconds: slot.Break.duration_seconds,
+      },
+    };
+  }
+  const rerun = slotStart(slot)?.rerun;
+  if (rerun) {
+    return { Rerun: { id: rerun } };
+  }
+  return "Act" in slot
+    ? { Act: { act_id: slot.Act.id } }
+    : {
+        Finalist: {
+          heat_id: slot.Finalist.heat_id,
+          number: slot.Finalist.number,
+        },
+      };
+};
+
+/** The started and ended slots: they come first and stay where they are. */
+export const lockedCount = (block: ActsEntry) => {
+  const index = block.slots.findIndex(
+    (slot) => slotItem(slot).status === "Planned",
+  );
+  return index === -1 ? block.slots.length : index;
+};
+
 /** The slots of a start block, or of an item. */
 const slotsOf = (block: ActsEntry | TimeplanItem | undefined) =>
   (block && "slots" in block ? block : blockOf(block))?.slots ?? [];
