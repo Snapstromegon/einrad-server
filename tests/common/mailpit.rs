@@ -13,7 +13,7 @@ use testcontainers::{
 };
 
 const IMAGE: &str = "docker.io/axllent/mailpit";
-const TAG: &str = "v1.31.4";
+const TAG: &str = "v1.35.1";
 const SMTP_PORT: u16 = 1025;
 const HTTP_PORT: u16 = 8025;
 
