@@ -13,6 +13,10 @@ updates:
     directory: "/frontend" # Location of package manifests
     schedule:
       interval: "daily"
+    groups:
+      # They depend on each other; separate PRs conflict in the lockfile.
+      kubb:
+        patterns: ["kubb", "@kubb/*", "unplugin-kubb"]
   # Mailpit's image tag; deploy/mailpit.yml and the tests read it from the Dockerfile.
   - package-ecosystem: "docker"
     directory: "/deploy/mailpit"
